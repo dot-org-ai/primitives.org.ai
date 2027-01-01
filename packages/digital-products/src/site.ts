@@ -2,8 +2,8 @@
  * Site() - Define a website
  */
 
-import type { SiteDefinition, NavigationDefinition, SEOConfig, AnalyticsConfig } from './types.js'
-import { registerProduct } from './product.js'
+import type { SiteDefinition, NavigationDefinition, SEOConfig, AnalyticsConfig } from './types.js';
+import { registerProduct } from './product.js';
 
 /**
  * Create a site definition
@@ -60,9 +60,9 @@ export function Site(config: Omit<SiteDefinition, 'type'>): SiteDefinition {
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return registerProduct(site)
+  return registerProduct(site);
 }
 
 /**
@@ -79,16 +79,12 @@ export function Site(config: Omit<SiteDefinition, 'type'>): SiteDefinition {
  * })
  * ```
  */
-export function Nav(
-  label: string,
-  href: string,
-  options?: Omit<NavigationDefinition, 'label' | 'href'>
-): NavigationDefinition {
+export function Nav(label: string, href: string, options?: Omit<NavigationDefinition, 'label' | 'href'>): NavigationDefinition {
   return {
     label,
     href,
     ...options,
-  }
+  };
 }
 
 /**
@@ -106,7 +102,7 @@ export function Nav(
  * ```
  */
 export function SEO(config: SEOConfig): SEOConfig {
-  return config
+  return config;
 }
 
 /**
@@ -118,10 +114,6 @@ export function SEO(config: SEOConfig): SEOConfig {
  * const analytics = Analytics('plausible', 'example.com')
  * ```
  */
-export function Analytics(
-  provider: AnalyticsConfig['provider'],
-  id: string,
-  config?: Record<string, unknown>
-): AnalyticsConfig {
-  return { provider, id, config }
+export function Analytics(provider: AnalyticsConfig['provider'], id: string, config?: Record<string, unknown>): AnalyticsConfig {
+  return { provider, id, config };
 }

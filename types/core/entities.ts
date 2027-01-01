@@ -8,16 +8,7 @@
  * @module core/entities
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Customer - Universal Customer Entity
@@ -26,51 +17,51 @@ import type {
 /**
  * Customer status.
  */
-export type CustomerStatus = 'active' | 'inactive' | 'suspended' | 'churned'
+export type CustomerStatus = 'active' | 'inactive' | 'suspended' | 'churned';
 
 /**
  * Customer type/segment.
  */
-export type CustomerType = 'individual' | 'business' | 'enterprise'
+export type CustomerType = 'individual' | 'business' | 'enterprise';
 
 /**
  * Payment method type.
  */
-export type PaymentMethodType = 'card' | 'bank_transfer' | 'ach' | 'sepa' | 'paypal' | 'crypto' | 'invoice' | 'other'
+export type PaymentMethodType = 'card' | 'bank_transfer' | 'ach' | 'sepa' | 'paypal' | 'crypto' | 'invoice' | 'other';
 
 /**
  * Payment method attached to a customer.
  */
 export interface PaymentMethod {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Payment method type */
-  type: PaymentMethodType
+  type: PaymentMethodType;
 
   /** Card brand (visa, mastercard, etc.) */
-  brand?: string
+  brand?: string;
 
   /** Last 4 digits */
-  last4?: string
+  last4?: string;
 
   /** Bank name (for bank transfers) */
-  bankName?: string
+  bankName?: string;
 
   /** Expiry month */
-  expiryMonth?: number
+  expiryMonth?: number;
 
   /** Expiry year */
-  expiryYear?: number
+  expiryYear?: number;
 
   /** Whether this is the default payment method */
-  isDefault?: boolean
+  isDefault?: boolean;
 
   /** Billing address */
-  billingAddress?: Address
+  billingAddress?: Address;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 }
 
 /**
@@ -78,28 +69,28 @@ export interface PaymentMethod {
  */
 export interface Address {
   /** Recipient name */
-  name?: string
+  name?: string;
 
   /** Street address line 1 */
-  line1?: string
+  line1?: string;
 
   /** Street address line 2 */
-  line2?: string
+  line2?: string;
 
   /** City */
-  city?: string
+  city?: string;
 
   /** State/Province/Region */
-  state?: string
+  state?: string;
 
   /** Postal/ZIP code */
-  postalCode?: string
+  postalCode?: string;
 
   /** Country code (ISO 3166-1 alpha-2) */
-  country?: string
+  country?: string;
 
   /** Phone number */
-  phone?: string
+  phone?: string;
 }
 
 /**
@@ -132,98 +123,98 @@ export interface Address {
  */
 export interface Customer {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Email address */
-  email: string
+  email: string;
 
   /** Display name */
-  name?: string
+  name?: string;
 
   /** First name */
-  firstName?: string
+  firstName?: string;
 
   /** Last name */
-  lastName?: string
+  lastName?: string;
 
   /** Phone number */
-  phone?: string
+  phone?: string;
 
   /** Customer status */
-  status: CustomerStatus
+  status: CustomerStatus;
 
   /** Customer type/segment */
-  type?: CustomerType
+  type?: CustomerType;
 
   /** Company/organization name */
-  company?: string
+  company?: string;
 
   /** Billing address */
-  billingAddress?: Address
+  billingAddress?: Address;
 
   /** Shipping address */
-  shippingAddress?: Address
+  shippingAddress?: Address;
 
   /** Default currency (ISO 4217) */
-  currency?: string
+  currency?: string;
 
   /** Account balance (in smallest currency unit) */
-  balance?: number
+  balance?: number;
 
   /** Tax ID/VAT number */
-  taxId?: string
+  taxId?: string;
 
   /** Tax exempt status */
-  taxExempt?: boolean
+  taxExempt?: boolean;
 
   /** Default payment method ID */
-  defaultPaymentMethodId?: string
+  defaultPaymentMethodId?: string;
 
   /** Locale/language preference */
-  locale?: string
+  locale?: string;
 
   /** Timezone */
-  timezone?: string
+  timezone?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    stripe?: string
-    hubspot?: string
-    salesforce?: string
-    shopify?: string
-    [key: string]: string | undefined
-  }
+    stripe?: string;
+    hubspot?: string;
+    salesforce?: string;
+    shopify?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Related user ID (if linked to auth system) */
-  userId?: string
+  userId?: string;
 
   /** Related business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Is delinquent (has past due invoices) */
-  delinquent?: boolean
+  delinquent?: boolean;
 
   /** Last order/purchase timestamp */
-  lastOrderAt?: Date
+  lastOrderAt?: Date;
 
   /** Total lifetime value */
-  lifetimeValue?: number
+  lifetimeValue?: number;
 
   /** Order count */
-  orderCount?: number
+  orderCount?: number;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CustomerInput = Input<Customer>
-export type CustomerOutput = Output<Customer>
+export type CustomerInput = Input<Customer>;
+export type CustomerOutput = Output<Customer>;
 
 // =============================================================================
 // Subscription - Universal Subscription Entity
@@ -232,45 +223,37 @@ export type CustomerOutput = Output<Customer>
 /**
  * Subscription status.
  */
-export type SubscriptionStatus =
-  | 'incomplete'
-  | 'incomplete_expired'
-  | 'trialing'
-  | 'active'
-  | 'past_due'
-  | 'canceled'
-  | 'unpaid'
-  | 'paused'
+export type SubscriptionStatus = 'incomplete' | 'incomplete_expired' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'unpaid' | 'paused';
 
 /**
  * Billing interval.
  */
-export type BillingInterval = 'day' | 'week' | 'month' | 'year'
+export type BillingInterval = 'day' | 'week' | 'month' | 'year';
 
 /**
  * Subscription item (a single line item in a subscription).
  */
 export interface SubscriptionItem {
   /** Unique identifier */
-  id?: string
+  id?: string;
 
   /** Price/plan ID */
-  priceId: string
+  priceId: string;
 
   /** Product ID */
-  productId?: string
+  productId?: string;
 
   /** Product/plan name */
-  name?: string
+  name?: string;
 
   /** Quantity (seats, units, etc.) */
-  quantity: number
+  quantity: number;
 
   /** Unit amount in smallest currency unit */
-  unitAmount?: number
+  unitAmount?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -278,28 +261,28 @@ export interface SubscriptionItem {
  */
 export interface SubscriptionDiscount {
   /** Coupon ID */
-  couponId?: string
+  couponId?: string;
 
   /** Discount name */
-  name?: string
+  name?: string;
 
   /** Percent off (0-100) */
-  percentOff?: number
+  percentOff?: number;
 
   /** Amount off in smallest currency unit */
-  amountOff?: number
+  amountOff?: number;
 
   /** Currency for amount off */
-  currency?: string
+  currency?: string;
 
   /** Duration type */
-  duration?: 'once' | 'repeating' | 'forever'
+  duration?: 'once' | 'repeating' | 'forever';
 
   /** Number of months for repeating duration */
-  durationInMonths?: number
+  durationInMonths?: number;
 
   /** Redemption end date */
-  endsAt?: Date
+  endsAt?: Date;
 }
 
 /**
@@ -307,10 +290,10 @@ export interface SubscriptionDiscount {
  */
 export interface SubscriptionPause {
   /** Behavior for invoices during pause */
-  behavior: 'keep_as_draft' | 'mark_uncollectible' | 'void'
+  behavior: 'keep_as_draft' | 'mark_uncollectible' | 'void';
 
   /** When subscription will resume */
-  resumesAt?: Date
+  resumesAt?: Date;
 }
 
 /**
@@ -339,94 +322,94 @@ export interface SubscriptionPause {
  */
 export interface Subscription {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Customer ID */
-  customerId: string
+  customerId: string;
 
   /** Subscription status */
-  status: SubscriptionStatus
+  status: SubscriptionStatus;
 
   /** Subscription items (plans/products) */
-  items: SubscriptionItem[]
+  items: SubscriptionItem[];
 
   /** Currency (ISO 4217) */
-  currency: string
+  currency: string;
 
   /** Current billing period start */
-  currentPeriodStart: Date
+  currentPeriodStart: Date;
 
   /** Current billing period end */
-  currentPeriodEnd: Date
+  currentPeriodEnd: Date;
 
   /** Billing interval */
-  interval?: BillingInterval
+  interval?: BillingInterval;
 
   /** Interval count (e.g., 2 for bi-monthly) */
-  intervalCount?: number
+  intervalCount?: number;
 
   /** Trial start date */
-  trialStart?: Date
+  trialStart?: Date;
 
   /** Trial end date */
-  trialEnd?: Date
+  trialEnd?: Date;
 
   /** Cancellation date */
-  canceledAt?: Date
+  canceledAt?: Date;
 
   /** Cancel at period end (grace period) */
-  cancelAtPeriodEnd?: boolean
+  cancelAtPeriodEnd?: boolean;
 
   /** Ended at date (fully terminated) */
-  endedAt?: Date
+  endedAt?: Date;
 
   /** Billing cycle anchor date */
-  billingCycleAnchor?: Date
+  billingCycleAnchor?: Date;
 
   /** Collection method */
-  collectionMethod?: 'charge_automatically' | 'send_invoice'
+  collectionMethod?: 'charge_automatically' | 'send_invoice';
 
   /** Days until due (for send_invoice) */
-  daysUntilDue?: number
+  daysUntilDue?: number;
 
   /** Default payment method ID */
-  defaultPaymentMethodId?: string
+  defaultPaymentMethodId?: string;
 
   /** Active discount */
-  discount?: SubscriptionDiscount
+  discount?: SubscriptionDiscount;
 
   /** Latest invoice ID */
-  latestInvoiceId?: string
+  latestInvoiceId?: string;
 
   /** Pause configuration */
-  pauseCollection?: SubscriptionPause
+  pauseCollection?: SubscriptionPause;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    stripe?: string
-    chargebee?: string
-    paddle?: string
-    [key: string]: string | undefined
-  }
+    stripe?: string;
+    chargebee?: string;
+    paddle?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Related product ID */
-  productId?: string
+  productId?: string;
 
   /** Related SaaS ID */
-  saasId?: string
+  saasId?: string;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SubscriptionInput = Input<Subscription>
-export type SubscriptionOutput = Output<Subscription>
+export type SubscriptionInput = Input<Subscription>;
+export type SubscriptionOutput = Output<Subscription>;
 
 // =============================================================================
 // Actions Interfaces
@@ -434,69 +417,69 @@ export type SubscriptionOutput = Output<Subscription>
 
 export interface CustomerActions extends CRUDResource<Customer, CustomerInput> {
   /** Get by email */
-  getByEmail: Action<{ email: string }, Customer | null>
+  getByEmail: Action<{ email: string }, Customer | null>;
 
   /** Search customers */
-  search: Action<{ query: string } & ListParams, PaginatedResult<Customer>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<Customer>>;
 
   /** Add payment method */
-  addPaymentMethod: Action<{ id: string; paymentMethod: Omit<PaymentMethod, 'id' | 'createdAt'> }, Customer>
+  addPaymentMethod: Action<{ id: string; paymentMethod: Omit<PaymentMethod, 'id' | 'createdAt'> }, Customer>;
 
   /** Remove payment method */
-  removePaymentMethod: Action<{ id: string; paymentMethodId: string }, Customer>
+  removePaymentMethod: Action<{ id: string; paymentMethodId: string }, Customer>;
 
   /** Set default payment method */
-  setDefaultPaymentMethod: Action<{ id: string; paymentMethodId: string }, Customer>
+  setDefaultPaymentMethod: Action<{ id: string; paymentMethodId: string }, Customer>;
 
   /** Get payment methods */
-  getPaymentMethods: Action<{ id: string }, PaymentMethod[]>
+  getPaymentMethods: Action<{ id: string }, PaymentMethod[]>;
 
   /** Get subscriptions */
-  getSubscriptions: Action<{ id: string } & ListParams, PaginatedResult<Subscription>>
+  getSubscriptions: Action<{ id: string } & ListParams, PaginatedResult<Subscription>>;
 
   /** Apply balance adjustment */
-  adjustBalance: Action<{ id: string; amount: number; currency: string; description?: string }, Customer>
+  adjustBalance: Action<{ id: string; amount: number; currency: string; description?: string }, Customer>;
 
   /** Merge customers */
-  merge: Action<{ sourceId: string; targetId: string }, Customer>
+  merge: Action<{ sourceId: string; targetId: string }, Customer>;
 
   /** Create portal session (for self-service) */
-  createPortalSession: Action<{ id: string; returnUrl: string }, { url: string }>
+  createPortalSession: Action<{ id: string; returnUrl: string }, { url: string }>;
 }
 
 export interface SubscriptionActions extends CRUDResource<Subscription, SubscriptionInput> {
   /** Start a trial */
-  startTrial: Action<{ customerId: string; items: SubscriptionItem[]; trialDays?: number }, Subscription>
+  startTrial: Action<{ customerId: string; items: SubscriptionItem[]; trialDays?: number }, Subscription>;
 
   /** Convert trial to paid */
-  convertTrial: Action<{ id: string }, Subscription>
+  convertTrial: Action<{ id: string }, Subscription>;
 
   /** Change plan/items */
-  changeItems: Action<{ id: string; items: SubscriptionItem[]; prorate?: boolean }, Subscription>
+  changeItems: Action<{ id: string; items: SubscriptionItem[]; prorate?: boolean }, Subscription>;
 
   /** Cancel subscription */
-  cancel: Action<{ id: string; atPeriodEnd?: boolean; reason?: string; feedback?: string }, Subscription>
+  cancel: Action<{ id: string; atPeriodEnd?: boolean; reason?: string; feedback?: string }, Subscription>;
 
   /** Pause subscription */
-  pause: Action<{ id: string; resumesAt?: Date; behavior?: SubscriptionPause['behavior'] }, Subscription>
+  pause: Action<{ id: string; resumesAt?: Date; behavior?: SubscriptionPause['behavior'] }, Subscription>;
 
   /** Resume subscription */
-  resume: Action<{ id: string }, Subscription>
+  resume: Action<{ id: string }, Subscription>;
 
   /** Update quantity */
-  updateQuantity: Action<{ id: string; itemId: string; quantity: number }, Subscription>
+  updateQuantity: Action<{ id: string; itemId: string; quantity: number }, Subscription>;
 
   /** Apply coupon/discount */
-  applyDiscount: Action<{ id: string; couponId: string }, Subscription>
+  applyDiscount: Action<{ id: string; couponId: string }, Subscription>;
 
   /** Remove discount */
-  removeDiscount: Action<{ id: string }, Subscription>
+  removeDiscount: Action<{ id: string }, Subscription>;
 
   /** Preview upcoming invoice */
-  previewInvoice: Action<{ id: string }, unknown>
+  previewInvoice: Action<{ id: string }, unknown>;
 
   /** Preview changes (proration) */
-  previewChanges: Action<{ id: string; newItems: SubscriptionItem[] }, { amount: number; prorationDate: Date }>
+  previewChanges: Action<{ id: string; newItems: SubscriptionItem[] }, { amount: number; prorationDate: Date }>;
 }
 
 // =============================================================================
@@ -504,33 +487,33 @@ export interface SubscriptionActions extends CRUDResource<Subscription, Subscrip
 // =============================================================================
 
 export interface CustomerEvents {
-  created: BaseEvent<'customer.created', Customer>
-  updated: BaseEvent<'customer.updated', Customer>
-  deleted: BaseEvent<'customer.deleted', { id: string }>
-  payment_method_added: BaseEvent<'customer.payment_method_added', { customerId: string; paymentMethod: PaymentMethod }>
-  payment_method_removed: BaseEvent<'customer.payment_method_removed', { customerId: string; paymentMethodId: string }>
-  default_payment_method_changed: BaseEvent<'customer.default_payment_method_changed', { customerId: string; paymentMethodId: string }>
-  balance_adjusted: BaseEvent<'customer.balance_adjusted', { customerId: string; amount: number; newBalance: number }>
-  merged: BaseEvent<'customer.merged', { sourceId: string; targetId: string; result: Customer }>
+  created: BaseEvent<'customer.created', Customer>;
+  updated: BaseEvent<'customer.updated', Customer>;
+  deleted: BaseEvent<'customer.deleted', { id: string }>;
+  payment_method_added: BaseEvent<'customer.payment_method_added', { customerId: string; paymentMethod: PaymentMethod }>;
+  payment_method_removed: BaseEvent<'customer.payment_method_removed', { customerId: string; paymentMethodId: string }>;
+  default_payment_method_changed: BaseEvent<'customer.default_payment_method_changed', { customerId: string; paymentMethodId: string }>;
+  balance_adjusted: BaseEvent<'customer.balance_adjusted', { customerId: string; amount: number; newBalance: number }>;
+  merged: BaseEvent<'customer.merged', { sourceId: string; targetId: string; result: Customer }>;
 }
 
 export interface SubscriptionEvents {
-  created: BaseEvent<'subscription.created', Subscription>
-  updated: BaseEvent<'subscription.updated', Subscription>
-  deleted: BaseEvent<'subscription.deleted', { id: string }>
-  trial_started: BaseEvent<'subscription.trial_started', Subscription>
-  trial_will_end: BaseEvent<'subscription.trial_will_end', { subscriptionId: string; trialEnd: Date }>
-  trial_ended: BaseEvent<'subscription.trial_ended', { subscriptionId: string; converted: boolean }>
-  activated: BaseEvent<'subscription.activated', Subscription>
-  items_changed: BaseEvent<'subscription.items_changed', { subscriptionId: string; oldItems: SubscriptionItem[]; newItems: SubscriptionItem[] }>
-  canceled: BaseEvent<'subscription.canceled', { subscriptionId: string; atPeriodEnd: boolean; reason?: string }>
-  paused: BaseEvent<'subscription.paused', { subscriptionId: string; resumesAt?: Date }>
-  resumed: BaseEvent<'subscription.resumed', Subscription>
-  renewed: BaseEvent<'subscription.renewed', Subscription>
-  past_due: BaseEvent<'subscription.past_due', { subscriptionId: string }>
-  unpaid: BaseEvent<'subscription.unpaid', { subscriptionId: string }>
-  discount_applied: BaseEvent<'subscription.discount_applied', { subscriptionId: string; discount: SubscriptionDiscount }>
-  discount_removed: BaseEvent<'subscription.discount_removed', { subscriptionId: string }>
+  created: BaseEvent<'subscription.created', Subscription>;
+  updated: BaseEvent<'subscription.updated', Subscription>;
+  deleted: BaseEvent<'subscription.deleted', { id: string }>;
+  trial_started: BaseEvent<'subscription.trial_started', Subscription>;
+  trial_will_end: BaseEvent<'subscription.trial_will_end', { subscriptionId: string; trialEnd: Date }>;
+  trial_ended: BaseEvent<'subscription.trial_ended', { subscriptionId: string; converted: boolean }>;
+  activated: BaseEvent<'subscription.activated', Subscription>;
+  items_changed: BaseEvent<'subscription.items_changed', { subscriptionId: string; oldItems: SubscriptionItem[]; newItems: SubscriptionItem[] }>;
+  canceled: BaseEvent<'subscription.canceled', { subscriptionId: string; atPeriodEnd: boolean; reason?: string }>;
+  paused: BaseEvent<'subscription.paused', { subscriptionId: string; resumesAt?: Date }>;
+  resumed: BaseEvent<'subscription.resumed', Subscription>;
+  renewed: BaseEvent<'subscription.renewed', Subscription>;
+  past_due: BaseEvent<'subscription.past_due', { subscriptionId: string }>;
+  unpaid: BaseEvent<'subscription.unpaid', { subscriptionId: string }>;
+  discount_applied: BaseEvent<'subscription.discount_applied', { subscriptionId: string; discount: SubscriptionDiscount }>;
+  discount_removed: BaseEvent<'subscription.discount_removed', { subscriptionId: string }>;
 }
 
 // =============================================================================
@@ -538,15 +521,9 @@ export interface SubscriptionEvents {
 // =============================================================================
 
 export interface CustomerResource extends CustomerActions {
-  on: <K extends keyof CustomerEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<CustomerEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof CustomerEvents, TProxy = unknown>(event: K, handler: EventHandler<CustomerEvents[K], TProxy>) => () => void;
 }
 
 export interface SubscriptionResource extends SubscriptionActions {
-  on: <K extends keyof SubscriptionEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SubscriptionEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SubscriptionEvents, TProxy = unknown>(event: K, handler: EventHandler<SubscriptionEvents[K], TProxy>) => () => void;
 }

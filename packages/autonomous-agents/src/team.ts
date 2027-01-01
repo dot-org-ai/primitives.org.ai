@@ -7,14 +7,7 @@
  * @packageDocumentation
  */
 
-import type {
-  Team as TeamType,
-  TeamMember,
-  Agent,
-  Role as RoleType,
-  Goal,
-  CommunicationChannel,
-} from './types.js'
+import type { Team as TeamType, TeamMember, Agent, Role as RoleType, Goal, CommunicationChannel } from './types.js';
 
 /**
  * Create a team
@@ -74,12 +67,12 @@ import type {
  * ```
  */
 export function Team(config: {
-  name: string
-  description?: string
-  members?: TeamMember[]
-  goals?: Goal[]
-  context?: Record<string, unknown>
-  channels?: CommunicationChannel[]
+  name: string;
+  description?: string;
+  members?: TeamMember[];
+  goals?: Goal[];
+  context?: Record<string, unknown>;
+  channels?: CommunicationChannel[];
 }): TeamInstance {
   const team: TeamType = {
     id: generateTeamId(config.name),
@@ -89,7 +82,7 @@ export function Team(config: {
     goals: config.goals,
     context: config.context,
     channels: config.channels,
-  }
+  };
 
   return {
     ...team,
@@ -111,78 +104,73 @@ export function Team(config: {
     sendTo,
     updateContext,
     getContext,
-  }
+  };
 
   /**
    * Add a member to the team
    */
   function addMember(member: TeamMember): void {
-    const existing = team.members.find(m => m.id === member.id)
+    const existing = team.members.find((m) => m.id === member.id);
     if (existing) {
-      throw new Error(`Member with id ${member.id} already exists`)
+      throw new Error(`Member with id ${member.id} already exists`);
     }
-    team.members.push(member)
+    team.members.push(member);
   }
 
   /**
    * Remove a member from the team
    */
   function removeMember(memberId: string): boolean {
-    const index = team.members.findIndex(m => m.id === memberId)
-    if (index === -1) return false
-    team.members.splice(index, 1)
-    return true
+    const index = team.members.findIndex((m) => m.id === memberId);
+    if (index === -1) return false;
+    team.members.splice(index, 1);
+    return true;
   }
 
   /**
    * Get a specific member
    */
   function getMember(memberId: string): TeamMember | undefined {
-    return team.members.find(m => m.id === memberId)
+    return team.members.find((m) => m.id === memberId);
   }
 
   /**
    * Get all members
    */
   function getMembers(): TeamMember[] {
-    return [...team.members]
+    return [...team.members];
   }
 
   /**
    * Get available members
    */
   function getAvailableMembers(): TeamMember[] {
-    return team.members.filter(
-      m => m.status === 'active' && m.availability === 'available'
-    )
+    return team.members.filter((m) => m.status === 'active' && m.availability === 'available');
   }
 
   /**
    * Get members by role
    */
   function getMembersByRole(roleId: string): TeamMember[] {
-    return team.members.filter(m => m.role.id === roleId)
+    return team.members.filter((m) => m.role.id === roleId);
   }
 
   /**
    * Get members by type
    */
   function getMembersByType(type: 'agent' | 'human'): TeamMember[] {
-    return team.members.filter(m => m.type === type)
+    return team.members.filter((m) => m.type === type);
   }
 
   /**
    * Update a member
    */
-  function updateMember(
-    memberId: string,
-    updates: Partial<Omit<TeamMember, 'id'>>
-  ): void {
-    const member = team.members.find(m => m.id === memberId)
+  function updateMember(memberId: string, updates: Partial<Omit<TeamMember, 'id'>>): void {
+    const member = team.members.find((m) => m.id === memberId);
     if (!member) {
-      throw new Error(`Member with id ${memberId} not found`)
+      throw new Error(`Member with id ${memberId} not found`);
     }
-    Object.assign(member, updates)
+    Object.assign(member, updates);
   }
 
   /**
@@ -190,38 +178,38 @@ export function Team(config: {
    */
   function addGoal(goal: Goal): void {
     if (!team.goals) {
-      team.goals = []
+      team.goals = [];
     }
-    team.goals.push(goal)
+    team.goals.push(goal);
   }
 
   /**
    * Update a goal
    */
   function updateGoal(goalId: string, updates: Partial<Omit<Goal, 'id'>>): void {
-    const goal = team.goals?.find(g => g.id === goalId)
+    const goal = team.goals?.find((g) => g.id === goalId);
     if (!goal) {
-      throw new Error(`Goal with id ${goalId} not found`)
+      throw new Error(`Goal with id ${goalId} not found`);
     }
-    Object.assign(goal, updates)
+    Object.assign(goal, updates);
   }
 
   /**
    * Remove a goal
    */
   function removeGoal(goalId: string): boolean {
-    if (!team.goals) return false
-    const index = team.goals.findIndex(g => g.id === goalId)
-    if (index === -1) return false
-    team.goals.splice(index, 1)
-    return true
+    if (!team.goals) return false;
+    const index = team.goals.findIndex((g) => g.id === goalId);
+    if (index === -1) return false;
+    team.goals.splice(index, 1);
+    return true;
   }
 
   /**
    * Get all goals
    */
   function getGoals(): Goal[] {
-    return team.goals ? [...team.goals] : []
+    return team.goals ? [...team.goals] : [];
   }
 
   /**
@@ -229,60 +217,52 @@ export function Team(config: {
    */
   function addChannel(channel: CommunicationChannel): void {
     if (!team.channels) {
-      team.channels = []
+      team.channels = [];
     }
-    team.channels.push(channel)
+    team.channels.push(channel);
   }
 
   /**
    * Remove a communication channel
    */
   function removeChannel(channelId: string): boolean {
-    if (!team.channels) return false
-    const index = team.channels.findIndex(c => c.id === channelId)
-    if (index === -1) return false
-    team.channels.splice(index, 1)
-    return true
+    if (!team.channels) return false;
+    const index = team.channels.findIndex((c) => c.id === channelId);
+    if (index === -1) return false;
+    team.channels.splice(index, 1);
+    return true;
   }
 
   /**
    * Broadcast message to all team members
    */
   async function broadcast(message: string, channelType?: string): Promise<void> {
-    const channels = channelType
-      ? team.channels?.filter(c => c.type === channelType)
-      : team.channels
+    const channels = channelType ? team.channels?.filter((c) => c.type === channelType) : team.channels;
 
     if (!channels || channels.length === 0) {
-      console.log(`[Team: ${team.name}] Broadcast: ${message}`)
-      return
+      console.log(`[Team: ${team.name}] Broadcast: ${message}`);
+      return;
     }
 
     // In a real implementation, this would send via the specified channels
     for (const channel of channels) {
-      console.log(
-        `[Team: ${team.name}] [${channel.type}:${channel.id}] ${message}`
-      )
+      console.log(`[Team: ${team.name}] [${channel.type}:${channel.id}] ${message}`);
     }
   }
 
   /**
    * Send message to specific team members
    */
-  async function sendTo(
-    memberIds: string[],
-    message: string,
-    channelType?: string
-  ): Promise<void> {
-    const members = team.members.filter(m => memberIds.includes(m.id))
+  async function sendTo(memberIds: string[], message: string, channelType?: string): Promise<void> {
+    const members = team.members.filter((m) => memberIds.includes(m.id));
 
     if (members.length === 0) {
-      throw new Error('No valid members found')
+      throw new Error('No valid members found');
     }
 
     // In a real implementation, this would send via appropriate channels
     for (const member of members) {
-      console.log(`[Team: ${team.name}] To ${member.name}: ${message}`)
+      console.log(`[Team: ${team.name}] To ${member.name}: ${message}`);
     }
   }
 
@@ -291,18 +271,18 @@ export function Team(config: {
    */
   function updateContext(key: string, value: unknown): void {
     if (!team.context) {
-      team.context = {}
+      team.context = {};
     }
-    team.context[key] = value
+    team.context[key] = value;
   }
 
   /**
    * Get team context
    */
   function getContext<T = unknown>(key?: string): T | Record<string, unknown> {
-    if (!team.context) return (key ? undefined : {}) as T | Record<string, unknown>
-    if (key) return team.context[key] as T
-    return { ...team.context }
+    if (!team.context) return (key ? undefined : {}) as T | Record<string, unknown>;
+    if (key) return team.context[key] as T;
+    return { ...team.context };
   }
 }
 
@@ -311,60 +291,60 @@ export function Team(config: {
  */
 export interface TeamInstance extends TeamType {
   /** Add a member to the team */
-  addMember(member: TeamMember): void
+  addMember(member: TeamMember): void;
   /** Remove a member from the team */
-  removeMember(memberId: string): boolean
+  removeMember(memberId: string): boolean;
   /** Get a specific member */
-  getMember(memberId: string): TeamMember | undefined
+  getMember(memberId: string): TeamMember | undefined;
   /** Get all members */
-  getMembers(): TeamMember[]
+  getMembers(): TeamMember[];
   /** Get available members */
-  getAvailableMembers(): TeamMember[]
+  getAvailableMembers(): TeamMember[];
   /** Get members by role */
-  getMembersByRole(roleId: string): TeamMember[]
+  getMembersByRole(roleId: string): TeamMember[];
   /** Get members by type */
-  getMembersByType(type: 'agent' | 'human'): TeamMember[]
+  getMembersByType(type: 'agent' | 'human'): TeamMember[];
   /** Update a member */
-  updateMember(memberId: string, updates: Partial<Omit<TeamMember, 'id'>>): void
+  updateMember(memberId: string, updates: Partial<Omit<TeamMember, 'id'>>): void;
   /** Add a goal */
-  addGoal(goal: Goal): void
+  addGoal(goal: Goal): void;
   /** Update a goal */
-  updateGoal(goalId: string, updates: Partial<Omit<Goal, 'id'>>): void
+  updateGoal(goalId: string, updates: Partial<Omit<Goal, 'id'>>): void;
   /** Remove a goal */
-  removeGoal(goalId: string): boolean
+  removeGoal(goalId: string): boolean;
   /** Get all goals */
-  getGoals(): Goal[]
+  getGoals(): Goal[];
   /** Add a communication channel */
-  addChannel(channel: CommunicationChannel): void
+  addChannel(channel: CommunicationChannel): void;
   /** Remove a communication channel */
-  removeChannel(channelId: string): boolean
+  removeChannel(channelId: string): boolean;
   /** Broadcast message to all team members */
-  broadcast(message: string, channelType?: string): Promise<void>
+  broadcast(message: string, channelType?: string): Promise<void>;
   /** Send message to specific members */
-  sendTo(memberIds: string[], message: string, channelType?: string): Promise<void>
+  sendTo(memberIds: string[], message: string, channelType?: string): Promise<void>;
   /** Update team context */
-  updateContext(key: string, value: unknown): void
+  updateContext(key: string, value: unknown): void;
   /** Get team context */
-  getContext<T = unknown>(key?: string): T | Record<string, unknown>
+  getContext<T = unknown>(key?: string): T | Record<string, unknown>;
 }
 
 /**
  * Generate a team ID from name
  */
 function generateTeamId(name: string): string {
-  return `team-${name.toLowerCase().replace(/\s+/g, '-')}`
+  return `team-${name.toLowerCase().replace(/\s+/g, '-')}`;
 }
 
 /**
  * Create a team member entry
  */
 export function createTeamMember(config: {
-  id: string
-  name: string
-  type: 'agent' | 'human'
-  role: RoleType
-  status?: 'active' | 'inactive' | 'away'
-  availability?: 'available' | 'busy' | 'offline'
+  id: string;
+  name: string;
+  type: 'agent' | 'human';
+  role: RoleType;
+  status?: 'active' | 'inactive' | 'away';
+  availability?: 'available' | 'busy' | 'offline';
 }): TeamMember {
   return {
     id: config.id,
@@ -373,7 +353,7 @@ export function createTeamMember(config: {
     role: config.role,
     status: config.status || 'active',
     availability: config.availability || 'available',
-  }
+  };
 }
 
 /**
@@ -387,80 +367,70 @@ export function teamMemberFromAgent(agent: Agent): TeamMember {
     role: agent.config.role,
     status: agent.status === 'idle' || agent.status === 'completed' ? 'active' : 'active',
     availability: agent.status === 'idle' ? 'available' : 'busy',
-  }
+  };
 }
 
 /**
  * Calculate team capacity based on available members
  */
 export function calculateTeamCapacity(team: TeamInstance): {
-  total: number
-  available: number
-  busy: number
-  offline: number
+  total: number;
+  available: number;
+  busy: number;
+  offline: number;
 } {
-  const members = team.getMembers()
-  const available = members.filter(m => m.availability === 'available').length
-  const busy = members.filter(m => m.availability === 'busy').length
-  const offline = members.filter(m => m.availability === 'offline').length
+  const members = team.getMembers();
+  const available = members.filter((m) => m.availability === 'available').length;
+  const busy = members.filter((m) => m.availability === 'busy').length;
+  const offline = members.filter((m) => m.availability === 'offline').length;
 
   return {
     total: members.length,
     available,
     busy,
     offline,
-  }
+  };
 }
 
 /**
  * Get team skills - aggregated from all members
  */
 export function getTeamSkills(team: TeamInstance): string[] {
-  const skills = new Set<string>()
-  team.getMembers().forEach(member => {
-    member.role.skills.forEach(skill => skills.add(skill))
-  })
-  return Array.from(skills)
+  const skills = new Set<string>();
+  team.getMembers().forEach((member) => {
+    member.role.skills.forEach((skill) => skills.add(skill));
+  });
+  return Array.from(skills);
 }
 
 /**
  * Check if team has a specific skill
  */
 export function teamHasSkill(team: TeamInstance, skill: string): boolean {
-  return team.getMembers().some(member =>
-    member.role.skills.some(s =>
-      s.toLowerCase() === skill.toLowerCase() ||
-      s.toLowerCase().includes(skill.toLowerCase())
-    )
-  )
+  return team
+    .getMembers()
+    .some((member) => member.role.skills.some((s) => s.toLowerCase() === skill.toLowerCase() || s.toLowerCase().includes(skill.toLowerCase())));
 }
 
 /**
  * Find best member for a task based on role skills
  */
-export function findBestMemberForTask(
-  team: TeamInstance,
-  requiredSkills: string[]
-): TeamMember | null {
-  const availableMembers = team.getAvailableMembers()
+export function findBestMemberForTask(team: TeamInstance, requiredSkills: string[]): TeamMember | null {
+  const availableMembers = team.getAvailableMembers();
 
-  if (availableMembers.length === 0) return null
+  if (availableMembers.length === 0) return null;
 
   // Score each member based on skill matches
-  const scored = availableMembers.map(member => {
-    const matchingSkills = requiredSkills.filter(skill =>
-      member.role.skills.some(s =>
-        s.toLowerCase().includes(skill.toLowerCase())
-      )
-    )
+  const scored = availableMembers.map((member) => {
+    const matchingSkills = requiredSkills.filter((skill) => member.role.skills.some((s) => s.toLowerCase().includes(skill.toLowerCase())));
     return {
       member,
       score: matchingSkills.length,
-    }
-  })
+    };
+  });
 
   // Sort by score descending
-  scored.sort((a, b) => b.score - a.score)
+  scored.sort((a, b) => b.score - a.score);
 
-  return scored.length > 0 && scored[0]!.score > 0 ? scored[0]!.member : null
+  return scored.length > 0 && scored[0]!.score > 0 ? scored[0]!.member : null;
 }

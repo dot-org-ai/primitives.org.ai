@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { KPI, OKR, KeyResult } from './types.js'
+import type { KPI, OKR, KeyResult } from './types.js';
 
 /**
  * Create a KPI (Key Performance Indicator)
@@ -37,12 +37,12 @@ import type { KPI, OKR, KeyResult } from './types.js'
  * ```
  */
 export function kpi(config: {
-  name: string
-  description?: string
-  value: number | string
-  target?: number | string
-  unit?: string
-  frequency?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+  name: string;
+  description?: string;
+  value: number | string;
+  target?: number | string;
+  unit?: string;
+  frequency?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 }): KPIInstance {
   const state: KPI = {
     id: generateKPIId(config.name),
@@ -53,7 +53,7 @@ export function kpi(config: {
     unit: config.unit,
     frequency: config.frequency,
     history: [],
-  }
+  };
 
   return {
     ...state,
@@ -63,7 +63,7 @@ export function kpi(config: {
     getTrend,
     getHistory,
     toJSON,
-  }
+  };
 
   /**
    * Update the current value
@@ -71,10 +71,10 @@ export function kpi(config: {
   function update(newValue: number | string): void {
     // Store old value in history
     if (state.value !== undefined) {
-      addHistory(state.value)
+      addHistory(state.value);
     }
-    state.value = newValue
-    state.trend = calculateTrend()
+    state.value = newValue;
+    state.trend = calculateTrend();
   }
 
   /**
@@ -82,64 +82,64 @@ export function kpi(config: {
    */
   function addHistory(value: number | string, timestamp?: Date): void {
     if (!state.history) {
-      state.history = []
+      state.history = [];
     }
     state.history.push({
       timestamp: timestamp || new Date(),
       value,
-    })
+    });
   }
 
   /**
    * Get progress towards target
    */
   function getProgress(): number | null {
-    if (!state.target) return null
+    if (!state.target) return null;
 
     if (typeof state.value === 'number' && typeof state.target === 'number') {
-      return Math.min(100, (state.value / state.target) * 100)
+      return Math.min(100, (state.value / state.target) * 100);
     }
 
-    return null
+    return null;
   }
 
   /**
    * Get trend direction
    */
   function getTrend(): 'up' | 'down' | 'stable' {
-    return state.trend || calculateTrend()
+    return state.trend || calculateTrend();
   }
 
   /**
    * Calculate trend from history
    */
   function calculateTrend(): 'up' | 'down' | 'stable' {
-    if (!state.history || state.history.length < 2) return 'stable'
+    if (!state.history || state.history.length < 2) return 'stable';
 
-    const recent = state.history.slice(-2)
-    const prev = recent[0]!.value
-    const curr = recent[1]!.value
+    const recent = state.history.slice(-2);
+    const prev = recent[0]!.value;
+    const curr = recent[1]!.value;
 
     if (typeof prev === 'number' && typeof curr === 'number') {
-      if (curr > prev) return 'up'
-      if (curr < prev) return 'down'
+      if (curr > prev) return 'up';
+      if (curr < prev) return 'down';
     }
 
-    return 'stable'
+    return 'stable';
   }
 
   /**
    * Get historical data
    */
   function getHistory(): Array<{ timestamp: Date; value: number | string }> {
-    return state.history || []
+    return state.history || [];
   }
 
   /**
    * Convert to plain JSON
    */
   function toJSON(): KPI {
-    return { ...state }
+    return { ...state };
   }
 }
 
@@ -148,17 +148,17 @@ export function kpi(config: {
  */
 export interface KPIInstance extends KPI {
   /** Update the current value */
-  update(value: number | string): void
+  update(value: number | string): void;
   /** Add historical data point */
-  addHistory(value: number | string, timestamp?: Date): void
+  addHistory(value: number | string, timestamp?: Date): void;
   /** Get progress towards target */
-  getProgress(): number | null
+  getProgress(): number | null;
   /** Get trend direction */
-  getTrend(): 'up' | 'down' | 'stable'
+  getTrend(): 'up' | 'down' | 'stable';
   /** Get historical data */
-  getHistory(): Array<{ timestamp: Date; value: number | string }>
+  getHistory(): Array<{ timestamp: Date; value: number | string }>;
   /** Convert to plain JSON */
-  toJSON(): KPI
+  toJSON(): KPI;
 }
 
 /**
@@ -184,78 +184,80 @@ export interface KPIInstance extends KPI {
  * const summary = metrics.getSummary()
  * ```
  */
-export function kpis(configs: Array<{
-  name: string
-  description?: string
-  value: number | string
-  target?: number | string
-  unit?: string
-  frequency?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
-}>): KPIsCollection {
-  const kpiMap = new Map<string, KPIInstance>()
+export function kpis(
+  configs: Array<{
+    name: string;
+    description?: string;
+    value: number | string;
+    target?: number | string;
+    unit?: string;
+    frequency?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+  }>
+): KPIsCollection {
+  const kpiMap = new Map<string, KPIInstance>();
 
   // Create KPI instances
-  configs.forEach(config => {
-    const instance = kpi(config)
-    const key = config.name.toLowerCase().replace(/\s+/g, '')
-    kpiMap.set(key, instance)
-  })
+  configs.forEach((config) => {
+    const instance = kpi(config);
+    const key = config.name.toLowerCase().replace(/\s+/g, '');
+    kpiMap.set(key, instance);
+  });
 
   // Create proxy for direct access
   const proxy = new Proxy({} as Record<string, KPIInstance>, {
     get(_target, prop: string) {
-      if (prop === 'getAll') return getAll
-      if (prop === 'get') return get
-      if (prop === 'getSummary') return getSummary
-      if (prop === 'toJSON') return toJSON
+      if (prop === 'getAll') return getAll;
+      if (prop === 'get') return get;
+      if (prop === 'getSummary') return getSummary;
+      if (prop === 'toJSON') return toJSON;
 
-      return kpiMap.get(prop)
+      return kpiMap.get(prop);
     },
-  })
+  });
 
   function getAll(): KPIInstance[] {
-    return Array.from(kpiMap.values())
+    return Array.from(kpiMap.values());
   }
 
   function get(name: string): KPIInstance | undefined {
-    return kpiMap.get(name.toLowerCase().replace(/\s+/g, ''))
+    return kpiMap.get(name.toLowerCase().replace(/\s+/g, ''));
   }
 
   function getSummary(): {
-    total: number
-    onTrack: number
-    atRisk: number
-    averageProgress: number
+    total: number;
+    onTrack: number;
+    atRisk: number;
+    averageProgress: number;
   } {
-    const all = getAll()
-    const withTargets = all.filter(k => k.target !== undefined)
-    const onTrack = withTargets.filter(k => {
-      const progress = k.getProgress()
-      return progress !== null && progress >= 70
-    })
-    const atRisk = withTargets.filter(k => {
-      const progress = k.getProgress()
-      return progress !== null && progress < 70
-    })
+    const all = getAll();
+    const withTargets = all.filter((k) => k.target !== undefined);
+    const onTrack = withTargets.filter((k) => {
+      const progress = k.getProgress();
+      return progress !== null && progress >= 70;
+    });
+    const atRisk = withTargets.filter((k) => {
+      const progress = k.getProgress();
+      return progress !== null && progress < 70;
+    });
 
     const totalProgress = withTargets.reduce((sum, k) => {
-      const progress = k.getProgress()
-      return sum + (progress || 0)
-    }, 0)
+      const progress = k.getProgress();
+      return sum + (progress || 0);
+    }, 0);
 
     return {
       total: all.length,
       onTrack: onTrack.length,
       atRisk: atRisk.length,
       averageProgress: withTargets.length > 0 ? totalProgress / withTargets.length : 0,
-    }
+    };
   }
 
   function toJSON(): KPI[] {
-    return getAll().map(k => k.toJSON())
+    return getAll().map((k) => k.toJSON());
   }
 
-  return proxy as KPIsCollection
+  return proxy as KPIsCollection;
 }
 
 /**
@@ -263,20 +265,20 @@ export function kpis(configs: Array<{
  */
 export interface KPIsCollection {
   /** Get all KPIs */
-  getAll(): KPIInstance[]
+  getAll(): KPIInstance[];
   /** Get a specific KPI by name */
-  get(name: string): KPIInstance | undefined
+  get(name: string): KPIInstance | undefined;
   /** Get summary of all KPIs */
   getSummary(): {
-    total: number
-    onTrack: number
-    atRisk: number
-    averageProgress: number
-  }
+    total: number;
+    onTrack: number;
+    atRisk: number;
+    averageProgress: number;
+  };
   /** Convert all KPIs to JSON */
-  toJSON(): KPI[]
+  toJSON(): KPI[];
   /** Dynamic access to KPIs by name */
-  [key: string]: KPIInstance | ((...args: any[]) => any)
+  [key: string]: KPIInstance | ((...args: any[]) => any);
 }
 
 /**
@@ -316,13 +318,7 @@ export interface KPIsCollection {
  * const progress = growthOKR.getProgress() // 58.33%
  * ```
  */
-export function okr(config: {
-  objective: string
-  description?: string
-  keyResults: KeyResult[]
-  period?: string
-  owner?: string
-}): OKRInstance {
+export function okr(config: { objective: string; description?: string; keyResults: KeyResult[]; period?: string; owner?: string }): OKRInstance {
   const state: OKR = {
     id: generateOKRId(config.objective),
     objective: config.objective,
@@ -331,7 +327,7 @@ export function okr(config: {
     period: config.period,
     owner: config.owner,
     status: 'active',
-  }
+  };
 
   return {
     ...state,
@@ -341,78 +337,75 @@ export function okr(config: {
     getKeyResults,
     getStatus,
     toJSON,
-  }
+  };
 
   /**
    * Update a key result
    */
-  function updateKeyResult(
-    keyResultId: string,
-    updates: Partial<Omit<KeyResult, 'id'>>
-  ): void {
-    const kr = state.keyResults.find(k => k.id === keyResultId)
+  function updateKeyResult(keyResultId: string, updates: Partial<Omit<KeyResult, 'id'>>): void {
+    const kr = state.keyResults.find((k) => k.id === keyResultId);
     if (!kr) {
-      throw new Error(`Key result with id ${keyResultId} not found`)
+      throw new Error(`Key result with id ${keyResultId} not found`);
     }
-    Object.assign(kr, updates)
+    Object.assign(kr, updates);
 
     // Recalculate progress
-    kr.progress = calculateKeyResultProgress(kr)
-    state.progress = calculateOKRProgress()
+    kr.progress = calculateKeyResultProgress(kr);
+    state.progress = calculateOKRProgress();
   }
 
   /**
    * Get overall OKR progress
    */
   function getProgress(): number {
-    if (state.progress !== undefined) return state.progress
-    return calculateOKRProgress()
+    if (state.progress !== undefined) return state.progress;
+    return calculateOKRProgress();
   }
 
   /**
    * Calculate OKR progress from key results
    */
   function calculateOKRProgress(): number {
-    if (state.keyResults.length === 0) return 0
+    if (state.keyResults.length === 0) return 0;
 
     const totalProgress = state.keyResults.reduce((sum, kr) => {
-      return sum + (kr.progress || calculateKeyResultProgress(kr))
-    }, 0)
+      return sum + (kr.progress || calculateKeyResultProgress(kr));
+    }, 0);
 
-    return totalProgress / state.keyResults.length
+    return totalProgress / state.keyResults.length;
   }
 
   /**
    * Get a specific key result
    */
   function getKeyResult(keyResultId: string): KeyResult | undefined {
-    return state.keyResults.find(k => k.id === keyResultId)
+    return state.keyResults.find((k) => k.id === keyResultId);
   }
 
   /**
    * Get all key results
    */
   function getKeyResults(): KeyResult[] {
-    return [...state.keyResults]
+    return [...state.keyResults];
   }
 
   /**
    * Get OKR status
    */
   function getStatus(): 'active' | 'completed' | 'at-risk' | 'cancelled' {
-    if (state.status) return state.status
+    if (state.status) return state.status;
 
-    const progress = getProgress()
-    if (progress >= 100) return 'completed'
-    if (progress < 50) return 'at-risk'
-    return 'active'
+    const progress = getProgress();
+    if (progress >= 100) return 'completed';
+    if (progress < 50) return 'at-risk';
+    return 'active';
   }
 
   /**
    * Convert to plain JSON
    */
   function toJSON(): OKR {
-    return { ...state }
+    return { ...state };
   }
 }
 
@@ -421,17 +414,17 @@ export function okr(config: {
  */
 export interface OKRInstance extends OKR {
   /** Update a key result */
-  updateKeyResult(keyResultId: string, updates: Partial<Omit<KeyResult, 'id'>>): void
+  updateKeyResult(keyResultId: string, updates: Partial<Omit<KeyResult, 'id'>>): void;
   /** Get overall progress */
-  getProgress(): number
+  getProgress(): number;
   /** Get a specific key result */
-  getKeyResult(keyResultId: string): KeyResult | undefined
+  getKeyResult(keyResultId: string): KeyResult | undefined;
   /** Get all key results */
-  getKeyResults(): KeyResult[]
+  getKeyResults(): KeyResult[];
   /** Get OKR status */
-  getStatus(): 'active' | 'completed' | 'at-risk' | 'cancelled'
+  getStatus(): 'active' | 'completed' | 'at-risk' | 'cancelled';
   /** Convert to plain JSON */
-  toJSON(): OKR
+  toJSON(): OKR;
 }
 
 /**
@@ -460,43 +453,42 @@ export interface OKRInstance extends OKR {
  * const summary = objectives.getSummary()
  * ```
  */
-export function okrs(configs: Array<{
-  objective: string
-  description?: string
-  keyResults: KeyResult[]
-  period?: string
-  owner?: string
-}>): OKRsCollection {
-  const okrList = configs.map(config => okr(config))
+export function okrs(
+  configs: Array<{
+    objective: string;
+    description?: string;
+    keyResults: KeyResult[];
+    period?: string;
+    owner?: string;
+  }>
+): OKRsCollection {
+  const okrList = configs.map((config) => okr(config));
 
   return {
     getAll() {
-      return okrList
+      return okrList;
     },
     get(id: string) {
-      return okrList.find(o => o.id === id)
+      return okrList.find((o) => o.id === id);
     },
     getByOwner(owner: string) {
-      return okrList.filter(o => o.owner === owner)
+      return okrList.filter((o) => o.owner === owner);
     },
     getSummary() {
-      const totalProgress = okrList.reduce(
-        (sum, o) => sum + o.getProgress(),
-        0
-      )
+      const totalProgress = okrList.reduce((sum, o) => sum + o.getProgress(), 0);
 
       return {
         total: okrList.length,
-        onTrack: okrList.filter(o => o.getProgress() >= 70).length,
-        atRisk: okrList.filter(o => o.getProgress() < 50).length,
-        completed: okrList.filter(o => o.status === 'completed').length,
+        onTrack: okrList.filter((o) => o.getProgress() >= 70).length,
+        atRisk: okrList.filter((o) => o.getProgress() < 50).length,
+        completed: okrList.filter((o) => o.status === 'completed').length,
         averageProgress: okrList.length > 0 ? totalProgress / okrList.length : 0,
-      }
+      };
     },
     toJSON() {
-      return okrList.map(o => o.toJSON())
+      return okrList.map((o) => o.toJSON());
     },
-  }
+  };
 }
 
 /**
@@ -504,35 +496,35 @@ export function okrs(configs: Array<{
  */
 export interface OKRsCollection {
   /** Get all OKRs */
-  getAll(): OKRInstance[]
+  getAll(): OKRInstance[];
   /** Get a specific OKR by ID */
-  get(id: string): OKRInstance | undefined
+  get(id: string): OKRInstance | undefined;
   /** Get OKRs by owner */
-  getByOwner(owner: string): OKRInstance[]
+  getByOwner(owner: string): OKRInstance[];
   /** Get summary of all OKRs */
   getSummary(): {
-    total: number
-    onTrack: number
-    atRisk: number
-    completed: number
-    averageProgress: number
-  }
+    total: number;
+    onTrack: number;
+    atRisk: number;
+    completed: number;
+    averageProgress: number;
+  };
   /** Convert all OKRs to JSON */
-  toJSON(): OKR[]
+  toJSON(): OKR[];
 }
 
 /**
  * Generate a KPI ID from name
  */
 function generateKPIId(name: string): string {
-  return `kpi-${name.toLowerCase().replace(/\s+/g, '-')}`
+  return `kpi-${name.toLowerCase().replace(/\s+/g, '-')}`;
 }
 
 /**
  * Generate an OKR ID from objective
  */
 function generateOKRId(objective: string): string {
-  return `okr-${objective.toLowerCase().replace(/\s+/g, '-').slice(0, 30)}`
+  return `okr-${objective.toLowerCase().replace(/\s+/g, '-').slice(0, 30)}`;
 }
 
 /**
@@ -540,25 +532,25 @@ function generateOKRId(objective: string): string {
  */
 function calculateKeyResultProgress(kr: KeyResult): number {
   if (typeof kr.current === 'number' && typeof kr.target === 'number') {
-    return Math.min(100, (kr.current / kr.target) * 100)
+    return Math.min(100, (kr.current / kr.target) * 100);
   }
-  return 0
+  return 0;
 }
 
 /**
  * Update key result status based on progress
  */
 export function updateKeyResultStatus(kr: KeyResult): void {
-  const progress = kr.progress || calculateKeyResultProgress(kr)
+  const progress = kr.progress || calculateKeyResultProgress(kr);
 
   if (progress >= 100) {
-    kr.status = 'completed'
+    kr.status = 'completed';
   } else if (progress >= 70) {
-    kr.status = 'on-track'
+    kr.status = 'on-track';
   } else if (progress >= 30) {
-    kr.status = 'at-risk'
+    kr.status = 'at-risk';
   } else {
-    kr.status = 'off-track'
+    kr.status = 'off-track';
   }
 }
 
@@ -566,11 +558,11 @@ export function updateKeyResultStatus(kr: KeyResult): void {
  * Create a key result
  */
 export function createKeyResult(config: {
-  id: string
-  description: string
-  current: number | string
-  target: number | string
-  unit?: string
+  id: string;
+  description: string;
+  current: number | string;
+  target: number | string;
+  unit?: string;
 }): KeyResult {
   const kr: KeyResult = {
     id: config.id,
@@ -584,8 +576,8 @@ export function createKeyResult(config: {
       current: config.current,
       target: config.target,
     }),
-  }
+  };
 
-  updateKeyResultStatus(kr)
-  return kr
+  updateKeyResultStatus(kr);
+  return kr;
 }

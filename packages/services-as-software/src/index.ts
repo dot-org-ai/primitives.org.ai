@@ -8,13 +8,13 @@
  */
 
 // Export entity definitions (Nouns)
-export * from './entities/index.js'
+export * from './entities/index.js';
 
 // Core service primitives
-export { Service } from './service.js'
-export { Endpoint, GET, POST, PUT, DELETE, PATCH } from './endpoint.js'
-export { Client } from './client.js'
-export { Provider, providers } from './provider.js'
+export { Service } from './service.js';
+export { Endpoint, GET, POST, PUT, DELETE, PATCH } from './endpoint.js';
+export { Client } from './client.js';
+export { Provider, providers } from './provider.js';
 
 // Helper functions for common operations
 export {
@@ -37,7 +37,7 @@ export {
   KPI,
   OKR,
   Entitlement,
-} from './helpers.js'
+} from './helpers.js';
 
 // Export all types
 export type {
@@ -90,8 +90,8 @@ export type {
 
   // Re-export useful types from ai-functions
   JSONSchema,
-} from './types.js'
+} from './types.js';
 
 // Re-export endpoint config type
-export type { EndpointConfig } from './endpoint.js'
-export type { ProviderConfig } from './provider.js'
+export type { EndpointConfig } from './endpoint.js';
+export type { ProviderConfig } from './provider.js';

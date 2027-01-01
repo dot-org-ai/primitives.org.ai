@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // ServiceCustomer
@@ -202,28 +202,10 @@ export const ServiceCustomer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'suspend',
-    'reactivate',
-    'churn',
-    'merge',
-    'delete',
-  ],
+  actions: ['create', 'update', 'activate', 'suspend', 'reactivate', 'churn', 'merge', 'delete'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'suspended',
-    'reactivated',
-    'churned',
-    'merged',
-    'deleted',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'suspended', 'reactivated', 'churned', 'merged', 'deleted'],
+};
 
 // =============================================================================
 // ServiceEntitlement
@@ -369,25 +351,10 @@ export const ServiceEntitlement: Noun = {
     },
   },
 
-  actions: [
-    'grant',
-    'update',
-    'consume',
-    'reset',
-    'suspend',
-    'revoke',
-  ],
+  actions: ['grant', 'update', 'consume', 'reset', 'suspend', 'revoke'],
 
-  events: [
-    'granted',
-    'updated',
-    'consumed',
-    'reset',
-    'exhausted',
-    'suspended',
-    'revoked',
-  ],
-}
+  events: ['granted', 'updated', 'consumed', 'reset', 'exhausted', 'suspended', 'revoked'],
+};
 
 // =============================================================================
 // CustomerUsage
@@ -539,18 +506,10 @@ export const CustomerUsage: Noun = {
     },
   },
 
-  actions: [
-    'record',
-    'aggregate',
-    'finalize',
-  ],
+  actions: ['record', 'aggregate', 'finalize'],
 
-  events: [
-    'recorded',
-    'aggregated',
-    'finalized',
-  ],
-}
+  events: ['recorded', 'aggregated', 'finalized'],
+};
 
 // =============================================================================
 // CustomerSegment
@@ -702,24 +661,10 @@ export const CustomerSegment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'sync',
-    'addCustomer',
-    'removeCustomer',
-    'archive',
-  ],
+  actions: ['create', 'update', 'sync', 'addCustomer', 'removeCustomer', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'synced',
-    'customerAdded',
-    'customerRemoved',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'synced', 'customerAdded', 'customerRemoved', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -730,11 +675,11 @@ export const CustomerEntities = {
   ServiceEntitlement,
   CustomerUsage,
   CustomerSegment,
-}
+};
 
 export const CustomerCategories = {
   customers: ['ServiceCustomer'],
   entitlements: ['ServiceEntitlement'],
   usage: ['CustomerUsage'],
   segments: ['CustomerSegment'],
-} as const
+} as const;

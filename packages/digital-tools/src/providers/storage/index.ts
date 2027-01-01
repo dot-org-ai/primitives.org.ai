@@ -6,30 +6,30 @@
  * @packageDocumentation
  */
 
-import { registerProvider } from '../registry.js'
-import type { StorageProvider } from '../types.js'
-import { s3Provider, s3Info, createS3Provider } from './s3.js'
+import { registerProvider } from '../registry.js';
+import type { StorageProvider } from '../types.js';
+import { s3Provider, s3Info, createS3Provider } from './s3.js';
 
 /**
  * All storage providers
  */
-export const storageProviders = [s3Provider]
+export const storageProviders = [s3Provider];
 
 /**
  * Register all storage providers in the global registry
  */
 export function registerStorageProviders(): void {
   for (const provider of storageProviders) {
-    provider.register()
+    provider.register();
   }
 }
 
 /**
  * Re-export provider info and factories
  */
-export { s3Provider, s3Info, createS3Provider }
+export { s3Provider, s3Info, createS3Provider };
 
 /**
  * Re-export types
  */
-export type { StorageProvider }
+export type { StorageProvider };

@@ -2,8 +2,8 @@
  * Generic Product() constructor
  */
 
-import type { DigitalProduct, ProductDefinition } from './types.js'
-import { registry } from './registry.js'
+import type { DigitalProduct, ProductDefinition } from './types.js';
+import { registry } from './registry.js';
 
 /**
  * Create a generic digital product definition
@@ -27,9 +27,9 @@ export function Product(config: Omit<DigitalProduct, 'type'>): DigitalProduct {
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return product
+  return product;
 }
 
 /**
@@ -46,14 +46,14 @@ export function Product(config: Omit<DigitalProduct, 'type'>): DigitalProduct {
  * ```
  */
 export function createProduct(config: Omit<DigitalProduct, 'type'>): DigitalProduct {
-  const product = Product(config)
-  return product
+  const product = Product(config);
+  return product;
 }
 
 /**
  * Create and register any product definition
  */
 export function registerProduct<T extends ProductDefinition>(product: T): T {
-  registry.register(product)
-  return product
+  registry.register(product);
+  return product;
 }

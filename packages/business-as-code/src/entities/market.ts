@@ -1,4 +1,4 @@
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 /**
  * Market Intelligence Entities
@@ -12,7 +12,11 @@ export const Market: Noun = {
   properties: {
     name: { type: 'string', description: 'Market name' },
     description: { type: 'string', description: 'Market description' },
-    type: { type: 'string', description: 'Type of market', examples: ['geographic', 'demographic', 'psychographic', 'behavioral', 'industry', 'vertical', 'horizontal'] },
+    type: {
+      type: 'string',
+      description: 'Type of market',
+      examples: ['geographic', 'demographic', 'psychographic', 'behavioral', 'industry', 'vertical', 'horizontal'],
+    },
     status: { type: 'string', description: 'Market status', examples: ['emerging', 'growing', 'mature', 'declining', 'target', 'active', 'exited'] },
     region: { type: 'string', description: 'Geographic region' },
     countries: { type: 'string[]', description: 'Countries in market' },
@@ -59,7 +63,7 @@ export const Market: Noun = {
   },
   actions: ['create', 'update', 'analyze', 'enter', 'expand', 'exit', 'prioritize', 'segment', 'review'],
   events: ['created', 'updated', 'analyzed', 'entered', 'expanded', 'exited', 'prioritized', 'segmented', 'reviewed'],
-}
+};
 
 export const Competitor: Noun = {
   singular: 'competitor',
@@ -118,7 +122,7 @@ export const Competitor: Noun = {
   },
   actions: ['create', 'update', 'analyze', 'monitor', 'compare', 'benchmark', 'track', 'alert', 'archive'],
   events: ['created', 'updated', 'analyzed', 'monitored', 'compared', 'benchmarked', 'tracked', 'alerted', 'archived'],
-}
+};
 
 export const Trend: Noun = {
   singular: 'trend',
@@ -127,7 +131,11 @@ export const Trend: Noun = {
   properties: {
     name: { type: 'string', description: 'Trend name' },
     description: { type: 'string', description: 'Trend description' },
-    type: { type: 'string', description: 'Type of trend', examples: ['technology', 'market', 'consumer', 'regulatory', 'economic', 'social', 'environmental', 'competitive'] },
+    type: {
+      type: 'string',
+      description: 'Type of trend',
+      examples: ['technology', 'market', 'consumer', 'regulatory', 'economic', 'social', 'environmental', 'competitive'],
+    },
     status: { type: 'string', description: 'Trend status', examples: ['emerging', 'growing', 'mainstream', 'declining', 'ended'] },
     category: { type: 'string', description: 'Trend category' },
     timeframe: { type: 'string', description: 'Trend timeframe', examples: ['short-term', 'medium-term', 'long-term', 'permanent'] },
@@ -143,7 +151,11 @@ export const Trend: Noun = {
     responseOptions: { type: 'string[]', description: 'Response options' },
     adoptionRate: { type: 'number', description: 'Current adoption rate' },
     projectedAdoption: { type: 'number', description: 'Projected adoption rate' },
-    relevance: { type: 'string', description: 'Relevance to business', examples: ['not-relevant', 'somewhat', 'relevant', 'highly-relevant', 'critical'] },
+    relevance: {
+      type: 'string',
+      description: 'Relevance to business',
+      examples: ['not-relevant', 'somewhat', 'relevant', 'highly-relevant', 'critical'],
+    },
     actionRequired: { type: 'boolean', description: 'Requires action' },
     owner: { type: 'string', description: 'Trend owner' },
     sources: { type: 'string[]', description: 'Data sources' },
@@ -163,7 +175,7 @@ export const Trend: Noun = {
   },
   actions: ['create', 'update', 'identify', 'analyze', 'monitor', 'respond', 'archive', 'validate', 'escalate'],
   events: ['created', 'updated', 'identified', 'analyzed', 'monitored', 'responded', 'archived', 'validated', 'escalated'],
-}
+};
 
 export const Opportunity: Noun = {
   singular: 'opportunity',
@@ -172,9 +184,21 @@ export const Opportunity: Noun = {
   properties: {
     name: { type: 'string', description: 'Opportunity name' },
     description: { type: 'string', description: 'Opportunity description' },
-    type: { type: 'string', description: 'Type of opportunity', examples: ['market-expansion', 'product', 'acquisition', 'partnership', 'technology', 'cost-reduction', 'revenue', 'efficiency'] },
-    status: { type: 'string', description: 'Opportunity status', examples: ['identified', 'evaluating', 'approved', 'pursuing', 'captured', 'declined', 'missed'] },
-    source: { type: 'string', description: 'Opportunity source', examples: ['market-analysis', 'customer-feedback', 'competitor-watch', 'trend', 'internal', 'partner'] },
+    type: {
+      type: 'string',
+      description: 'Type of opportunity',
+      examples: ['market-expansion', 'product', 'acquisition', 'partnership', 'technology', 'cost-reduction', 'revenue', 'efficiency'],
+    },
+    status: {
+      type: 'string',
+      description: 'Opportunity status',
+      examples: ['identified', 'evaluating', 'approved', 'pursuing', 'captured', 'declined', 'missed'],
+    },
+    source: {
+      type: 'string',
+      description: 'Opportunity source',
+      examples: ['market-analysis', 'customer-feedback', 'competitor-watch', 'trend', 'internal', 'partner'],
+    },
     potentialValue: { type: 'number', description: 'Potential value' },
     currency: { type: 'string', description: 'Currency' },
     probability: { type: 'number', description: 'Success probability (%)' },
@@ -212,7 +236,7 @@ export const Opportunity: Noun = {
   },
   actions: ['create', 'update', 'identify', 'evaluate', 'approve', 'decline', 'pursue', 'capture', 'abandon', 'review'],
   events: ['created', 'updated', 'identified', 'evaluated', 'approved', 'declined', 'pursued', 'captured', 'abandoned', 'reviewed'],
-}
+};
 
 export const SWOT: Noun = {
   singular: 'swot',
@@ -254,7 +278,7 @@ export const SWOT: Noun = {
   },
   actions: ['create', 'update', 'conduct', 'review', 'approve', 'archive', 'share', 'revisit'],
   events: ['created', 'updated', 'conducted', 'reviewed', 'approved', 'archived', 'shared', 'revisited'],
-}
+};
 
 export const Industry: Noun = {
   singular: 'industry',
@@ -270,7 +294,11 @@ export const Industry: Noun = {
     growthRate: { type: 'number', description: 'Annual growth rate' },
     employmentSize: { type: 'number', description: 'Total employment' },
     majorPlayers: { type: 'string[]', description: 'Major players' },
-    concentration: { type: 'string', description: 'Industry concentration', examples: ['fragmented', 'competitive', 'oligopolistic', 'monopolistic'] },
+    concentration: {
+      type: 'string',
+      description: 'Industry concentration',
+      examples: ['fragmented', 'competitive', 'oligopolistic', 'monopolistic'],
+    },
     barriers: { type: 'string[]', description: 'Entry barriers' },
     regulations: { type: 'string[]', description: 'Key regulations' },
     technologyDrivers: { type: 'string[]', description: 'Technology drivers' },
@@ -295,7 +323,7 @@ export const Industry: Noun = {
   },
   actions: ['create', 'update', 'analyze', 'monitor', 'enter', 'exit', 'benchmark', 'report'],
   events: ['created', 'updated', 'analyzed', 'monitored', 'entered', 'exited', 'benchmarked', 'reported'],
-}
+};
 
 // Export all market entities
 export const MarketEntities = {
@@ -305,6 +333,6 @@ export const MarketEntities = {
   Opportunity,
   SWOT,
   Industry,
-}
+};
 
-export default MarketEntities
+export default MarketEntities;

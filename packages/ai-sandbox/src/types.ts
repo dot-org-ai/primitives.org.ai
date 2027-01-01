@@ -7,21 +7,21 @@
  */
 export interface SDKConfig {
   /** Execution context: local (in-memory) or remote (RPC) */
-  context?: 'local' | 'remote'
+  context?: 'local' | 'remote';
   /** RPC endpoint URL for all services (default: https://rpc.do) */
-  rpcUrl?: string
+  rpcUrl?: string;
   /** Database RPC URL (default: https://db.do/rpc) */
-  dbUrl?: string
+  dbUrl?: string;
   /** AI RPC URL (default: https://ai.do/rpc) */
-  aiUrl?: string
+  aiUrl?: string;
   /** Authentication token */
-  token?: string
+  token?: string;
   /** Default namespace for database operations */
-  ns?: string
+  ns?: string;
   /** Cloudflare AI Gateway URL (e.g., https://gateway.ai.cloudflare.com/v1/{account}/{gateway}) */
-  aiGatewayUrl?: string
+  aiGatewayUrl?: string;
   /** Cloudflare AI Gateway authentication token */
-  aiGatewayToken?: string
+  aiGatewayToken?: string;
 }
 
 /**
@@ -29,25 +29,25 @@ export interface SDKConfig {
  */
 export interface EvaluateOptions {
   /** Module code with exports */
-  module?: string
+  module?: string;
   /** Test code using vitest (describe, expect, it in global scope) */
-  tests?: string
+  tests?: string;
   /** Script code to run immediately (module exports in scope) */
-  script?: string
+  script?: string;
   /** Timeout in milliseconds (default: 5000) */
-  timeout?: number
+  timeout?: number;
   /** Environment variables to pass to the sandbox */
-  env?: Record<string, string>
+  env?: Record<string, string>;
   /** Fetch configuration. Set to null to block network access. Default: allowed */
-  fetch?: null
+  fetch?: null;
   /** RPC services to expose via capnweb (URL -> handler) */
-  rpc?: Record<string, unknown>
+  rpc?: Record<string, unknown>;
   /** Outbound RPC interceptor - intercepts fetch calls to RPC URLs */
-  outboundRpc?: (url: string, request: Request) => Promise<Response> | Response | null
+  outboundRpc?: (url: string, request: Request) => Promise<Response> | Response | null;
   /** SDK configuration - enables $, db, ai, api, on, send globals */
-  sdk?: SDKConfig | boolean
+  sdk?: SDKConfig | boolean;
   /** Top-level imports to hoist (for MDX test files with external imports) */
-  imports?: string[]
+  imports?: string[];
 }
 
 /**
@@ -55,26 +55,26 @@ export interface EvaluateOptions {
  */
 export interface EvaluateResult {
   /** Whether execution succeeded */
-  success: boolean
+  success: boolean;
   /** Return value from script (if any) */
-  value?: unknown
+  value?: unknown;
   /** Console output */
-  logs: LogEntry[]
+  logs: LogEntry[];
   /** Test results (if tests were provided) */
-  testResults?: TestResults
+  testResults?: TestResults;
   /** Error message if execution failed */
-  error?: string
+  error?: string;
   /** Execution time in milliseconds */
-  duration: number
+  duration: number;
 }
 
 /**
  * A log entry from console.log/warn/error
  */
 export interface LogEntry {
-  level: 'log' | 'warn' | 'error' | 'info' | 'debug'
-  message: string
-  timestamp: number
+  level: 'log' | 'warn' | 'error' | 'info' | 'debug';
+  message: string;
+  timestamp: number;
 }
 
 /**
@@ -82,17 +82,17 @@ export interface LogEntry {
  */
 export interface TestResults {
   /** Total number of tests */
-  total: number
+  total: number;
   /** Number of passed tests */
-  passed: number
+  passed: number;
   /** Number of failed tests */
-  failed: number
+  failed: number;
   /** Number of skipped tests */
-  skipped: number
+  skipped: number;
   /** Individual test results */
-  tests: TestResult[]
+  tests: TestResult[];
   /** Total duration in milliseconds */
-  duration: number
+  duration: number;
 }
 
 /**
@@ -100,61 +100,58 @@ export interface TestResults {
  */
 export interface TestResult {
   /** Test name (describe > it) */
-  name: string
+  name: string;
   /** Whether the test passed */
-  passed: boolean
+  passed: boolean;
   /** Error message if failed */
-  error?: string
+  error?: string;
   /** Test duration in milliseconds */
-  duration: number
+  duration: number;
 }
 
 /**
  * Worker loader binding type (Cloudflare)
  */
 export interface WorkerLoader {
-  get(
-    id: string,
-    loader: () => Promise<WorkerCode>
-  ): WorkerStub
+  get(id: string, loader: () => Promise<WorkerCode>): WorkerStub;
 }
 
 /**
  * Worker code configuration
  */
 export interface WorkerCode {
-  mainModule: string
-  modules: Record<string, string | { js?: string; cjs?: string; text?: string; json?: unknown }>
-  compatibilityDate?: string
-  env?: Record<string, unknown>
-  globalOutbound?: null | unknown
+  mainModule: string;
+  modules: Record<string, string | { js?: string; cjs?: string; text?: string; json?: unknown }>;
+  compatibilityDate?: string;
+  env?: Record<string, unknown>;
+  globalOutbound?: null | unknown;
 }
 
 /**
  * Worker stub returned by loader
  */
 export interface WorkerStub {
-  fetch(request: Request): Promise<Response>
+  fetch(request: Request): Promise<Response>;
 }
 
 /**
  * Test service core - returned by connect() (from ai-tests)
  */
 export interface TestServiceCore {
-  expect(value: unknown, message?: string): unknown
-  should(value: unknown): unknown
-  assert: unknown
-  describe(name: string, fn: () => void): void
-  it(name: string, fn: () => void | Promise<void>): void
-  test(name: string, fn: () => void | Promise<void>): void
-  skip(name: string, fn?: () => void | Promise<void>): void
-  only(name: string, fn: () => void | Promise<void>): void
-  beforeEach(fn: () => void | Promise<void>): void
-  afterEach(fn: () => void | Promise<void>): void
-  beforeAll(fn: () => void | Promise<void>): void
-  afterAll(fn: () => void | Promise<void>): void
-  run(): Promise<TestResults>
-  reset(): void
+  expect(value: unknown, message?: string): unknown;
+  should(value: unknown): unknown;
+  assert: unknown;
+  describe(name: string, fn: () => void): void;
+  it(name: string, fn: () => void | Promise<void>): void;
+  test(name: string, fn: () => void | Promise<void>): void;
+  skip(name: string, fn?: () => void | Promise<void>): void;
+  only(name: string, fn: () => void | Promise<void>): void;
+  beforeEach(fn: () => void | Promise<void>): void;
+  afterEach(fn: () => void | Promise<void>): void;
+  beforeAll(fn: () => void | Promise<void>): void;
+  afterAll(fn: () => void | Promise<void>): void;
+  run(): Promise<TestResults>;
+  reset(): void;
 }
 
 /**
@@ -162,13 +159,13 @@ export interface TestServiceCore {
  */
 export interface TestServiceBinding {
   /** Get a test service instance via RPC */
-  connect(): Promise<TestServiceCore>
+  connect(): Promise<TestServiceCore>;
 }
 
 /**
  * Environment with worker loader binding
  */
 export interface SandboxEnv {
-  LOADER?: WorkerLoader
-  TEST?: TestServiceBinding
+  LOADER?: WorkerLoader;
+  TEST?: TestServiceBinding;
 }

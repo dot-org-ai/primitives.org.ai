@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Workflow
@@ -122,29 +122,10 @@ export const AutomationWorkflow: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'pause',
-    'archive',
-    'duplicate',
-    'run',
-    'test',
-  ],
+  actions: ['create', 'update', 'activate', 'pause', 'archive', 'duplicate', 'run', 'test'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'paused',
-    'archived',
-    'duplicated',
-    'runStarted',
-    'runCompleted',
-    'runFailed',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'paused', 'archived', 'duplicated', 'runStarted', 'runCompleted', 'runFailed'],
+};
 
 // =============================================================================
 // Trigger
@@ -232,22 +213,10 @@ export const Trigger: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'deactivate',
-    'test',
-  ],
+  actions: ['create', 'update', 'activate', 'deactivate', 'test'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deactivated',
-    'fired',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deactivated', 'fired'],
+};
 
 // =============================================================================
 // Action
@@ -332,22 +301,10 @@ export const Action: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'test',
-    'reorder',
-  ],
+  actions: ['create', 'update', 'delete', 'test', 'reorder'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'executed',
-    'failed',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'executed', 'failed'],
+};
 
 // =============================================================================
 // AutomationRun
@@ -443,23 +400,10 @@ export const AutomationRun: Noun = {
     },
   },
 
-  actions: [
-    'start',
-    'cancel',
-    'retry',
-    'resume',
-  ],
+  actions: ['start', 'cancel', 'retry', 'resume'],
 
-  events: [
-    'started',
-    'stepCompleted',
-    'stepFailed',
-    'completed',
-    'failed',
-    'cancelled',
-    'retried',
-  ],
-}
+  events: ['started', 'stepCompleted', 'stepFailed', 'completed', 'failed', 'cancelled', 'retried'],
+};
 
 // =============================================================================
 // StepResult
@@ -544,12 +488,8 @@ export const StepResult: Noun = {
 
   actions: [],
 
-  events: [
-    'started',
-    'completed',
-    'failed',
-  ],
-}
+  events: ['started', 'completed', 'failed'],
+};
 
 // =============================================================================
 // Integration
@@ -631,21 +571,10 @@ export const Integration: Noun = {
     },
   },
 
-  actions: [
-    'connect',
-    'disconnect',
-    'refresh',
-    'test',
-  ],
+  actions: ['connect', 'disconnect', 'refresh', 'test'],
 
-  events: [
-    'connected',
-    'disconnected',
-    'refreshed',
-    'expired',
-    'error',
-  ],
-}
+  events: ['connected', 'disconnected', 'refreshed', 'expired', 'error'],
+};
 
 // =============================================================================
 // Exports
@@ -658,7 +587,7 @@ export const AutomationEntities = {
   AutomationRun,
   StepResult,
   Integration,
-}
+};
 
 export const AutomationCategories = {
   workflows: ['AutomationWorkflow'],
@@ -666,4 +595,4 @@ export const AutomationCategories = {
   actions: ['Action'],
   execution: ['AutomationRun', 'StepResult'],
   integrations: ['Integration'],
-} as const
+} as const;

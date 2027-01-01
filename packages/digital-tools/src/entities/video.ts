@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Video Channel
@@ -138,18 +138,7 @@ export const VideoChannel: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'verify',
-    'suspend',
-    'unsuspend',
-    'enableMonetization',
-    'disableMonetization',
-    'subscribe',
-    'unsubscribe',
-  ],
+  actions: ['create', 'update', 'delete', 'verify', 'suspend', 'unsuspend', 'enableMonetization', 'disableMonetization', 'subscribe', 'unsubscribe'],
 
   events: [
     'created',
@@ -163,7 +152,7 @@ export const VideoChannel: Noun = {
     'subscribed',
     'unsubscribed',
   ],
-}
+};
 
 // =============================================================================
 // Streaming Video
@@ -386,7 +375,7 @@ export const StreamingVideo: Noun = {
     'demonetized',
     'viewed',
   ],
-}
+};
 
 // =============================================================================
 // Playlist
@@ -461,26 +450,10 @@ export const Playlist: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'addItem',
-    'removeItem',
-    'reorderItems',
-    'setVisibility',
-  ],
+  actions: ['create', 'update', 'delete', 'addItem', 'removeItem', 'reorderItems', 'setVisibility'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'itemAdded',
-    'itemRemoved',
-    'itemsReordered',
-    'visibilityChanged',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'itemAdded', 'itemRemoved', 'itemsReordered', 'visibilityChanged'],
+};
 
 /**
  * Playlist item entity
@@ -522,7 +495,7 @@ export const PlaylistItem: Noun = {
   actions: ['add', 'remove', 'move', 'setNote'],
 
   events: ['added', 'removed', 'moved', 'noteSet'],
-}
+};
 
 // =============================================================================
 // Live Stream
@@ -719,7 +692,7 @@ export const LiveStream: Noun = {
     'viewerJoined',
     'viewerLeft',
   ],
-}
+};
 
 /**
  * Chat message entity
@@ -799,7 +772,7 @@ export const ChatMessage: Noun = {
   actions: ['send', 'delete', 'pin', 'unpin', 'timeout', 'ban'],
 
   events: ['sent', 'deleted', 'pinned', 'unpinned'],
-}
+};
 
 // =============================================================================
 // Video Comment
@@ -917,21 +890,7 @@ export const VideoComment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'like',
-    'unlike',
-    'reply',
-    'pin',
-    'unpin',
-    'heart',
-    'unheart',
-    'approve',
-    'reject',
-    'report',
-  ],
+  actions: ['create', 'update', 'delete', 'like', 'unlike', 'reply', 'pin', 'unpin', 'heart', 'unheart', 'approve', 'reject', 'report'],
 
   events: [
     'created',
@@ -948,7 +907,7 @@ export const VideoComment: Noun = {
     'rejected',
     'reported',
   ],
-}
+};
 
 // =============================================================================
 // Subscription
@@ -993,7 +952,7 @@ export const ChannelSubscription: Noun = {
   actions: ['subscribe', 'unsubscribe', 'setNotifications'],
 
   events: ['subscribed', 'unsubscribed', 'notificationsChanged'],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1022,7 +981,7 @@ export const VideoEntities = {
 
   // Subscriptions
   ChannelSubscription,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1032,4 +991,4 @@ export const VideoCategories = {
   videos: ['StreamingVideo', 'Playlist', 'PlaylistItem'],
   liveStreaming: ['LiveStream', 'ChatMessage'],
   engagement: ['VideoComment', 'ChannelSubscription'],
-} as const
+} as const;

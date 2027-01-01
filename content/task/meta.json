@@ -3,12 +3,5 @@
   "description": "Units of work for humans and AI",
   "root": true,
   "icon": "SquareCheck",
-  "pages": [
-    "index",
-    "lifecycle",
-    "dependencies",
-    "queue",
-    "dsl",
-    "markdown"
-  ]
+  "pages": ["index", "lifecycle", "dependencies", "queue", "dsl", "markdown"]
 }

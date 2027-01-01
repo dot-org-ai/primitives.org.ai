@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // DesignFile
@@ -105,28 +105,10 @@ export const DesignFile: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'rename',
-    'duplicate',
-    'delete',
-    'share',
-    'export',
-    'version',
-  ],
+  actions: ['create', 'update', 'rename', 'duplicate', 'delete', 'share', 'export', 'version'],
 
-  events: [
-    'created',
-    'updated',
-    'renamed',
-    'duplicated',
-    'deleted',
-    'shared',
-    'exported',
-    'versioned',
-  ],
-}
+  events: ['created', 'updated', 'renamed', 'duplicated', 'deleted', 'shared', 'exported', 'versioned'],
+};
 
 // =============================================================================
 // Component
@@ -216,24 +198,10 @@ export const Component: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'unpublish',
-    'deprecate',
-    'delete',
-  ],
+  actions: ['create', 'update', 'publish', 'unpublish', 'deprecate', 'delete'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'unpublished',
-    'deprecated',
-    'deleted',
-  ],
-}
+  events: ['created', 'updated', 'published', 'unpublished', 'deprecated', 'deleted'],
+};
 
 // =============================================================================
 // DesignSystem
@@ -309,21 +277,10 @@ export const DesignSystem: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'publish', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'versionReleased',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'published', 'versionReleased', 'deprecated'],
+};
 
 // =============================================================================
 // Style
@@ -390,20 +347,10 @@ export const Style: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'publish',
-  ],
+  actions: ['create', 'update', 'delete', 'publish'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'published',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'published'],
+};
 
 // =============================================================================
 // Prototype
@@ -472,21 +419,10 @@ export const Prototype: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'share',
-    'present',
-  ],
+  actions: ['create', 'update', 'share', 'present'],
 
-  events: [
-    'created',
-    'updated',
-    'shared',
-    'presented',
-    'viewed',
-  ],
-}
+  events: ['created', 'updated', 'shared', 'presented', 'viewed'],
+};
 
 // =============================================================================
 // DesignComment
@@ -565,24 +501,10 @@ export const DesignComment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'resolve',
-    'reopen',
-    'reply',
-  ],
+  actions: ['create', 'update', 'delete', 'resolve', 'reopen', 'reply'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'resolved',
-    'reopened',
-    'replied',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'resolved', 'reopened', 'replied'],
+};
 
 // =============================================================================
 // Exports
@@ -595,7 +517,7 @@ export const DesignEntities = {
   Style,
   Prototype,
   DesignComment,
-}
+};
 
 export const DesignCategories = {
   files: ['DesignFile'],
@@ -603,4 +525,4 @@ export const DesignCategories = {
   styles: ['Style'],
   prototypes: ['Prototype'],
   collaboration: ['DesignComment'],
-} as const
+} as const;

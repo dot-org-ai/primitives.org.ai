@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // ProductizedService
@@ -199,32 +199,10 @@ export const ProductizedService: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'pause',
-    'resume',
-    'execute',
-    'escalate',
-    'complete',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'publish', 'pause', 'resume', 'execute', 'escalate', 'complete', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'paused',
-    'resumed',
-    'executed',
-    'escalated',
-    'completed',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'published', 'paused', 'resumed', 'executed', 'escalated', 'completed', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // ServiceOffering
@@ -360,24 +338,10 @@ export const ServiceOffering: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'deactivate',
-    'updatePricing',
-    'discontinue',
-  ],
+  actions: ['create', 'update', 'activate', 'deactivate', 'updatePricing', 'discontinue'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deactivated',
-    'pricingUpdated',
-    'discontinued',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deactivated', 'pricingUpdated', 'discontinued'],
+};
 
 // =============================================================================
 // ServicePlan
@@ -522,24 +486,10 @@ export const ServicePlan: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'hide',
-    'updatePricing',
-    'discontinue',
-  ],
+  actions: ['create', 'update', 'activate', 'hide', 'updatePricing', 'discontinue'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'hidden',
-    'pricingUpdated',
-    'discontinued',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'hidden', 'pricingUpdated', 'discontinued'],
+};
 
 // =============================================================================
 // ServiceInstance
@@ -645,28 +595,10 @@ export const ServiceInstance: Noun = {
     },
   },
 
-  actions: [
-    'provision',
-    'configure',
-    'start',
-    'stop',
-    'pause',
-    'resume',
-    'scale',
-    'terminate',
-  ],
+  actions: ['provision', 'configure', 'start', 'stop', 'pause', 'resume', 'scale', 'terminate'],
 
-  events: [
-    'provisioned',
-    'configured',
-    'started',
-    'stopped',
-    'paused',
-    'resumed',
-    'scaled',
-    'terminated',
-  ],
-}
+  events: ['provisioned', 'configured', 'started', 'stopped', 'paused', 'resumed', 'scaled', 'terminated'],
+};
 
 // =============================================================================
 // ServiceExecution
@@ -831,28 +763,10 @@ export const ServiceExecution: Noun = {
     },
   },
 
-  actions: [
-    'start',
-    'pause',
-    'resume',
-    'cancel',
-    'retry',
-    'escalate',
-    'complete',
-    'fail',
-  ],
+  actions: ['start', 'pause', 'resume', 'cancel', 'retry', 'escalate', 'complete', 'fail'],
 
-  events: [
-    'started',
-    'paused',
-    'resumed',
-    'cancelled',
-    'retried',
-    'escalated',
-    'completed',
-    'failed',
-  ],
-}
+  events: ['started', 'paused', 'resumed', 'cancelled', 'retried', 'escalated', 'completed', 'failed'],
+};
 
 // =============================================================================
 // Exports
@@ -864,9 +778,9 @@ export const ServiceEntities = {
   ServicePlan,
   ServiceInstance,
   ServiceExecution,
-}
+};
 
 export const ServiceCategories = {
   core: ['ProductizedService', 'ServiceOffering', 'ServicePlan'],
   runtime: ['ServiceInstance', 'ServiceExecution'],
-} as const
+} as const;

@@ -14,49 +14,49 @@
  * @packageDocumentation
  */
 
-import { createProviderRegistry, type Provider, type ProviderRegistryProvider, type LanguageModel, type EmbeddingModel } from 'ai'
+import { createProviderRegistry, type Provider, type ProviderRegistryProvider, type LanguageModel, type EmbeddingModel } from 'ai';
 
 /**
  * Available provider IDs
  */
-export type ProviderId = 'openai' | 'anthropic' | 'google' | 'openrouter' | 'cloudflare' | 'bedrock'
+export type ProviderId = 'openai' | 'anthropic' | 'google' | 'openrouter' | 'cloudflare' | 'bedrock';
 
 /**
  * Providers that get direct SDK access (not via openrouter)
  * These support special capabilities like MCP, structured outputs, etc.
  * Re-exported from language-models for consistency.
  */
-export { DIRECT_PROVIDERS, type DirectProvider } from 'language-models'
+export { DIRECT_PROVIDERS, type DirectProvider } from 'language-models';
 
 /**
  * Provider configuration options
  */
 export interface ProviderConfig {
   /** Cloudflare AI Gateway URL (e.g., https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_name}) */
-  gatewayUrl?: string
+  gatewayUrl?: string;
   /** AI Gateway auth token */
-  gatewayToken?: string
+  gatewayToken?: string;
 
   /** Use llm.do WebSocket transport instead of HTTP (persistent connection) */
-  useWebSocket?: boolean
+  useWebSocket?: boolean;
   /** llm.do WebSocket URL (default: wss://llm.do/ws) */
-  llmUrl?: string
+  llmUrl?: string;
 
   /** OpenAI API key (fallback if no gateway) */
-  openaiApiKey?: string
+  openaiApiKey?: string;
   /** Anthropic API key (fallback if no gateway) */
-  anthropicApiKey?: string
+  anthropicApiKey?: string;
   /** Google AI API key (fallback if no gateway) */
-  googleApiKey?: string
+  googleApiKey?: string;
   /** OpenRouter API key (fallback if no gateway) */
-  openrouterApiKey?: string
+  openrouterApiKey?: string;
   /** Cloudflare Account ID */
-  cloudflareAccountId?: string
+  cloudflareAccountId?: string;
   /** Cloudflare API Token (fallback if no gateway) */
-  cloudflareApiToken?: string
+  cloudflareApiToken?: string;
 
   /** Custom base URLs (overrides gateway) */
-  baseUrls?: Partial<Record<ProviderId, string>>
+  baseUrls?: Partial<Record<ProviderId, string>>;
 }
 
 /**
@@ -68,14 +68,14 @@ const GATEWAY_PROVIDER_PATHS: Record<ProviderId, string> = {
   google: 'google-ai-studio',
   openrouter: 'openrouter',
   cloudflare: 'workers-ai',
-  bedrock: 'aws-bedrock'
-}
+  bedrock: 'aws-bedrock',
+};
 
 /**
  * Get provider configuration from environment variables
  */
 function getEnvConfig(): ProviderConfig {
-  if (typeof process === 'undefined') return {}
+  if (typeof process === 'undefined') return {};
 
   return {
     // Cloudflare AI Gateway
@@ -92,34 +92,30 @@ function getEnvConfig(): ProviderConfig {
     googleApiKey: process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_AI_API_KEY,
     openrouterApiKey: process.env.OPENROUTER_API_KEY,
     cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID,
-    cloudflareApiToken: process.env.CLOUDFLARE_API_TOKEN
-  }
+    cloudflareApiToken: process.env.CLOUDFLARE_API_TOKEN,
+  };
 }
 
 /**
  * Get the base URL for a provider, using Cloudflare AI Gateway if configured
  */
-function getBaseUrl(
-  providerId: ProviderId,
-  config: ProviderConfig,
-  defaultUrl?: string
-): string | undefined {
+function getBaseUrl(providerId: ProviderId, config: ProviderConfig, defaultUrl?: string): string | undefined {
   // Custom URL takes priority
   if (config.baseUrls?.[providerId]) {
-    return config.baseUrls[providerId]
+    return config.baseUrls[providerId];
   }
 
   // Use Cloudflare AI Gateway if configured
   if (config.gatewayUrl) {
-    const gatewayPath = GATEWAY_PROVIDER_PATHS[providerId]
-    return `${config.gatewayUrl}/${gatewayPath}`
+    const gatewayPath = GATEWAY_PROVIDER_PATHS[providerId];
+    return `${config.gatewayUrl}/${gatewayPath}`;
   }
 
-  return defaultUrl
+  return defaultUrl;
 }
 
 // Lazy-loaded WebSocket fetch (to avoid circular imports)
-let llmFetchInstance: typeof fetch | null = null
+let llmFetchInstance: typeof fetch | null = null;
 
 /**
  * Create a custom fetch that handles gateway authentication
@@ -131,38 +127,38 @@ function createGatewayFetch(config: ProviderConfig): typeof fetch | undefined {
     // Return a lazy-initializing fetch that creates the WebSocket connection on first use
     return async (url, init) => {
       if (!llmFetchInstance) {
-        const { createLLMFetch } = await import('./llm.do.js')
+        const { createLLMFetch } = await import('./llm.do.js');
         llmFetchInstance = createLLMFetch({
           url: config.llmUrl,
-          token: config.gatewayToken!
-        })
+          token: config.gatewayToken!,
+        });
       }
-      return llmFetchInstance(url, init)
-    }
+      return llmFetchInstance(url, init);
+    };
   }
 
   // Use HTTP gateway
   if (!config.gatewayUrl || !config.gatewayToken) {
-    return undefined
+    return undefined;
   }
 
   return async (url, init) => {
-    const headers = new Headers(init?.headers)
+    const headers = new Headers(init?.headers);
     // Remove SDK's API key headers - gateway will inject from its secrets
-    headers.delete('x-api-key')
-    headers.delete('authorization')
-    headers.delete('x-goog-api-key')
+    headers.delete('x-api-key');
+    headers.delete('authorization');
+    headers.delete('x-goog-api-key');
     // Add gateway authentication
-    headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`)
-    return fetch(url, { ...init, headers })
-  }
+    headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`);
+    return fetch(url, { ...init, headers });
+  };
 }
 
 /**
  * Check if using gateway with secrets (token configured)
  */
 function useGatewaySecrets(config: ProviderConfig): boolean {
-  return !!(config.gatewayUrl && config.gatewayToken)
+  return !!(config.gatewayUrl && config.gatewayToken);
 }
 
 /**
@@ -170,57 +166,57 @@ function useGatewaySecrets(config: ProviderConfig): boolean {
  */
 function getApiKey(config: ProviderConfig, providerApiKey?: string): string | undefined {
   if (useGatewaySecrets(config)) {
-    return 'gateway' // Placeholder - will be stripped by gatewayFetch
+    return 'gateway'; // Placeholder - will be stripped by gatewayFetch
   }
-  return providerApiKey
+  return providerApiKey;
 }
 
 /**
  * Create OpenAI provider
  */
 async function createOpenAIProvider(config: ProviderConfig): Promise<unknown> {
-  const { createOpenAI } = await import('@ai-sdk/openai')
+  const { createOpenAI } = await import('@ai-sdk/openai');
   return createOpenAI({
     apiKey: getApiKey(config, config.openaiApiKey),
     baseURL: getBaseUrl('openai', config),
     fetch: createGatewayFetch(config),
-  })
+  });
 }
 
 /**
  * Create Anthropic provider
  */
 async function createAnthropicProvider(config: ProviderConfig): Promise<unknown> {
-  const { createAnthropic } = await import('@ai-sdk/anthropic')
+  const { createAnthropic } = await import('@ai-sdk/anthropic');
   return createAnthropic({
     apiKey: getApiKey(config, config.anthropicApiKey),
     baseURL: getBaseUrl('anthropic', config),
     fetch: createGatewayFetch(config),
-  })
+  });
 }
 
 /**
  * Create Google AI provider
  */
 async function createGoogleProvider(config: ProviderConfig): Promise<unknown> {
-  const { createGoogleGenerativeAI } = await import('@ai-sdk/google')
+  const { createGoogleGenerativeAI } = await import('@ai-sdk/google');
   return createGoogleGenerativeAI({
     apiKey: getApiKey(config, config.googleApiKey),
     baseURL: getBaseUrl('google', config),
     fetch: createGatewayFetch(config),
-  })
+  });
 }
 
 /**
  * Create OpenRouter provider (OpenAI-compatible)
  */
 async function createOpenRouterProvider(config: ProviderConfig): Promise<unknown> {
-  const { createOpenAI } = await import('@ai-sdk/openai')
+  const { createOpenAI } = await import('@ai-sdk/openai');
   return createOpenAI({
     apiKey: getApiKey(config, config.openrouterApiKey),
     baseURL: getBaseUrl('openrouter', config, 'https://openrouter.ai/api/v1'),
     fetch: createGatewayFetch(config),
-  })
+  });
 }
 
 /**
@@ -230,9 +226,9 @@ async function createOpenRouterProvider(config: ProviderConfig): Promise<unknown
  * 2. SigV4 signing (AWS_ACCESS_KEY_ID/SECRET) - standard AWS auth, can use gateway
  */
 async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
-  const { createAmazonBedrock } = await import('@ai-sdk/amazon-bedrock')
+  const { createAmazonBedrock } = await import('@ai-sdk/amazon-bedrock');
 
-  const bearerToken = process.env.AWS_BEARER_TOKEN_BEDROCK
+  const bearerToken = process.env.AWS_BEARER_TOKEN_BEDROCK;
 
   // When using bearer token, go directly to AWS (skip gateway)
   // Gateway doesn't support bearer token auth for Bedrock
@@ -240,35 +236,35 @@ async function createBedrockProvider(config: ProviderConfig): Promise<unknown> {
     return createAmazonBedrock({
       region: process.env.AWS_REGION || 'us-east-1',
       apiKey: bearerToken,
-    })
+    });
   }
 
   // For SigV4 auth, can optionally route through gateway
-  const baseURL = getBaseUrl('bedrock', config)
+  const baseURL = getBaseUrl('bedrock', config);
   return createAmazonBedrock({
     ...(baseURL && { baseURL }),
     region: process.env.AWS_REGION || 'us-east-1',
-  })
+  });
 }
 
 /**
  * Create Cloudflare Workers AI provider
  */
 async function createCloudflareProvider(config: ProviderConfig): Promise<unknown> {
-  const { cloudflare } = await import('./providers/cloudflare.js')
+  const { cloudflare } = await import('./providers/cloudflare.js');
 
   return {
     languageModel: (modelId: string) => {
-      throw new Error(`Cloudflare language models not yet supported via registry. Use embedding models like: cloudflare:@cf/baai/bge-m3`)
+      throw new Error(`Cloudflare language models not yet supported via registry. Use embedding models like: cloudflare:@cf/baai/bge-m3`);
     },
     textEmbeddingModel: (modelId: string) => {
       return cloudflare.embedding(modelId, {
         accountId: config.cloudflareAccountId,
         apiToken: getApiKey(config, config.cloudflareApiToken),
-        baseUrl: getBaseUrl('cloudflare', config)
-      })
-    }
-  } as unknown
+        baseUrl: getBaseUrl('cloudflare', config),
+      });
+    },
+  } as unknown;
 }
 
 /**
@@ -280,8 +276,8 @@ const providerFactories: Record<ProviderId, (config: ProviderConfig) => Promise<
   google: createGoogleProvider,
   openrouter: createOpenRouterProvider,
   cloudflare: createCloudflareProvider,
-  bedrock: createBedrockProvider
-}
+  bedrock: createBedrockProvider,
+};
 
 /**
  * Create a unified provider registry with all configured providers
@@ -313,58 +309,55 @@ const providerFactories: Record<ProviderId, (config: ProviderConfig) => Promise<
  * })
  * ```
  */
-export async function createRegistry(
-  config: ProviderConfig = {},
-  options: { providers?: ProviderId[] } = {}
-): Promise<ProviderRegistryProvider> {
-  const mergedConfig = { ...getEnvConfig(), ...config }
-  const providerIds = options.providers || (['openai', 'anthropic', 'google', 'openrouter', 'cloudflare', 'bedrock'] as ProviderId[])
+export async function createRegistry(config: ProviderConfig = {}, options: { providers?: ProviderId[] } = {}): Promise<ProviderRegistryProvider> {
+  const mergedConfig = { ...getEnvConfig(), ...config };
+  const providerIds = options.providers || (['openai', 'anthropic', 'google', 'openrouter', 'cloudflare', 'bedrock'] as ProviderId[]);
 
-  const providers: Record<string, unknown> = {}
+  const providers: Record<string, unknown> = {};
 
   // Load providers in parallel
   await Promise.all(
     providerIds.map(async (id) => {
       try {
-        providers[id] = await providerFactories[id](mergedConfig)
+        providers[id] = await providerFactories[id](mergedConfig);
       } catch (error) {
         // Provider SDK not installed - skip silently
         if (process.env.DEBUG) {
-          console.warn(`Provider ${id} not available:`, error)
+          console.warn(`Provider ${id} not available:`, error);
         }
       }
     })
-  )
+  );
 
-  return createProviderRegistry(providers as Record<string, any>)
+  return createProviderRegistry(providers as Record<string, any>);
 }
 
 // Default registry management
-let defaultRegistry: ProviderRegistryProvider | null = null
-let defaultRegistryPromise: Promise<ProviderRegistryProvider> | null = null
+let defaultRegistry: ProviderRegistryProvider | null = null;
+let defaultRegistryPromise: Promise<ProviderRegistryProvider> | null = null;
 
 /**
  * Get or create the default provider registry
  */
 export async function getRegistry(): Promise<ProviderRegistryProvider> {
-  if (defaultRegistry) return defaultRegistry
+  if (defaultRegistry) return defaultRegistry;
 
   if (!defaultRegistryPromise) {
-    defaultRegistryPromise = createRegistry().then(registry => {
-      defaultRegistry = registry
-      return registry
-    })
+    defaultRegistryPromise = createRegistry().then((registry) => {
+      defaultRegistry = registry;
+      return registry;
+    });
   }
 
-  return defaultRegistryPromise
+  return defaultRegistryPromise;
 }
 
 /**
  * Configure the default registry with custom settings
  */
 export async function configureRegistry(config: ProviderConfig): Promise<void> {
-  defaultRegistry = await createRegistry(config)
-  defaultRegistryPromise = null
+  defaultRegistry = await createRegistry(config);
+  defaultRegistryPromise = null;
 }
 
 /**
@@ -375,14 +368,14 @@ export async function configureRegistry(config: ProviderConfig): Promise<void> {
  * parseModelId('meta-llama/llama-3.3-70b') // { provider: 'meta-llama', model: 'llama-3.3-70b' }
  */
 function parseModelId(id: string): { provider: string; model: string } {
-  const slashIndex = id.indexOf('/')
+  const slashIndex = id.indexOf('/');
   if (slashIndex === -1) {
-    return { provider: 'openrouter', model: id }
+    return { provider: 'openrouter', model: id };
   }
   return {
     provider: id.substring(0, slashIndex),
-    model: id.substring(slashIndex + 1)
-  }
+    model: id.substring(slashIndex + 1),
+  };
 }
 
 /**
@@ -414,35 +407,35 @@ function parseModelId(id: string): { provider: string; model: string } {
  * ```
  */
 export async function model(id: string): Promise<LanguageModel> {
-  const registry = await getRegistry()
+  const registry = await getRegistry();
 
   // Check for direct provider:model format (e.g., bedrock:us.anthropic.claude-*)
   // This bypasses language-models resolution and routes directly to the provider
-  const colonIndex = id.indexOf(':')
+  const colonIndex = id.indexOf(':');
   if (colonIndex > 0) {
-    const provider = id.substring(0, colonIndex)
+    const provider = id.substring(0, colonIndex);
     // Known providers that support direct routing
     if (['bedrock', 'openai', 'anthropic', 'google', 'openrouter'].includes(provider)) {
-      return registry.languageModel(id as `${string}:${string}`)
+      return registry.languageModel(id as `${string}:${string}`);
     }
   }
 
   // Try to resolve with provider routing info
   try {
-    const { resolveWithProvider, DIRECT_PROVIDERS } = await import('language-models')
-    const resolved = resolveWithProvider(id)
+    const { resolveWithProvider, DIRECT_PROVIDERS } = await import('language-models');
+    const resolved = resolveWithProvider(id);
 
     // Extract expected provider from the model ID (e.g., 'anthropic' from 'anthropic/claude-sonnet-4.5')
-    const slashIndex = resolved.id.indexOf('/')
-    const expectedProvider = slashIndex > 0 ? resolved.id.substring(0, slashIndex) : null
+    const slashIndex = resolved.id.indexOf('/');
+    const expectedProvider = slashIndex > 0 ? resolved.id.substring(0, slashIndex) : null;
 
     // Use direct routing if:
     // 1. Provider supports direct SDK access (openai, anthropic, google)
     // 2. We have the provider's native model ID
     // 3. The data's provider matches the expected provider from the model ID
     //    (OpenRouter may return different top providers like google-vertex for anthropic models)
-    const dataProvider = resolved.model?.provider
-    const providerMatches = expectedProvider && dataProvider === expectedProvider
+    const dataProvider = resolved.model?.provider;
+    const providerMatches = expectedProvider && dataProvider === expectedProvider;
 
     if (
       resolved.supportsDirectRouting &&
@@ -451,15 +444,15 @@ export async function model(id: string): Promise<LanguageModel> {
       (DIRECT_PROVIDERS as readonly string[]).includes(expectedProvider)
     ) {
       // Route directly to provider SDK with native model ID
-      const modelSpec = `${expectedProvider}:${resolved.providerModelId}` as `${string}:${string}`
-      return registry.languageModel(modelSpec)
+      const modelSpec = `${expectedProvider}:${resolved.providerModelId}` as `${string}:${string}`;
+      return registry.languageModel(modelSpec);
     }
 
     // Fall back to OpenRouter for all other models
-    return registry.languageModel(`openrouter:${resolved.id}`)
+    return registry.languageModel(`openrouter:${resolved.id}`);
   } catch {
     // language-models not available, route through OpenRouter as-is
-    return registry.languageModel(`openrouter:${id}`)
+    return registry.languageModel(`openrouter:${id}`);
   }
 }
 
@@ -475,6 +468,6 @@ export async function model(id: string): Promise<LanguageModel> {
  * ```
  */
 export async function embeddingModel(id: string): Promise<EmbeddingModel<string>> {
-  const registry = await getRegistry()
-  return registry.textEmbeddingModel(id as `${string}:${string}`)
+  const registry = await getRegistry();
+  return registry.textEmbeddingModel(id as `${string}:${string}`);
 }

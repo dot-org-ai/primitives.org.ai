@@ -2,39 +2,39 @@
  * Core types for human-in-the-loop workflows
  */
 
-import type { AIFunctionDefinition, JSONSchema } from 'ai-functions'
+import type { AIFunctionDefinition, JSONSchema } from 'ai-functions';
 
 /**
  * Status of a human interaction request
  */
 export type HumanRequestStatus =
-  | 'pending'      // Waiting for human response
-  | 'in_progress'  // Being handled by a human
-  | 'completed'    // Completed successfully
-  | 'rejected'     // Rejected or declined
-  | 'timeout'      // Timed out waiting for response
-  | 'escalated'    // Escalated to higher authority
-  | 'cancelled'    // Cancelled before completion
+  | 'pending' // Waiting for human response
+  | 'in_progress' // Being handled by a human
+  | 'completed' // Completed successfully
+  | 'rejected' // Rejected or declined
+  | 'timeout' // Timed out waiting for response
+  | 'escalated' // Escalated to higher authority
+  | 'cancelled'; // Cancelled before completion
 
 /**
  * Priority level for human requests
  */
-export type Priority = 'low' | 'normal' | 'high' | 'critical'
+export type Priority = 'low' | 'normal' | 'high' | 'critical';
 
 /**
  * Human role definition
  */
 export interface Role {
   /** Unique role identifier */
-  id: string
+  id: string;
   /** Role name */
-  name: string
+  name: string;
   /** Role description */
-  description?: string
+  description?: string;
   /** Role capabilities/permissions */
-  capabilities?: string[]
+  capabilities?: string[];
   /** Default escalation role */
-  escalatesTo?: string
+  escalatesTo?: string;
 }
 
 /**
@@ -42,15 +42,15 @@ export interface Role {
  */
 export interface Team {
   /** Team identifier */
-  id: string
+  id: string;
   /** Team name */
-  name: string
+  name: string;
   /** Team description */
-  description?: string
+  description?: string;
   /** Team members (role IDs or user IDs) */
-  members: string[]
+  members: string[];
   /** Team lead */
-  lead?: string
+  lead?: string;
 }
 
 /**
@@ -58,22 +58,22 @@ export interface Team {
  */
 export interface Human {
   /** Unique identifier */
-  id: string
+  id: string;
   /** Display name */
-  name: string
+  name: string;
   /** Email address */
-  email?: string
+  email?: string;
   /** Assigned roles */
-  roles?: string[]
+  roles?: string[];
   /** Teams the human belongs to */
-  teams?: string[]
+  teams?: string[];
   /** Contact channels */
   channels?: {
-    slack?: string
-    email?: string
-    sms?: string
-    web?: boolean
-  }
+    slack?: string;
+    email?: string;
+    sms?: string;
+    web?: boolean;
+  };
 }
 
 /**
@@ -81,15 +81,15 @@ export interface Human {
  */
 export interface Goals {
   /** Goal identifier */
-  id: string
+  id: string;
   /** Goals/objectives */
-  objectives: string[]
+  objectives: string[];
   /** Success criteria */
-  successCriteria?: string[]
+  successCriteria?: string[];
   /** Key results */
-  keyResults?: string[]
+  keyResults?: string[];
   /** Target date */
-  targetDate?: Date
+  targetDate?: Date;
 }
 
 /**
@@ -97,17 +97,17 @@ export interface Goals {
  */
 export interface KPIs {
   /** KPI identifier */
-  id: string
+  id: string;
   /** Metric name */
-  name: string
+  name: string;
   /** Current value */
-  value: number
+  value: number;
   /** Target value */
-  target?: number
+  target?: number;
   /** Unit of measurement */
-  unit?: string
+  unit?: string;
   /** Trend direction */
-  trend?: 'up' | 'down' | 'stable'
+  trend?: 'up' | 'down' | 'stable';
 }
 
 /**
@@ -115,24 +115,24 @@ export interface KPIs {
  */
 export interface OKRs {
   /** OKR identifier */
-  id: string
+  id: string;
   /** Objective statement */
-  objective: string
+  objective: string;
   /** Key results */
   keyResults: Array<{
     /** Key result description */
-    description: string
+    description: string;
     /** Current progress (0-1) */
-    progress: number
+    progress: number;
     /** Target value */
-    target?: number
+    target?: number;
     /** Current value */
-    current?: number
-  }>
+    current?: number;
+  }>;
   /** Quarter or time period */
-  period?: string
+  period?: string;
   /** Owner */
-  owner?: string
+  owner?: string;
 }
 
 /**
@@ -140,60 +140,60 @@ export interface OKRs {
  */
 export interface HumanRequest<TInput = unknown, TOutput = unknown> {
   /** Request ID */
-  id: string
+  id: string;
   /** Request type */
-  type: 'approval' | 'question' | 'task' | 'decision' | 'review' | 'notification'
+  type: 'approval' | 'question' | 'task' | 'decision' | 'review' | 'notification';
   /** Request status */
-  status: HumanRequestStatus
+  status: HumanRequestStatus;
   /** Priority level */
-  priority: Priority
+  priority: Priority;
   /** Title or summary */
-  title: string
+  title: string;
   /** Detailed description */
-  description: string
+  description: string;
   /** Input data for the request */
-  input: TInput
+  input: TInput;
   /** Expected output schema */
-  outputSchema?: JSONSchema
+  outputSchema?: JSONSchema;
   /** Who should handle this */
-  assignee?: string | string[]
+  assignee?: string | string[];
   /** Assigned role */
-  role?: string
+  role?: string;
   /** Assigned team */
-  team?: string
+  team?: string;
   /** Escalation path */
-  escalatesTo?: string | string[]
+  escalatesTo?: string | string[];
   /** Timeout in milliseconds */
-  timeout?: number
+  timeout?: number;
   /** When the request was created */
-  createdAt: Date
+  createdAt: Date;
   /** When it was last updated */
-  updatedAt: Date
+  updatedAt: Date;
   /** When it was completed */
-  completedAt?: Date
+  completedAt?: Date;
   /** Who responded */
-  respondedBy?: string
+  respondedBy?: string;
   /** The response */
-  response?: TOutput
+  response?: TOutput;
   /** Rejection reason */
-  rejectionReason?: string
+  rejectionReason?: string;
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Approval request
  */
 export interface ApprovalRequest<TData = unknown> extends HumanRequest<TData, ApprovalResponse> {
-  type: 'approval'
+  type: 'approval';
   /** What is being approved */
-  subject: string
+  subject: string;
   /** Default is approve required */
-  requiresApproval?: boolean
+  requiresApproval?: boolean;
   /** Approval chain (multiple approvers) */
-  approvers?: string[]
+  approvers?: string[];
   /** Current approver index */
-  currentApproverIndex?: number
+  currentApproverIndex?: number;
 }
 
 /**
@@ -201,65 +201,63 @@ export interface ApprovalRequest<TData = unknown> extends HumanRequest<TData, Ap
  */
 export interface ApprovalResponse {
   /** Whether approved */
-  approved: boolean
+  approved: boolean;
   /** Comments from approver */
-  comments?: string
+  comments?: string;
   /** Conditions or requirements */
-  conditions?: string[]
+  conditions?: string[];
 }
 
 /**
  * Question request
  */
 export interface QuestionRequest extends HumanRequest<{ question: string; context?: unknown }, string> {
-  type: 'question'
+  type: 'question';
   /** The question */
-  question: string
+  question: string;
   /** Additional context */
-  context?: unknown
+  context?: unknown;
   /** Suggested answers */
-  suggestions?: string[]
+  suggestions?: string[];
 }
 
 /**
  * Task request
  */
 export interface TaskRequest<TInput = unknown, TOutput = unknown> extends HumanRequest<TInput, TOutput> {
-  type: 'task'
+  type: 'task';
   /** Task instructions */
-  instructions: string
+  instructions: string;
   /** Required tools/resources */
-  tools?: AIFunctionDefinition[]
+  tools?: AIFunctionDefinition[];
   /** Estimated effort */
-  estimatedEffort?: string
+  estimatedEffort?: string;
 }
 
 /**
  * Decision request
  */
-export interface DecisionRequest<TOptions extends string = string>
-  extends HumanRequest<{ options: TOptions[]; context?: unknown }, TOptions> {
-  type: 'decision'
+export interface DecisionRequest<TOptions extends string = string> extends HumanRequest<{ options: TOptions[]; context?: unknown }, TOptions> {
+  type: 'decision';
   /** Available options */
-  options: TOptions[]
+  options: TOptions[];
   /** Decision context */
-  context?: unknown
+  context?: unknown;
   /** Criteria for decision */
-  criteria?: string[]
+  criteria?: string[];
 }
 
 /**
  * Review request
  */
-export interface ReviewRequest<TContent = unknown>
-  extends HumanRequest<TContent, ReviewResponse> {
-  type: 'review'
+export interface ReviewRequest<TContent = unknown> extends HumanRequest<TContent, ReviewResponse> {
+  type: 'review';
   /** Content to review */
-  content: TContent
+  content: TContent;
   /** Review criteria/checklist */
-  criteria?: string[]
+  criteria?: string[];
   /** Review type */
-  reviewType?: 'code' | 'content' | 'design' | 'data' | 'other'
+  reviewType?: 'code' | 'content' | 'design' | 'data' | 'other';
 }
 
 /**
@@ -267,13 +265,13 @@ export interface ReviewRequest<TContent = unknown>
  */
 export interface ReviewResponse {
   /** Whether approved */
-  approved: boolean
+  approved: boolean;
   /** Review comments */
-  comments: string
+  comments: string;
   /** Required changes */
-  changes?: string[]
+  changes?: string[];
   /** Rating (1-5) */
-  rating?: number
+  rating?: number;
 }
 
 /**
@@ -281,27 +279,27 @@ export interface ReviewResponse {
  */
 export interface Notification {
   /** Notification ID */
-  id: string
+  id: string;
   /** Notification type */
-  type: 'info' | 'warning' | 'error' | 'success'
+  type: 'info' | 'warning' | 'error' | 'success';
   /** Title */
-  title: string
+  title: string;
   /** Message */
-  message: string
+  message: string;
   /** Recipient(s) */
-  recipient: string | string[]
+  recipient: string | string[];
   /** Channel(s) to use */
-  channels?: ('slack' | 'email' | 'sms' | 'web')[]
+  channels?: ('slack' | 'email' | 'sms' | 'web')[];
   /** Priority */
-  priority?: Priority
+  priority?: Priority;
   /** Additional data */
-  data?: unknown
+  data?: unknown;
   /** When created */
-  createdAt: Date
+  createdAt: Date;
   /** When delivered */
-  deliveredAt?: Date
+  deliveredAt?: Date;
   /** Whether read */
-  read?: boolean
+  read?: boolean;
 }
 
 /**
@@ -309,25 +307,25 @@ export interface Notification {
  */
 export interface ReviewQueue<T extends HumanRequest = HumanRequest> {
   /** Queue identifier */
-  id: string
+  id: string;
   /** Queue name */
-  name: string
+  name: string;
   /** Queue description */
-  description?: string
+  description?: string;
   /** Items in the queue */
-  items: T[]
+  items: T[];
   /** Queue filters */
   filters?: {
-    status?: HumanRequestStatus[]
-    priority?: Priority[]
-    assignee?: string[]
-    role?: string[]
-    team?: string[]
-  }
+    status?: HumanRequestStatus[];
+    priority?: Priority[];
+    assignee?: string[];
+    role?: string[];
+    team?: string[];
+  };
   /** Sort order */
-  sortBy?: 'createdAt' | 'priority' | 'updatedAt'
+  sortBy?: 'createdAt' | 'priority' | 'updatedAt';
   /** Sort direction */
-  sortDirection?: 'asc' | 'desc'
+  sortDirection?: 'asc' | 'desc';
 }
 
 /**
@@ -335,27 +333,27 @@ export interface ReviewQueue<T extends HumanRequest = HumanRequest> {
  */
 export interface EscalationPolicy {
   /** Policy ID */
-  id: string
+  id: string;
   /** Policy name */
-  name: string
+  name: string;
   /** When to escalate */
   conditions: {
     /** Escalate if no response after N milliseconds */
-    timeout?: number
+    timeout?: number;
     /** Escalate on rejection */
-    onRejection?: boolean
+    onRejection?: boolean;
     /** Escalate if priority is at or above */
-    minPriority?: Priority
-  }
+    minPriority?: Priority;
+  };
   /** Escalation path */
   escalationPath: Array<{
     /** Who to escalate to */
-    assignee: string
+    assignee: string;
     /** After how long (cumulative) */
-    afterMs: number
+    afterMs: number;
     /** Notify via these channels */
-    notifyVia?: ('slack' | 'email' | 'sms' | 'web')[]
-  }>
+    notifyVia?: ('slack' | 'email' | 'sms' | 'web')[];
+  }>;
 }
 
 /**
@@ -363,26 +361,26 @@ export interface EscalationPolicy {
  */
 export interface ApprovalWorkflow {
   /** Workflow ID */
-  id: string
+  id: string;
   /** Workflow name */
-  name: string
+  name: string;
   /** Workflow steps */
   steps: Array<{
     /** Step name */
-    name: string
+    name: string;
     /** Required role */
-    role?: string
+    role?: string;
     /** Required approvers */
-    approvers: string[]
+    approvers: string[];
     /** All must approve or just one */
-    requireAll?: boolean
+    requireAll?: boolean;
     /** Auto-approve after timeout */
-    autoApproveAfter?: number
-  }>
+    autoApproveAfter?: number;
+  }>;
   /** Current step index */
-  currentStep?: number
+  currentStep?: number;
   /** Workflow status */
-  status?: 'pending' | 'in_progress' | 'completed' | 'rejected'
+  status?: 'pending' | 'in_progress' | 'completed' | 'rejected';
 }
 
 /**
@@ -390,28 +388,28 @@ export interface ApprovalWorkflow {
  */
 export interface HumanStore {
   /** Create a new request */
-  create<T extends HumanRequest>(request: Omit<T, 'id' | 'createdAt' | 'updatedAt'>): Promise<T>
+  create<T extends HumanRequest>(request: Omit<T, 'id' | 'createdAt' | 'updatedAt'>): Promise<T>;
 
   /** Get a request by ID */
-  get<T extends HumanRequest>(id: string): Promise<T | null>
+  get<T extends HumanRequest>(id: string): Promise<T | null>;
 
   /** Update a request */
-  update<T extends HumanRequest>(id: string, updates: Partial<T>): Promise<T>
+  update<T extends HumanRequest>(id: string, updates: Partial<T>): Promise<T>;
 
   /** List requests with filters */
-  list<T extends HumanRequest>(filters?: ReviewQueue['filters'], limit?: number): Promise<T[]>
+  list<T extends HumanRequest>(filters?: ReviewQueue['filters'], limit?: number): Promise<T[]>;
 
   /** Complete a request */
-  complete<T extends HumanRequest>(id: string, response: T['response']): Promise<T>
+  complete<T extends HumanRequest>(id: string, response: T['response']): Promise<T>;
 
   /** Reject a request */
-  reject(id: string, reason: string): Promise<HumanRequest>
+  reject(id: string, reason: string): Promise<HumanRequest>;
 
   /** Escalate a request */
-  escalate(id: string, to: string): Promise<HumanRequest>
+  escalate(id: string, to: string): Promise<HumanRequest>;
 
   /** Cancel a request */
-  cancel(id: string): Promise<HumanRequest>
+  cancel(id: string): Promise<HumanRequest>;
 }
 
 /**
@@ -419,13 +417,13 @@ export interface HumanStore {
  */
 export interface HumanOptions {
   /** Storage backend */
-  store?: HumanStore
+  store?: HumanStore;
   /** Default timeout in milliseconds */
-  defaultTimeout?: number
+  defaultTimeout?: number;
   /** Default priority */
-  defaultPriority?: Priority
+  defaultPriority?: Priority;
   /** Escalation policies */
-  escalationPolicies?: EscalationPolicy[]
+  escalationPolicies?: EscalationPolicy[];
   /** Auto-escalate on timeout */
-  autoEscalate?: boolean
+  autoEscalate?: boolean;
 }

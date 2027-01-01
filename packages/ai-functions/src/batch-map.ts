@@ -19,47 +19,40 @@
 
 // Note: We avoid importing AIPromise here to prevent circular dependencies
 // The AI promise module imports from this file for recording mode
-import {
-  getContext,
-  getExecutionTier,
-  getProvider,
-  getModel,
-  isFlexAvailable,
-  type ExecutionTier,
-} from './context.js'
-import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
-import { generateObject, generateText } from './generate.js'
-import type { SimpleSchema } from './schema.js'
+import { getContext, getExecutionTier, getProvider, getModel, isFlexAvailable, type ExecutionTier } from './context.js';
+import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js';
+import { generateObject, generateText } from './generate.js';
+import type { SimpleSchema } from './schema.js';
 
 // ============================================================================
 // Types
 // ============================================================================
 
 /** Symbol to identify BatchMapPromise instances */
-export const BATCH_MAP_SYMBOL = Symbol.for('ai-batch-map')
+export const BATCH_MAP_SYMBOL = Symbol.for('ai-batch-map');
 
 /** A captured operation from the map callback */
 export interface CapturedOperation {
   /** Unique ID for this operation */
-  id: string
+  id: string;
   /** The prompt template */
-  prompt: string
+  prompt: string;
   /** The item value that will be substituted */
-  itemPlaceholder: string
+  itemPlaceholder: string;
   /** Schema for structured output */
-  schema?: SimpleSchema
+  schema?: SimpleSchema;
   /** Generation type */
-  type: 'text' | 'object' | 'boolean' | 'list'
+  type: 'text' | 'object' | 'boolean' | 'list';
   /** System prompt */
-  system?: string
+  system?: string;
 }
 
 /** Options for batch map */
 export interface BatchMapOptions {
   /** Force immediate execution (no batching) */
-  immediate?: boolean
+  immediate?: boolean;
   /** Force batch API (even for small batches) */
-  deferred?: boolean
+  deferred?: boolean;
 }
 
 // ============================================================================
@@ -73,72 +66,68 @@ export interface BatchMapOptions {
  * - Executing concurrently (for small batches or when immediate)
  */
 export class BatchMapPromise<T> implements PromiseLike<T[]> {
-  readonly [BATCH_MAP_SYMBOL] = true
+  readonly [BATCH_MAP_SYMBOL] = true;
 
   /** The source list items */
-  private _items: unknown[]
+  private _items: unknown[];
 
   /** The captured operations (one per item) */
-  private _operations: CapturedOperation[][]
+  private _operations: CapturedOperation[][];
 
   /** Options for batch execution */
-  private _options: BatchMapOptions
+  private _options: BatchMapOptions;
 
   /** Cached resolver promise */
-  private _resolver: Promise<T[]> | null = null
+  private _resolver: Promise<T[]> | null = null;
 
-  constructor(
-    items: unknown[],
-    operations: CapturedOperation[][],
-    options: BatchMapOptions = {}
-  ) {
-    this._items = items
-    this._operations = operations
-    this._options = options
+  constructor(items: unknown[], operations: CapturedOperation[][], options: BatchMapOptions = {}) {
+    this._items = items;
+    this._operations = operations;
+    this._options = options;
   }
 
   /**
    * Get the number of items in the batch
    */
   get size(): number {
-    return this._items.length
+    return this._items.length;
   }
 
   /**
    * Resolve the batch
    */
   async resolve(): Promise<T[]> {
-    const totalOperations = this._operations.reduce((sum, ops) => sum + ops.length, 0)
+    const totalOperations = this._operations.reduce((sum, ops) => sum + ops.length, 0);
 
     // Determine execution tier
-    let tier: ExecutionTier
+    let tier: ExecutionTier;
 
     if (this._options.deferred) {
-      tier = 'batch'
+      tier = 'batch';
     } else if (this._options.immediate) {
-      tier = 'immediate'
+      tier = 'immediate';
     } else {
-      tier = getExecutionTier(totalOperations)
+      tier = getExecutionTier(totalOperations);
     }
 
     // Execute based on tier
     switch (tier) {
       case 'immediate':
-        return this._resolveImmediately()
+        return this._resolveImmediately();
 
       case 'flex':
         // Use flex processing if available, otherwise fall back to immediate
         if (isFlexAvailable()) {
-          return this._resolveViaFlex()
+          return this._resolveViaFlex();
         }
-        console.warn(`Flex processing not available for ${getProvider()}, using immediate execution`)
-        return this._resolveImmediately()
+        console.warn(`Flex processing not available for ${getProvider()}, using immediate execution`);
+        return this._resolveImmediately();
 
       case 'batch':
-        return this._resolveViaBatchAPI()
+        return this._resolveViaBatchAPI();
 
       default:
-        return this._resolveImmediately()
+        return this._resolveImmediately();
     }
   }
 
@@ -147,28 +136,28 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
    * Available for OpenAI and AWS Bedrock
    */
   private async _resolveViaFlex(): Promise<T[]> {
-    const provider = getProvider()
-    const model = getModel()
+    const provider = getProvider();
+    const model = getModel();
 
     // Try to get the flex adapter
     try {
-      const { getFlexAdapter } = await import('./batch-queue.js')
-      const adapter = getFlexAdapter(provider)
+      const { getFlexAdapter } = await import('./batch-queue.js');
+      const adapter = getFlexAdapter(provider);
 
       // Build batch items
-      const batchItems: BatchItem[] = []
-      const itemOperationMap: Map<string, { itemIndex: number; opIndex: number }> = new Map()
+      const batchItems: BatchItem[] = [];
+      const itemOperationMap: Map<string, { itemIndex: number; opIndex: number }> = new Map();
 
       for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
-        const item = this._items[itemIndex]
-        const operations = this._operations[itemIndex] || []
+        const item = this._items[itemIndex];
+        const operations = this._operations[itemIndex] || [];
 
         for (let opIndex = 0; opIndex < operations.length; opIndex++) {
-          const op = operations[opIndex]
-          if (!op) continue
+          const op = operations[opIndex];
+          if (!op) continue;
 
-          const id = `item_${itemIndex}_op_${opIndex}`
-          const prompt = op.prompt.replace(op.itemPlaceholder, String(item))
+          const id = `item_${itemIndex}_op_${opIndex}`;
+          const prompt = op.prompt.replace(op.itemPlaceholder, String(item));
 
           batchItems.push({
             id,
@@ -176,19 +165,19 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
             schema: op.schema,
             options: { system: op.system, model },
             status: 'pending',
-          })
+          });
 
-          itemOperationMap.set(id, { itemIndex, opIndex })
+          itemOperationMap.set(id, { itemIndex, opIndex });
         }
       }
 
       // Submit via flex adapter
-      const results = await adapter.submitFlex(batchItems, { model })
-      return this._reconstructResults(results, itemOperationMap)
+      const results = await adapter.submitFlex(batchItems, { model });
+      return this._reconstructResults(results, itemOperationMap);
     } catch {
       // Flex adapter not available, fall back to batch or immediate
-      console.warn(`Flex adapter not available, falling back to batch API`)
-      return this._resolveViaBatchAPI()
+      console.warn(`Flex adapter not available, falling back to batch API`);
+      return this._resolveViaBatchAPI();
     }
   }
 
@@ -196,36 +185,36 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
    * Execute via provider batch API (deferred, 50% discount)
    */
   private async _resolveViaBatchAPI(): Promise<T[]> {
-    const ctx = getContext()
-    const provider = getProvider()
-    const model = getModel()
+    const ctx = getContext();
+    const provider = getProvider();
+    const model = getModel();
 
     // Try to get the batch adapter
-    let adapter
+    let adapter;
     try {
-      adapter = getBatchAdapter(provider)
+      adapter = getBatchAdapter(provider);
     } catch {
       // Adapter not registered, fall back to immediate execution
-      console.warn(`Batch adapter for ${provider} not available, falling back to immediate execution`)
-      return this._resolveImmediately()
+      console.warn(`Batch adapter for ${provider} not available, falling back to immediate execution`);
+      return this._resolveImmediately();
     }
 
     // Flatten all operations into a single batch
-    const batchItems: BatchItem[] = []
-    const itemOperationMap: Map<string, { itemIndex: number; opIndex: number }> = new Map()
+    const batchItems: BatchItem[] = [];
+    const itemOperationMap: Map<string, { itemIndex: number; opIndex: number }> = new Map();
 
     for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
-      const item = this._items[itemIndex]
-      const operations = this._operations[itemIndex] || []
+      const item = this._items[itemIndex];
+      const operations = this._operations[itemIndex] || [];
 
       for (let opIndex = 0; opIndex < operations.length; opIndex++) {
-        const op = operations[opIndex]
-        if (!op) continue
+        const op = operations[opIndex];
+        if (!op) continue;
 
-        const id = `item_${itemIndex}_op_${opIndex}`
+        const id = `item_${itemIndex}_op_${opIndex}`;
 
         // Substitute the actual item value into the prompt
-        const prompt = op.prompt.replace(op.itemPlaceholder, String(item))
+        const prompt = op.prompt.replace(op.itemPlaceholder, String(item));
 
         batchItems.push({
           id,
@@ -233,9 +222,9 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: op.schema,
           options: { system: op.system, model },
           status: 'pending',
-        })
+        });
 
-        itemOperationMap.set(id, { itemIndex, opIndex })
+        itemOperationMap.set(id, { itemIndex, opIndex });
       }
     }
 
@@ -245,74 +234,70 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       model,
       webhookUrl: ctx.webhookUrl,
       metadata: ctx.metadata,
-    })
+    });
 
     for (const item of batchItems) {
       batch.add(item.prompt, {
         schema: item.schema,
         options: item.options,
         customId: item.id,
-      })
+      });
     }
 
-    const { completion } = await batch.submit()
-    const results = await completion
+    const { completion } = await batch.submit();
+    const results = await completion;
 
     // Reconstruct the results array
-    return this._reconstructResults(results, itemOperationMap)
+    return this._reconstructResults(results, itemOperationMap);
   }
 
   /**
    * Execute immediately (concurrent requests)
    */
   private async _resolveImmediately(): Promise<T[]> {
-    const model = getModel()
-    const results: T[] = []
+    const model = getModel();
+    const results: T[] = [];
 
     // Process each item
     for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
-      const item = this._items[itemIndex]
-      const operations = this._operations[itemIndex] || []
+      const item = this._items[itemIndex];
+      const operations = this._operations[itemIndex] || [];
 
       // If there's only one operation per item, resolve it directly
       if (operations.length === 1) {
-        const op = operations[0]
+        const op = operations[0];
         if (op) {
-          const prompt = op.prompt.replace(op.itemPlaceholder, String(item))
-          const result = await this._executeOperation(op, prompt, model)
-          results.push(result as T)
+          const prompt = op.prompt.replace(op.itemPlaceholder, String(item));
+          const result = await this._executeOperation(op, prompt, model);
+          results.push(result as T);
         }
       } else if (operations.length > 0) {
         // Multiple operations per item - resolve as object
-        const opResults: Record<string, unknown> = {}
+        const opResults: Record<string, unknown> = {};
 
         await Promise.all(
           operations.map(async (op, opIndex) => {
-            if (!op) return
-            const prompt = op.prompt.replace(op.itemPlaceholder, String(item))
-            opResults[`op_${opIndex}`] = await this._executeOperation(op, prompt, model)
+            if (!op) return;
+            const prompt = op.prompt.replace(op.itemPlaceholder, String(item));
+            opResults[`op_${opIndex}`] = await this._executeOperation(op, prompt, model);
           })
-        )
+        );
 
-        results.push(opResults as T)
+        results.push(opResults as T);
       }
     }
 
-    return results
+    return results;
   }
 
   /**
    * Execute a single operation
    */
-  private async _executeOperation(
-    op: CapturedOperation,
-    prompt: string,
-    model: string
-  ): Promise<unknown> {
+  private async _executeOperation(op: CapturedOperation, prompt: string, model: string): Promise<unknown> {
     switch (op.type) {
       case 'text':
-        const textResult = await generateText({ model, prompt, system: op.system })
-        return textResult.text
+        const textResult = await generateText({ model, prompt, system: op.system });
+        return textResult.text;
 
       case 'boolean':
         const boolResult = await generateObject({
@@ -320,8 +305,8 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: { answer: 'true | false' },
           prompt,
           system: op.system || 'Answer with true or false.',
-        })
-        return (boolResult.object as { answer: string }).answer === 'true'
+        });
+        return (boolResult.object as { answer: string }).answer === 'true';
 
       case 'list':
         const listResult = await generateObject({
@@ -329,8 +314,8 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: { items: ['List items'] },
           prompt,
           system: op.system,
-        })
-        return (listResult.object as { items: string[] }).items
+        });
+        return (listResult.object as { items: string[] }).items;
 
       case 'object':
       default:
@@ -339,46 +324,43 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: op.schema || { result: 'The result' },
           prompt,
           system: op.system,
-        })
-        return objResult.object
+        });
+        return objResult.object;
     }
   }
 
   /**
    * Reconstruct results from batch response
    */
-  private _reconstructResults(
-    batchResults: BatchResult[],
-    itemOperationMap: Map<string, { itemIndex: number; opIndex: number }>
-  ): T[] {
-    const results: (T | Record<string, unknown>)[] = new Array(this._items.length)
+  private _reconstructResults(batchResults: BatchResult[], itemOperationMap: Map<string, { itemIndex: number; opIndex: number }>): T[] {
+    const results: (T | Record<string, unknown>)[] = new Array(this._items.length);
 
     // Initialize results array
     for (let i = 0; i < this._items.length; i++) {
-      const operations = this._operations[i] || []
+      const operations = this._operations[i] || [];
       if (operations.length === 1) {
-        results[i] = undefined as T
+        results[i] = undefined as T;
       } else {
-        results[i] = {}
+        results[i] = {};
       }
     }
 
     // Fill in results
     for (const batchResult of batchResults) {
-      const mapping = itemOperationMap.get(batchResult.id)
-      if (!mapping) continue
+      const mapping = itemOperationMap.get(batchResult.id);
+      if (!mapping) continue;
 
-      const { itemIndex, opIndex } = mapping
-      const operations = this._operations[itemIndex] || []
+      const { itemIndex, opIndex } = mapping;
+      const operations = this._operations[itemIndex] || [];
 
       if (operations.length === 1) {
-        results[itemIndex] = batchResult.result as T
+        results[itemIndex] = batchResult.result as T;
       } else {
-        (results[itemIndex] as Record<string, unknown>)[`op_${opIndex}`] = batchResult.result
+        (results[itemIndex] as Record<string, unknown>)[`op_${opIndex}`] = batchResult.result;
       }
     }
 
-    return results as T[]
+    return results as T[];
   }
 
   /**
@@ -389,18 +371,16 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
   ): Promise<TResult1 | TResult2> {
     if (!this._resolver) {
-      this._resolver = this.resolve()
+      this._resolver = this.resolve();
     }
-    return this._resolver.then(onfulfilled, onrejected)
+    return this._resolver.then(onfulfilled, onrejected);
   }
 
   /**
    * Promise interface - catch()
    */
-  catch<TResult = never>(
-    onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null
-  ): Promise<T[] | TResult> {
-    return this.then(null, onrejected)
+  catch<TResult = never>(onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null): Promise<T[] | TResult> {
+    return this.then(null, onrejected);
   }
 
   /**
@@ -409,14 +389,14 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   finally(onfinally?: (() => void) | null): Promise<T[]> {
     return this.then(
       (value) => {
-        onfinally?.()
-        return value
+        onfinally?.();
+        return value;
       },
       (reason) => {
-        onfinally?.()
-        throw reason
+        onfinally?.();
+        throw reason;
       }
-    )
+    );
   }
 }
 
@@ -425,44 +405,39 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
 // ============================================================================
 
 /** Current item value being recorded */
-let currentRecordingItem: unknown = null
+let currentRecordingItem: unknown = null;
 
 /** Current item placeholder string */
-let currentItemPlaceholder: string = ''
+let currentItemPlaceholder: string = '';
 
 /** Captured operations during recording */
-let capturedOperations: CapturedOperation[] = []
+let capturedOperations: CapturedOperation[] = [];
 
 /** Recording mode flag */
-let isRecording = false
+let isRecording = false;
 
 /** Operation counter for unique IDs */
-let operationCounter = 0
+let operationCounter = 0;
 
 /**
  * Check if we're in recording mode
  */
 export function isInRecordingMode(): boolean {
-  return isRecording
+  return isRecording;
 }
 
 /**
  * Get the current item placeholder for template substitution
  */
 export function getCurrentItemPlaceholder(): string | null {
-  return isRecording ? currentItemPlaceholder : null
+  return isRecording ? currentItemPlaceholder : null;
 }
 
 /**
  * Capture an operation during recording
  */
-export function captureOperation(
-  prompt: string,
-  type: CapturedOperation['type'],
-  schema?: SimpleSchema,
-  system?: string
-): void {
-  if (!isRecording) return
+export function captureOperation(prompt: string, type: CapturedOperation['type'], schema?: SimpleSchema, system?: string): void {
+  if (!isRecording) return;
 
   capturedOperations.push({
     id: `op_${++operationCounter}`,
@@ -471,7 +446,7 @@ export function captureOperation(
     schema,
     type,
     system,
-  })
+  });
 }
 
 // ============================================================================
@@ -483,38 +458,34 @@ export function captureOperation(
  *
  * This is called internally by AIPromise.map()
  */
-export function createBatchMap<T, U>(
-  items: T[],
-  callback: (item: T, index: number) => U,
-  options: BatchMapOptions = {}
-): BatchMapPromise<U> {
-  const allOperations: CapturedOperation[][] = []
+export function createBatchMap<T, U>(items: T[], callback: (item: T, index: number) => U, options: BatchMapOptions = {}): BatchMapPromise<U> {
+  const allOperations: CapturedOperation[][] = [];
 
   for (let i = 0; i < items.length; i++) {
-    const item = items[i] as T
+    const item = items[i] as T;
 
     // Enter recording mode
-    isRecording = true
-    currentRecordingItem = item
-    currentItemPlaceholder = `__BATCH_ITEM_${i}__`
-    capturedOperations = []
+    isRecording = true;
+    currentRecordingItem = item;
+    currentItemPlaceholder = `__BATCH_ITEM_${i}__`;
+    capturedOperations = [];
 
     try {
       // Execute the callback to capture operations
-      callback(item, i)
+      callback(item, i);
 
       // Operations should have been captured via captureOperation()
-      allOperations.push([...capturedOperations])
+      allOperations.push([...capturedOperations]);
     } finally {
       // Exit recording mode
-      isRecording = false
-      currentRecordingItem = null
-      currentItemPlaceholder = ''
-      capturedOperations = []
+      isRecording = false;
+      currentRecordingItem = null;
+      currentItemPlaceholder = '';
+      capturedOperations = [];
     }
   }
 
-  return new BatchMapPromise<U>(items, allOperations, options)
+  return new BatchMapPromise<U>(items, allOperations, options);
 }
 
 // ============================================================================
@@ -525,10 +496,5 @@ export function createBatchMap<T, U>(
  * Check if a value is a BatchMapPromise
  */
 export function isBatchMapPromise(value: unknown): value is BatchMapPromise<unknown> {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    BATCH_MAP_SYMBOL in value &&
-    (value as any)[BATCH_MAP_SYMBOL] === true
-  )
+  return value !== null && typeof value === 'object' && BATCH_MAP_SYMBOL in value && (value as any)[BATCH_MAP_SYMBOL] === true;
 }

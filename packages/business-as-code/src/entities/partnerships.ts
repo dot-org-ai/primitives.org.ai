@@ -1,4 +1,4 @@
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 /**
  * Partnership & Vendor Entities
@@ -11,9 +11,17 @@ export const Partner: Noun = {
   description: 'A business partner that collaborates with the organization',
   properties: {
     name: { type: 'string', description: 'Partner organization name' },
-    type: { type: 'string', description: 'Type of partner', examples: ['strategic', 'technology', 'channel', 'solution', 'implementation', 'consulting', 'reseller', 'referral', 'OEM'] },
+    type: {
+      type: 'string',
+      description: 'Type of partner',
+      examples: ['strategic', 'technology', 'channel', 'solution', 'implementation', 'consulting', 'reseller', 'referral', 'OEM'],
+    },
     tier: { type: 'string', description: 'Partner tier level', examples: ['platinum', 'gold', 'silver', 'bronze', 'registered'] },
-    status: { type: 'string', description: 'Partnership status', examples: ['prospect', 'onboarding', 'active', 'inactive', 'suspended', 'terminated'] },
+    status: {
+      type: 'string',
+      description: 'Partnership status',
+      examples: ['prospect', 'onboarding', 'active', 'inactive', 'suspended', 'terminated'],
+    },
     description: { type: 'string', description: 'Partner description' },
     website: { type: 'string', description: 'Partner website URL' },
     logo: { type: 'string', description: 'Partner logo URL' },
@@ -21,7 +29,11 @@ export const Partner: Noun = {
     size: { type: 'string', description: 'Partner company size', examples: ['startup', 'small', 'medium', 'enterprise'] },
     region: { type: 'string', description: 'Primary region of operation' },
     territories: { type: 'string[]', description: 'Geographic territories covered' },
-    specializations: { type: 'string[]', description: 'Areas of specialization', examples: ['cloud', 'security', 'data', 'AI', 'mobile', 'e-commerce'] },
+    specializations: {
+      type: 'string[]',
+      description: 'Areas of specialization',
+      examples: ['cloud', 'security', 'data', 'AI', 'mobile', 'e-commerce'],
+    },
     certifications: { type: 'string[]', description: 'Partner certifications held' },
     primaryContact: { type: 'string', description: 'Primary contact person' },
     email: { type: 'string', description: 'Primary contact email' },
@@ -50,9 +62,37 @@ export const Partner: Noun = {
     contacts: { type: 'contact[]', description: 'Partner contacts', backref: 'partner' },
     integrations: { type: 'integration[]', description: 'Technical integrations', backref: 'partner' },
   },
-  actions: ['create', 'update', 'onboard', 'activate', 'deactivate', 'suspend', 'terminate', 'upgrade', 'downgrade', 'certify', 'enable', 'review', 'renew'],
-  events: ['created', 'updated', 'onboarded', 'activated', 'deactivated', 'suspended', 'terminated', 'upgraded', 'downgraded', 'certified', 'enabled', 'reviewed', 'renewed'],
-}
+  actions: [
+    'create',
+    'update',
+    'onboard',
+    'activate',
+    'deactivate',
+    'suspend',
+    'terminate',
+    'upgrade',
+    'downgrade',
+    'certify',
+    'enable',
+    'review',
+    'renew',
+  ],
+  events: [
+    'created',
+    'updated',
+    'onboarded',
+    'activated',
+    'deactivated',
+    'suspended',
+    'terminated',
+    'upgraded',
+    'downgraded',
+    'certified',
+    'enabled',
+    'reviewed',
+    'renewed',
+  ],
+};
 
 export const Vendor: Noun = {
   singular: 'vendor',
@@ -61,8 +101,16 @@ export const Vendor: Noun = {
   properties: {
     name: { type: 'string', description: 'Vendor name' },
     type: { type: 'string', description: 'Type of vendor', examples: ['supplier', 'contractor', 'consultant', 'SaaS', 'service', 'manufacturer'] },
-    category: { type: 'string', description: 'Vendor category', examples: ['technology', 'operations', 'marketing', 'HR', 'legal', 'finance', 'facilities'] },
-    status: { type: 'string', description: 'Vendor status', examples: ['prospect', 'evaluating', 'approved', 'active', 'preferred', 'suspended', 'terminated'] },
+    category: {
+      type: 'string',
+      description: 'Vendor category',
+      examples: ['technology', 'operations', 'marketing', 'HR', 'legal', 'finance', 'facilities'],
+    },
+    status: {
+      type: 'string',
+      description: 'Vendor status',
+      examples: ['prospect', 'evaluating', 'approved', 'active', 'preferred', 'suspended', 'terminated'],
+    },
     website: { type: 'string', description: 'Vendor website' },
     description: { type: 'string', description: 'Vendor description' },
     primaryContact: { type: 'string', description: 'Primary contact name' },
@@ -99,7 +147,7 @@ export const Vendor: Noun = {
   },
   actions: ['create', 'update', 'evaluate', 'approve', 'reject', 'activate', 'suspend', 'terminate', 'review', 'audit', 'renew'],
   events: ['created', 'updated', 'evaluated', 'approved', 'rejected', 'activated', 'suspended', 'terminated', 'reviewed', 'audited', 'renewed'],
-}
+};
 
 export const Affiliate: Noun = {
   singular: 'affiliate',
@@ -111,7 +159,11 @@ export const Affiliate: Noun = {
     status: { type: 'string', description: 'Affiliate status', examples: ['applied', 'pending', 'approved', 'active', 'suspended', 'terminated'] },
     email: { type: 'string', description: 'Contact email' },
     website: { type: 'string', description: 'Affiliate website or channel' },
-    platform: { type: 'string', description: 'Primary platform', examples: ['blog', 'youtube', 'instagram', 'tiktok', 'twitter', 'podcast', 'newsletter'] },
+    platform: {
+      type: 'string',
+      description: 'Primary platform',
+      examples: ['blog', 'youtube', 'instagram', 'tiktok', 'twitter', 'podcast', 'newsletter'],
+    },
     audienceSize: { type: 'number', description: 'Estimated audience size' },
     niche: { type: 'string', description: 'Content niche or focus area' },
     country: { type: 'string', description: 'Country of operation' },
@@ -149,7 +201,7 @@ export const Affiliate: Noun = {
   },
   actions: ['create', 'update', 'approve', 'reject', 'activate', 'suspend', 'terminate', 'upgrade', 'downgrade', 'payout', 'track'],
   events: ['created', 'updated', 'approved', 'rejected', 'activated', 'suspended', 'terminated', 'upgraded', 'downgraded', 'paidOut', 'tracked'],
-}
+};
 
 export const Partnership: Noun = {
   singular: 'partnership',
@@ -157,8 +209,16 @@ export const Partnership: Noun = {
   description: 'A formal partnership agreement between organizations',
   properties: {
     name: { type: 'string', description: 'Partnership name' },
-    type: { type: 'string', description: 'Type of partnership', examples: ['strategic', 'technology', 'channel', 'co-marketing', 'co-selling', 'integration', 'reseller', 'white-label', 'OEM'] },
-    status: { type: 'string', description: 'Partnership status', examples: ['proposed', 'negotiating', 'pending-approval', 'active', 'on-hold', 'expired', 'terminated'] },
+    type: {
+      type: 'string',
+      description: 'Type of partnership',
+      examples: ['strategic', 'technology', 'channel', 'co-marketing', 'co-selling', 'integration', 'reseller', 'white-label', 'OEM'],
+    },
+    status: {
+      type: 'string',
+      description: 'Partnership status',
+      examples: ['proposed', 'negotiating', 'pending-approval', 'active', 'on-hold', 'expired', 'terminated'],
+    },
     description: { type: 'string', description: 'Partnership description' },
     objectives: { type: 'string[]', description: 'Partnership objectives' },
     startDate: { type: 'date', description: 'Partnership start date' },
@@ -203,8 +263,22 @@ export const Partnership: Noun = {
     milestones: { type: 'milestone[]', description: 'Partnership milestones', backref: 'partnership' },
   },
   actions: ['create', 'update', 'propose', 'negotiate', 'approve', 'reject', 'activate', 'pause', 'resume', 'extend', 'terminate', 'renew', 'review'],
-  events: ['created', 'updated', 'proposed', 'negotiated', 'approved', 'rejected', 'activated', 'paused', 'resumed', 'extended', 'terminated', 'renewed', 'reviewed'],
-}
+  events: [
+    'created',
+    'updated',
+    'proposed',
+    'negotiated',
+    'approved',
+    'rejected',
+    'activated',
+    'paused',
+    'resumed',
+    'extended',
+    'terminated',
+    'renewed',
+    'reviewed',
+  ],
+};
 
 export const Integration: Noun = {
   singular: 'integration',
@@ -213,10 +287,18 @@ export const Integration: Noun = {
   properties: {
     name: { type: 'string', description: 'Integration name' },
     type: { type: 'string', description: 'Type of integration', examples: ['API', 'webhook', 'SDK', 'embed', 'SSO', 'data-sync', 'marketplace'] },
-    status: { type: 'string', description: 'Integration status', examples: ['planning', 'development', 'testing', 'staging', 'live', 'deprecated', 'disabled'] },
+    status: {
+      type: 'string',
+      description: 'Integration status',
+      examples: ['planning', 'development', 'testing', 'staging', 'live', 'deprecated', 'disabled'],
+    },
     description: { type: 'string', description: 'Integration description' },
     direction: { type: 'string', description: 'Data flow direction', examples: ['inbound', 'outbound', 'bidirectional'] },
-    category: { type: 'string', description: 'Integration category', examples: ['CRM', 'ERP', 'marketing', 'analytics', 'payment', 'communication', 'productivity'] },
+    category: {
+      type: 'string',
+      description: 'Integration category',
+      examples: ['CRM', 'ERP', 'marketing', 'analytics', 'payment', 'communication', 'productivity'],
+    },
     authentication: { type: 'string', description: 'Authentication method', examples: ['API-key', 'OAuth2', 'JWT', 'basic', 'certificate', 'SAML'] },
     endpoint: { type: 'string', description: 'API endpoint or URL' },
     version: { type: 'string', description: 'Integration version' },
@@ -246,7 +328,7 @@ export const Integration: Noun = {
   },
   actions: ['create', 'update', 'develop', 'test', 'deploy', 'enable', 'disable', 'sync', 'debug', 'deprecate', 'version'],
   events: ['created', 'updated', 'developed', 'tested', 'deployed', 'enabled', 'disabled', 'synced', 'debugged', 'deprecated', 'versioned'],
-}
+};
 
 export const Reseller: Noun = {
   singular: 'reseller',
@@ -293,8 +375,20 @@ export const Reseller: Noun = {
     contacts: { type: 'contact[]', description: 'Reseller contacts', backref: 'reseller' },
   },
   actions: ['create', 'update', 'onboard', 'activate', 'suspend', 'terminate', 'upgrade', 'downgrade', 'certify', 'enable', 'allocateFunds'],
-  events: ['created', 'updated', 'onboarded', 'activated', 'suspended', 'terminated', 'upgraded', 'downgraded', 'certified', 'enabled', 'fundsAllocated'],
-}
+  events: [
+    'created',
+    'updated',
+    'onboarded',
+    'activated',
+    'suspended',
+    'terminated',
+    'upgraded',
+    'downgraded',
+    'certified',
+    'enabled',
+    'fundsAllocated',
+  ],
+};
 
 // Export all partnership entities
 export const PartnershipEntities = {
@@ -304,6 +398,6 @@ export const PartnershipEntities = {
   Partnership,
   Integration,
   Reseller,
-}
+};
 
-export default PartnershipEntities
+export default PartnershipEntities;

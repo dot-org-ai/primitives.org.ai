@@ -4,7 +4,7 @@
  * Provides convenient functions for common business calculations and formatting
  */
 
-import type { BusinessOperations, BusinessContext, Currency } from './types.js'
+import type { BusinessOperations, BusinessContext, Currency } from './types.js';
 import {
   formatCurrency,
   calculateGrowthRate,
@@ -14,7 +14,7 @@ import {
   calculateCAC,
   calculateBurnRate,
   calculateRunway,
-} from './financials.js'
+} from './financials.js';
 
 /**
  * Create a business operations helper with context
@@ -53,80 +53,80 @@ import {
  * ```
  */
 export function createBusinessOperations(initialContext?: BusinessContext): BusinessOperations {
-  const context: BusinessContext = initialContext || {}
+  const context: BusinessContext = initialContext || {};
 
   return {
     format: (amount: number, currency?: Currency) => {
-      return formatCurrency(amount, currency || context.business?.metadata?.currency as Currency || 'USD')
+      return formatCurrency(amount, currency || (context.business?.metadata?.currency as Currency) || 'USD');
     },
 
     percent: (value: number, total: number) => {
-      if (total === 0) return 0
-      return (value / total) * 100
+      if (total === 0) return 0;
+      return (value / total) * 100;
     },
 
     growth: (current: number, previous: number) => {
-      return calculateGrowthRate(current, previous)
+      return calculateGrowthRate(current, previous);
     },
 
     margin: (revenue: number, cost: number) => {
-      return calculateGrossMargin(revenue, cost)
+      return calculateGrossMargin(revenue, cost);
     },
 
     roi: (gain: number, cost: number) => {
-      return calculateROI(gain, cost)
+      return calculateROI(gain, cost);
     },
 
     ltv: (averageValue: number, frequency: number, lifetime: number) => {
       // frequency = purchases per year, lifetime = years
-      const annualValue = averageValue * frequency
-      return annualValue * lifetime
+      const annualValue = averageValue * frequency;
+      return annualValue * lifetime;
     },
 
     cac: (marketingSpend: number, newCustomers: number) => {
-      return calculateCAC(marketingSpend, newCustomers)
+      return calculateCAC(marketingSpend, newCustomers);
     },
 
     burnRate: (cashStart: number, cashEnd: number, months: number) => {
-      return calculateBurnRate(cashStart, cashEnd, months)
+      return calculateBurnRate(cashStart, cashEnd, months);
     },
 
     runway: (cash: number, burnRate: number) => {
-      return calculateRunway(cash, burnRate)
+      return calculateRunway(cash, burnRate);
     },
 
     context,
 
     log: (event: string, data?: unknown) => {
-      console.log(`[Business Event] ${event}`, data || '')
+      console.log(`[Business Event] ${event}`, data || '');
     },
-  }
+  };
 }
 
 /**
  * Default business operations instance
  */
-export const $: BusinessOperations = createBusinessOperations()
+export const $: BusinessOperations = createBusinessOperations();
 
 /**
  * Update business context
  */
 export function updateContext(updates: Partial<BusinessContext>): void {
-  Object.assign($.context, updates)
+  Object.assign($.context, updates);
 }
 
 /**
  * Get current business context
  */
 export function getContext(): BusinessContext {
-  return $.context
+  return $.context;
 }
 
 /**
  * Reset business context
  */
 export function resetContext(): void {
-  Object.keys($.context).forEach(key => {
-    delete $.context[key]
-  })
+  Object.keys($.context).forEach((key) => {
+    delete $.context[key];
+  });
 }

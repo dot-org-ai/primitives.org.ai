@@ -18,7 +18,7 @@ import {
   registerHuman,
   type HumanType,
   type ApprovalResponse,
-} from '../src/index.js'
+} from '../src/index.js';
 
 // ============================================================================
 // Setup: Define roles, teams, and humans
@@ -31,7 +31,7 @@ const techLead = Role({
   description: 'Technical leadership and architecture decisions',
   capabilities: ['approve-prs', 'deploy-prod', 'review-code'],
   escalatesTo: 'engineering-manager',
-})
+});
 
 const engineer = Role({
   id: 'engineer',
@@ -39,7 +39,7 @@ const engineer = Role({
   description: 'Software development',
   capabilities: ['write-code', 'review-code'],
   escalatesTo: 'tech-lead',
-})
+});
 
 // Define teams
 const engineeringTeam = Team({
@@ -48,7 +48,7 @@ const engineeringTeam = Team({
   description: 'Product development team',
   members: ['alice', 'bob', 'charlie'],
   lead: 'alice',
-})
+});
 
 // Register humans
 const alice: HumanType = registerHuman({
@@ -62,7 +62,7 @@ const alice: HumanType = registerHuman({
     email: 'alice@example.com',
     web: true,
   },
-})
+});
 
 const bob: HumanType = registerHuman({
   id: 'bob',
@@ -74,14 +74,14 @@ const bob: HumanType = registerHuman({
     slack: '@bob',
     email: 'bob@example.com',
   },
-})
+});
 
 // ============================================================================
 // Example 1: Approval workflow
 // ============================================================================
 
 async function approvalExample() {
-  console.log('=== Approval Example ===\n')
+  console.log('=== Approval Example ===\n');
 
   try {
     // Request approval for production deployment
@@ -98,14 +98,14 @@ async function approvalExample() {
       priority: 'high',
       timeout: 3600000, // 1 hour
       escalatesTo: 'engineering-manager',
-    })
+    });
 
     if (deployment.approved) {
-      console.log('✅ Deployment approved!')
-      console.log('Comments:', deployment.comments)
+      console.log('✅ Deployment approved!');
+      console.log('Comments:', deployment.comments);
 
       // Proceed with deployment
-      await deploy()
+      await deploy();
 
       // Send success notification
       await notify({
@@ -115,13 +115,13 @@ async function approvalExample() {
         recipient: [alice.email!, engineeringTeam.id],
         channels: ['slack', 'email'],
         priority: 'normal',
-      })
+      });
     } else {
-      console.log('❌ Deployment rejected')
-      console.log('Reason:', deployment.comments)
+      console.log('❌ Deployment rejected');
+      console.log('Reason:', deployment.comments);
     }
   } catch (error) {
-    console.error('Approval failed:', error)
+    console.error('Approval failed:', error);
   }
 }
 
@@ -130,7 +130,7 @@ async function approvalExample() {
 // ============================================================================
 
 async function questionExample() {
-  console.log('\n=== Question Example ===\n')
+  console.log('\n=== Question Example ===\n');
 
   try {
     const answer = await ask({
@@ -144,11 +144,11 @@ async function questionExample() {
       assignee: 'product-manager@example.com',
       suggestions: ['CodeMate', 'DevAssist', 'SmartCode', 'AIHelper'],
       priority: 'normal',
-    })
+    });
 
-    console.log('Answer received:', answer)
+    console.log('Answer received:', answer);
   } catch (error) {
-    console.error('Question failed:', error)
+    console.error('Question failed:', error);
   }
 }
 
@@ -157,7 +157,7 @@ async function questionExample() {
 // ============================================================================
 
 async function decisionExample() {
-  console.log('\n=== Decision Example ===\n')
+  console.log('\n=== Decision Example ===\n');
 
   try {
     const strategy = await decide({
@@ -170,18 +170,14 @@ async function decisionExample() {
         deploymentWindow: '2 hours',
         rollbackTime: '5 minutes',
       },
-      criteria: [
-        'Minimize risk to users',
-        'Enable fast rollback',
-        'Complete within deployment window',
-      ],
+      criteria: ['Minimize risk to users', 'Enable fast rollback', 'Complete within deployment window'],
       assignee: alice.email,
       priority: 'high',
-    })
+    });
 
-    console.log('Selected strategy:', strategy)
+    console.log('Selected strategy:', strategy);
   } catch (error) {
-    console.error('Decision failed:', error)
+    console.error('Decision failed:', error);
   }
 }
 
@@ -190,25 +186,17 @@ async function decisionExample() {
 // ============================================================================
 
 function goalsExample() {
-  console.log('\n=== Goals and OKRs Example ===\n')
+  console.log('\n=== Goals and OKRs Example ===\n');
 
   // Define team goals
   const q1Goals = Goals({
     id: 'engineering-q1-2024',
-    objectives: [
-      'Launch AI assistant v2.0',
-      'Improve system performance by 50%',
-      'Reduce bug count by 40%',
-    ],
-    successCriteria: [
-      'Release by March 31',
-      'Pass all performance benchmarks',
-      'Achieve customer satisfaction score of 4.5+',
-    ],
+    objectives: ['Launch AI assistant v2.0', 'Improve system performance by 50%', 'Reduce bug count by 40%'],
+    successCriteria: ['Release by March 31', 'Pass all performance benchmarks', 'Achieve customer satisfaction score of 4.5+'],
     targetDate: new Date('2024-03-31'),
-  })
+  });
 
-  console.log('Q1 Goals:', q1Goals)
+  console.log('Q1 Goals:', q1Goals);
 
   // Define OKRs
   const q1OKRs = okrs({
@@ -236,9 +224,9 @@ function goalsExample() {
     ],
     period: 'Q1 2024',
     owner: alice.email,
-  })
+  });
 
-  console.log('Q1 OKRs:', q1OKRs)
+  console.log('Q1 OKRs:', q1OKRs);
 
   // Track KPIs
   const performanceKPI = kpis({
@@ -248,9 +236,9 @@ function goalsExample() {
     target: 100,
     unit: 'ms',
     trend: 'down',
-  })
+  });
 
-  console.log('Performance KPI:', performanceKPI)
+  console.log('Performance KPI:', performanceKPI);
 }
 
 // ============================================================================
@@ -258,7 +246,7 @@ function goalsExample() {
 // ============================================================================
 
 async function advancedExample() {
-  console.log('\n=== Advanced Example ===\n')
+  console.log('\n=== Advanced Example ===\n');
 
   // Create a custom Human instance with specific configuration
   const human = Human({
@@ -292,7 +280,7 @@ async function advancedExample() {
         ],
       },
     ],
-  })
+  });
 
   // Create an approval workflow
   const deploymentWorkflow = human.createWorkflow({
@@ -320,9 +308,9 @@ async function advancedExample() {
     ],
     currentStep: 0,
     status: 'pending',
-  })
+  });
 
-  console.log('Created workflow:', deploymentWorkflow)
+  console.log('Created workflow:', deploymentWorkflow);
 
   // Get the review queue
   const queue = await human.getQueue({
@@ -335,9 +323,9 @@ async function advancedExample() {
     sortBy: 'priority',
     sortDirection: 'desc',
     limit: 10,
-  })
+  });
 
-  console.log('Queue:', queue.name, 'Items:', queue.items.length)
+  console.log('Queue:', queue.name, 'Items:', queue.items.length);
 }
 
 // ============================================================================
@@ -345,10 +333,10 @@ async function advancedExample() {
 // ============================================================================
 
 async function deploy() {
-  console.log('🚀 Deploying to production...')
+  console.log('🚀 Deploying to production...');
   // Simulate deployment
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  console.log('✅ Deployment successful!')
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  console.log('✅ Deployment successful!');
 }
 
 // ============================================================================
@@ -356,14 +344,14 @@ async function deploy() {
 // ============================================================================
 
 async function main() {
-  console.log('Human-in-the-Loop Examples\n')
-  console.log('Note: These examples demonstrate the API.')
-  console.log('Actual human responses would need to be provided via the store.\n')
+  console.log('Human-in-the-Loop Examples\n');
+  console.log('Note: These examples demonstrate the API.');
+  console.log('Actual human responses would need to be provided via the store.\n');
 
   // Run examples (most will timeout or error without actual human responses)
   // In a real system, humans would respond via UI, webhooks, or API calls
 
-  goalsExample()
+  goalsExample();
 
   // Uncomment to test async examples (they will wait for human responses)
   // await approvalExample()
@@ -374,13 +362,7 @@ async function main() {
 
 // Run if executed directly
 if (import.meta.url === `file://${process.argv[1]}`) {
-  main().catch(console.error)
+  main().catch(console.error);
 }
 
-export {
-  approvalExample,
-  questionExample,
-  decisionExample,
-  goalsExample,
-  advancedExample,
-}
+export { approvalExample, questionExample, decisionExample, goalsExample, advancedExample };

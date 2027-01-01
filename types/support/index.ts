@@ -7,16 +7,7 @@
  * @module support
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Ticket
@@ -25,17 +16,17 @@ import type {
 /**
  * Ticket status.
  */
-export type TicketStatus = 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed'
+export type TicketStatus = 'new' | 'open' | 'pending' | 'on_hold' | 'solved' | 'closed';
 
 /**
  * Ticket priority level.
  */
-export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical'
+export type TicketPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical';
 
 /**
  * Ticket type/category.
  */
-export type TicketType = 'question' | 'incident' | 'problem' | 'feature_request' | 'bug' | 'task'
+export type TicketType = 'question' | 'incident' | 'problem' | 'feature_request' | 'bug' | 'task';
 
 /**
  * Customer support ticket.
@@ -60,111 +51,111 @@ export type TicketType = 'question' | 'incident' | 'problem' | 'feature_request'
  */
 export interface Ticket {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Ticket number (auto-incrementing) */
-  number?: number
+  number?: number;
 
   /** Ticket subject/title */
-  subject: string
+  subject: string;
 
   /** Ticket description/body */
-  description: string
+  description: string;
 
   /** Current status */
-  status: TicketStatus
+  status: TicketStatus;
 
   /** Priority level */
-  priority: TicketPriority
+  priority: TicketPriority;
 
   /** Ticket type */
-  type: TicketType
+  type: TicketType;
 
   /** Customer/requester ID */
-  customerId: string
+  customerId: string;
 
   /** Customer email */
-  customerEmail?: string
+  customerEmail?: string;
 
   /** Customer name */
-  customerName?: string
+  customerName?: string;
 
   /** Assigned agent ID */
-  assigneeId?: string
+  assigneeId?: string;
 
   /** Support queue/group */
-  queueId?: string
+  queueId?: string;
 
   /** Channel of origin */
-  channel?: 'email' | 'chat' | 'phone' | 'web' | 'api' | 'social'
+  channel?: 'email' | 'chat' | 'phone' | 'web' | 'api' | 'social';
 
   /** Related tickets */
-  relatedTicketIds?: string[]
+  relatedTicketIds?: string[];
 
   /** Merged into ticket ID (if merged) */
-  mergedIntoId?: string
+  mergedIntoId?: string;
 
   /** Parent ticket ID (for sub-tickets) */
-  parentTicketId?: string
+  parentTicketId?: string;
 
   /** SLA policy ID */
-  slaPolicyId?: string
+  slaPolicyId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Time tracking */
   timeTracking?: {
     /** Time spent (minutes) */
-    timeSpent?: number
+    timeSpent?: number;
     /** Billable time (minutes) */
-    billableTime?: number
-  }
+    billableTime?: number;
+  };
 
   /** First response timestamp */
-  firstRespondedAt?: Date
+  firstRespondedAt?: Date;
 
   /** Resolution timestamp */
-  resolvedAt?: Date
+  resolvedAt?: Date;
 
   /** Due date */
-  dueAt?: Date
+  dueAt?: Date;
 
   /** Last activity timestamp */
-  lastActivityAt?: Date
+  lastActivityAt?: Date;
 
   /** Satisfaction rating */
   satisfactionRating?: {
-    score: number
-    comment?: string
-    ratedAt: Date
-  }
+    score: number;
+    comment?: string;
+    ratedAt: Date;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs for various platforms */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TicketInput = Input<Ticket>
-export type TicketOutput = Output<Ticket>
+export type TicketInput = Input<Ticket>;
+export type TicketOutput = Output<Ticket>;
 
 // =============================================================================
 // TicketComment
@@ -188,60 +179,60 @@ export type TicketOutput = Output<Ticket>
  */
 export interface TicketComment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Ticket ID */
-  ticketId: string
+  ticketId: string;
 
   /** Comment body/content */
-  body: string
+  body: string;
 
   /** Body in HTML format */
-  bodyHtml?: string
+  bodyHtml?: string;
 
   /** Author ID (agent or customer) */
-  authorId: string
+  authorId: string;
 
   /** Author type */
-  authorType?: 'agent' | 'customer' | 'system'
+  authorType?: 'agent' | 'customer' | 'system';
 
   /** Public or internal note */
-  isPublic: boolean
+  isPublic: boolean;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    filename: string
-    contentType: string
-    size: number
-    url: string
-  }>
+    id: string;
+    filename: string;
+    contentType: string;
+    size: number;
+    url: string;
+  }>;
 
   /** Via channel */
-  via?: 'email' | 'chat' | 'phone' | 'web' | 'api'
+  via?: 'email' | 'chat' | 'phone' | 'web' | 'api';
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TicketCommentInput = Input<TicketComment>
-export type TicketCommentOutput = Output<TicketComment>
+export type TicketCommentInput = Input<TicketComment>;
+export type TicketCommentOutput = Output<TicketComment>;
 
 // =============================================================================
 // TicketTag
@@ -263,42 +254,42 @@ export type TicketCommentOutput = Output<TicketComment>
  */
 export interface TicketTag {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Tag name */
-  name: string
+  name: string;
 
   /** Tag description */
-  description?: string
+  description?: string;
 
   /** Tag color (hex) */
-  color?: string
+  color?: string;
 
   /** Usage count */
-  count?: number
+  count?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TicketTagInput = Input<TicketTag>
-export type TicketTagOutput = Output<TicketTag>
+export type TicketTagInput = Input<TicketTag>;
+export type TicketTagOutput = Output<TicketTag>;
 
 // =============================================================================
 // Queue
@@ -322,54 +313,54 @@ export type TicketTagOutput = Output<TicketTag>
  */
 export interface Queue {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Queue name */
-  name: string
+  name: string;
 
   /** Queue description */
-  description?: string
+  description?: string;
 
   /** Queue email address */
-  email?: string
+  email?: string;
 
   /** Member agent IDs */
-  agentIds?: string[]
+  agentIds?: string[];
 
   /** Default assignee (round-robin, etc) */
-  defaultAssignmentMode?: 'round_robin' | 'load_balanced' | 'manual'
+  defaultAssignmentMode?: 'round_robin' | 'load_balanced' | 'manual';
 
   /** SLA policy ID */
-  slaPolicyId?: string
+  slaPolicyId?: string;
 
   /** Business hours */
   businessHours?: {
-    timezone: string
-    schedule: Record<string, { start: string; end: string }>
-  }
+    timezone: string;
+    schedule: Record<string, { start: string; end: string }>;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type QueueInput = Input<Queue>
-export type QueueOutput = Output<Queue>
+export type QueueInput = Input<Queue>;
+export type QueueOutput = Output<Queue>;
 
 // =============================================================================
 // Agent
@@ -378,7 +369,7 @@ export type QueueOutput = Output<Queue>
 /**
  * Agent status.
  */
-export type AgentStatus = 'available' | 'busy' | 'away' | 'offline'
+export type AgentStatus = 'available' | 'busy' | 'away' | 'offline';
 
 /**
  * Support agent/representative.
@@ -400,72 +391,72 @@ export type AgentStatus = 'available' | 'busy' | 'away' | 'offline'
  */
 export interface Agent {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID (if linked to user account) */
-  userId?: string
+  userId?: string;
 
   /** Email address */
-  email: string
+  email: string;
 
   /** Full name */
-  name: string
+  name: string;
 
   /** Agent status */
-  status: AgentStatus
+  status: AgentStatus;
 
   /** Role/level */
-  role?: 'agent' | 'lead' | 'manager' | 'admin'
+  role?: 'agent' | 'lead' | 'manager' | 'admin';
 
   /** Avatar URL */
-  avatar?: string
+  avatar?: string;
 
   /** Queue memberships */
-  queueIds?: string[]
+  queueIds?: string[];
 
   /** Agent groups */
-  groupIds?: string[]
+  groupIds?: string[];
 
   /** Signature */
-  signature?: string
+  signature?: string;
 
   /** Skills/specialties */
-  skills?: string[]
+  skills?: string[];
 
   /** Performance metrics */
   metrics?: {
     /** Total tickets handled */
-    totalTickets?: number
+    totalTickets?: number;
     /** Average resolution time (minutes) */
-    avgResolutionTime?: number
+    avgResolutionTime?: number;
     /** Customer satisfaction score */
-    csatScore?: number
+    csatScore?: number;
     /** First response time (minutes) */
-    avgFirstResponseTime?: number
-  }
+    avgFirstResponseTime?: number;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AgentInput = Input<Agent>
-export type AgentOutput = Output<Agent>
+export type AgentInput = Input<Agent>;
+export type AgentOutput = Output<Agent>;
 
 // =============================================================================
 // AgentGroup
@@ -487,42 +478,42 @@ export type AgentOutput = Output<Agent>
  */
 export interface AgentGroup {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Group name */
-  name: string
+  name: string;
 
   /** Group description */
-  description?: string
+  description?: string;
 
   /** Member agent IDs */
-  agentIds?: string[]
+  agentIds?: string[];
 
   /** Group lead ID */
-  leadId?: string
+  leadId?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AgentGroupInput = Input<AgentGroup>
-export type AgentGroupOutput = Output<AgentGroup>
+export type AgentGroupInput = Input<AgentGroup>;
+export type AgentGroupOutput = Output<AgentGroup>;
 
 // =============================================================================
 // SLA
@@ -531,7 +522,7 @@ export type AgentGroupOutput = Output<AgentGroup>
 /**
  * SLA status.
  */
-export type SLAStatus = 'active' | 'breached' | 'paused' | 'achieved'
+export type SLAStatus = 'active' | 'breached' | 'paused' | 'achieved';
 
 /**
  * Service Level Agreement instance.
@@ -552,60 +543,60 @@ export type SLAStatus = 'active' | 'breached' | 'paused' | 'achieved'
  */
 export interface SLA {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Ticket ID */
-  ticketId: string
+  ticketId: string;
 
   /** SLA policy ID */
-  policyId: string
+  policyId: string;
 
   /** Current status */
-  status: SLAStatus
+  status: SLAStatus;
 
   /** First response due date */
-  firstResponseDueAt?: Date
+  firstResponseDueAt?: Date;
 
   /** First response achieved date */
-  firstResponseAchievedAt?: Date
+  firstResponseAchievedAt?: Date;
 
   /** Resolution due date */
-  resolutionDueAt?: Date
+  resolutionDueAt?: Date;
 
   /** Resolution achieved date */
-  resolutionAchievedAt?: Date
+  resolutionAchievedAt?: Date;
 
   /** Time paused (minutes) */
-  pausedTime?: number
+  pausedTime?: number;
 
   /** Breach events */
   breaches?: Array<{
-    metric: 'first_response' | 'resolution'
-    breachedAt: Date
-  }>
+    metric: 'first_response' | 'resolution';
+    breachedAt: Date;
+  }>;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SLAInput = Input<SLA>
-export type SLAOutput = Output<SLA>
+export type SLAInput = Input<SLA>;
+export type SLAOutput = Output<SLA>;
 
 // =============================================================================
 // SLAPolicy
@@ -631,68 +622,68 @@ export type SLAOutput = Output<SLA>
  */
 export interface SLAPolicy {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Policy name */
-  name: string
+  name: string;
 
   /** Policy description */
-  description?: string
+  description?: string;
 
   /** Target times by priority (in minutes) */
   targets: {
     /** First response targets */
     firstResponse?: {
-      urgent?: number
-      high?: number
-      normal?: number
-      low?: number
-      critical?: number
-    }
+      urgent?: number;
+      high?: number;
+      normal?: number;
+      low?: number;
+      critical?: number;
+    };
     /** Resolution targets */
     resolution?: {
-      urgent?: number
-      high?: number
-      normal?: number
-      low?: number
-      critical?: number
-    }
-  }
+      urgent?: number;
+      high?: number;
+      normal?: number;
+      low?: number;
+      critical?: number;
+    };
+  };
 
   /** Business hours only */
-  businessHoursOnly?: boolean
+  businessHoursOnly?: boolean;
 
   /** Business hours configuration */
   businessHours?: {
-    timezone: string
-    schedule: Record<string, { start: string; end: string }>
-  }
+    timezone: string;
+    schedule: Record<string, { start: string; end: string }>;
+  };
 
   /** Active/inactive */
-  isActive?: boolean
+  isActive?: boolean;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SLAPolicyInput = Input<SLAPolicy>
-export type SLAPolicyOutput = Output<SLAPolicy>
+export type SLAPolicyInput = Input<SLAPolicy>;
+export type SLAPolicyOutput = Output<SLAPolicy>;
 
 // =============================================================================
 // Escalation
@@ -701,7 +692,7 @@ export type SLAPolicyOutput = Output<SLAPolicy>
 /**
  * Escalation level.
  */
-export type EscalationLevel = 'level_1' | 'level_2' | 'level_3' | 'executive'
+export type EscalationLevel = 'level_1' | 'level_2' | 'level_3' | 'executive';
 
 /**
  * Ticket escalation record.
@@ -721,60 +712,60 @@ export type EscalationLevel = 'level_1' | 'level_2' | 'level_3' | 'executive'
  */
 export interface Escalation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Ticket ID */
-  ticketId: string
+  ticketId: string;
 
   /** Escalation level */
-  level: EscalationLevel
+  level: EscalationLevel;
 
   /** Reason for escalation */
-  reason: string
+  reason: string;
 
   /** Escalated to agent/group */
-  escalatedToId?: string
+  escalatedToId?: string;
 
   /** Escalated to type */
-  escalatedToType?: 'agent' | 'group' | 'queue'
+  escalatedToType?: 'agent' | 'group' | 'queue';
 
   /** Escalated by agent */
-  escalatedById?: string
+  escalatedById?: string;
 
   /** Escalation rule that triggered */
-  ruleId?: string
+  ruleId?: string;
 
   /** Resolved */
-  resolved?: boolean
+  resolved?: boolean;
 
   /** Resolution timestamp */
-  resolvedAt?: Date
+  resolvedAt?: Date;
 
   /** Resolution notes */
-  resolutionNotes?: string
+  resolutionNotes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EscalationInput = Input<Escalation>
-export type EscalationOutput = Output<Escalation>
+export type EscalationInput = Input<Escalation>;
+export type EscalationOutput = Output<Escalation>;
 
 // =============================================================================
 // EscalationRule
@@ -805,72 +796,72 @@ export type EscalationOutput = Output<Escalation>
  */
 export interface EscalationRule {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Rule name */
-  name: string
+  name: string;
 
   /** Rule description */
-  description?: string
+  description?: string;
 
   /** Trigger conditions */
   conditions: {
     /** Priority levels */
-    priority?: TicketPriority[]
+    priority?: TicketPriority[];
     /** Ticket status */
-    status?: TicketStatus[]
+    status?: TicketStatus[];
     /** Time since creation (minutes) */
-    timeSinceCreation?: number
+    timeSinceCreation?: number;
     /** Time without response (minutes) */
-    noResponseTime?: number
+    noResponseTime?: number;
     /** SLA breach */
-    slaBreached?: boolean
+    slaBreached?: boolean;
     /** Tags */
-    tags?: string[]
+    tags?: string[];
     /** Custom field conditions */
-    customFields?: Record<string, unknown>
-  }
+    customFields?: Record<string, unknown>;
+  };
 
   /** Escalation actions */
   actions: {
     /** Escalate to agent/group/queue */
-    escalateTo?: string
+    escalateTo?: string;
     /** Escalate to type */
-    escalateToType?: 'agent' | 'group' | 'queue'
+    escalateToType?: 'agent' | 'group' | 'queue';
     /** Escalation level */
-    level: EscalationLevel
+    level: EscalationLevel;
     /** Notification recipients */
-    notifyIds?: string[]
-  }
+    notifyIds?: string[];
+  };
 
   /** Rule enabled */
-  isActive: boolean
+  isActive: boolean;
 
   /** Execution order/priority */
-  priority?: number
+  priority?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EscalationRuleInput = Input<EscalationRule>
-export type EscalationRuleOutput = Output<EscalationRule>
+export type EscalationRuleInput = Input<EscalationRule>;
+export type EscalationRuleOutput = Output<EscalationRule>;
 
 // =============================================================================
 // KnowledgeBase
@@ -894,59 +885,59 @@ export type EscalationRuleOutput = Output<EscalationRule>
  */
 export interface KnowledgeBase {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Knowledge base name */
-  name: string
+  name: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Public URL */
-  url?: string
+  url?: string;
 
   /** Default locale */
-  locale?: string
+  locale?: string;
 
   /** Supported locales */
-  locales?: string[]
+  locales?: string[];
 
   /** Branding/theme */
   theme?: {
-    primaryColor?: string
-    logo?: string
-    favicon?: string
-  }
+    primaryColor?: string;
+    logo?: string;
+    favicon?: string;
+  };
 
   /** SEO settings */
   seo?: {
-    title?: string
-    description?: string
-    keywords?: string[]
-  }
+    title?: string;
+    description?: string;
+    keywords?: string[];
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type KnowledgeBaseInput = Input<KnowledgeBase>
-export type KnowledgeBaseOutput = Output<KnowledgeBase>
+export type KnowledgeBaseInput = Input<KnowledgeBase>;
+export type KnowledgeBaseOutput = Output<KnowledgeBase>;
 
 // =============================================================================
 // Article
@@ -955,7 +946,7 @@ export type KnowledgeBaseOutput = Output<KnowledgeBase>
 /**
  * Article status.
  */
-export type ArticleStatus = 'draft' | 'published' | 'archived'
+export type ArticleStatus = 'draft' | 'published' | 'archived';
 
 /**
  * Knowledge base article.
@@ -976,88 +967,88 @@ export type ArticleStatus = 'draft' | 'published' | 'archived'
  */
 export interface Article {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Knowledge base ID */
-  knowledgeBaseId: string
+  knowledgeBaseId: string;
 
   /** Article title */
-  title: string
+  title: string;
 
   /** Article body (HTML or markdown) */
-  body: string
+  body: string;
 
   /** Article summary/excerpt */
-  summary?: string
+  summary?: string;
 
   /** Publication status */
-  status: ArticleStatus
+  status: ArticleStatus;
 
   /** Category ID */
-  categoryId?: string
+  categoryId?: string;
 
   /** Author ID */
-  authorId?: string
+  authorId?: string;
 
   /** Locale */
-  locale?: string
+  locale?: string;
 
   /** Slug/URL path */
-  slug?: string
+  slug?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Related article IDs */
-  relatedArticleIds?: string[]
+  relatedArticleIds?: string[];
 
   /** SEO metadata */
   seo?: {
-    title?: string
-    description?: string
-    keywords?: string[]
-  }
+    title?: string;
+    description?: string;
+    keywords?: string[];
+  };
 
   /** View count */
-  viewCount?: number
+  viewCount?: number;
 
   /** Helpful votes */
-  helpfulCount?: number
+  helpfulCount?: number;
 
   /** Not helpful votes */
-  notHelpfulCount?: number
+  notHelpfulCount?: number;
 
   /** Featured article */
-  isFeatured?: boolean
+  isFeatured?: boolean;
 
   /** Published timestamp */
-  publishedAt?: Date
+  publishedAt?: Date;
 
   /** Archived timestamp */
-  archivedAt?: Date
+  archivedAt?: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ArticleInput = Input<Article>
-export type ArticleOutput = Output<Article>
+export type ArticleInput = Input<Article>;
+export type ArticleOutput = Output<Article>;
 
 // =============================================================================
 // ArticleCategory
@@ -1080,54 +1071,54 @@ export type ArticleOutput = Output<Article>
  */
 export interface ArticleCategory {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Knowledge base ID */
-  knowledgeBaseId: string
+  knowledgeBaseId: string;
 
   /** Category name */
-  name: string
+  name: string;
 
   /** Category description */
-  description?: string
+  description?: string;
 
   /** Slug/URL path */
-  slug?: string
+  slug?: string;
 
   /** Parent category ID */
-  parentCategoryId?: string
+  parentCategoryId?: string;
 
   /** Display order */
-  position?: number
+  position?: number;
 
   /** Icon */
-  icon?: string
+  icon?: string;
 
   /** Locale */
-  locale?: string
+  locale?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ArticleCategoryInput = Input<ArticleCategory>
-export type ArticleCategoryOutput = Output<ArticleCategory>
+export type ArticleCategoryInput = Input<ArticleCategory>;
+export type ArticleCategoryOutput = Output<ArticleCategory>;
 
 // =============================================================================
 // ArticleFeedback
@@ -1150,45 +1141,45 @@ export type ArticleCategoryOutput = Output<ArticleCategory>
  */
 export interface ArticleFeedback {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Article ID */
-  articleId: string
+  articleId: string;
 
   /** User ID (if authenticated) */
-  userId?: string
+  userId?: string;
 
   /** Helpful or not */
-  helpful: boolean
+  helpful: boolean;
 
   /** Optional comment */
-  comment?: string
+  comment?: string;
 
   /** Rating (1-5) */
-  rating?: number
+  rating?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ArticleFeedbackInput = Input<ArticleFeedback>
-export type ArticleFeedbackOutput = Output<ArticleFeedback>
+export type ArticleFeedbackInput = Input<ArticleFeedback>;
+export type ArticleFeedbackOutput = Output<ArticleFeedback>;
 
 // =============================================================================
 // Macro
@@ -1211,66 +1202,66 @@ export type ArticleFeedbackOutput = Output<ArticleFeedback>
  */
 export interface Macro {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Macro name */
-  name: string
+  name: string;
 
   /** Macro description */
-  description?: string
+  description?: string;
 
   /** Subject template (for emails) */
-  subject?: string
+  subject?: string;
 
   /** Body template */
-  body: string
+  body: string;
 
   /** Category/folder */
-  category?: string
+  category?: string;
 
   /** Actions to perform */
   actions?: {
     /** Set status */
-    setStatus?: TicketStatus
+    setStatus?: TicketStatus;
     /** Set priority */
-    setPriority?: TicketPriority
+    setPriority?: TicketPriority;
     /** Add tags */
-    addTags?: string[]
+    addTags?: string[];
     /** Assign to */
-    assignTo?: string
-  }
+    assignTo?: string;
+  };
 
   /** Available to agents */
-  agentIds?: string[]
+  agentIds?: string[];
 
   /** Available to groups */
-  groupIds?: string[]
+  groupIds?: string[];
 
   /** Usage count */
-  usageCount?: number
+  usageCount?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MacroInput = Input<Macro>
-export type MacroOutput = Output<Macro>
+export type MacroInput = Input<Macro>;
+export type MacroOutput = Output<Macro>;
 
 // =============================================================================
 // Trigger
@@ -1300,81 +1291,81 @@ export type MacroOutput = Output<Macro>
  */
 export interface Trigger {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Trigger name */
-  name: string
+  name: string;
 
   /** Trigger description */
-  description?: string
+  description?: string;
 
   /** Trigger conditions */
   conditions: {
     /** Priority match */
-    priority?: TicketPriority[]
+    priority?: TicketPriority[];
     /** Status match */
-    status?: TicketStatus[]
+    status?: TicketStatus[];
     /** Type match */
-    type?: TicketType[]
+    type?: TicketType[];
     /** Tags match (any/all) */
     tags?: {
-      mode: 'any' | 'all'
-      values: string[]
-    }
+      mode: 'any' | 'all';
+      values: string[];
+    };
     /** Channel match */
-    channel?: Array<'email' | 'chat' | 'phone' | 'web' | 'api' | 'social'>
+    channel?: Array<'email' | 'chat' | 'phone' | 'web' | 'api' | 'social'>;
     /** Custom field conditions */
-    customFields?: Record<string, unknown>
-  }
+    customFields?: Record<string, unknown>;
+  };
 
   /** Actions to perform */
   actions: {
     /** Assign to agent/queue */
-    assignTo?: string
+    assignTo?: string;
     /** Assign to type */
-    assignToType?: 'agent' | 'queue'
+    assignToType?: 'agent' | 'queue';
     /** Set priority */
-    setPriority?: TicketPriority
+    setPriority?: TicketPriority;
     /** Set status */
-    setStatus?: TicketStatus
+    setStatus?: TicketStatus;
     /** Add tags */
-    addTags?: string[]
+    addTags?: string[];
     /** Remove tags */
-    removeTags?: string[]
+    removeTags?: string[];
     /** Send notification */
-    notifyIds?: string[]
+    notifyIds?: string[];
     /** Apply macro */
-    macroId?: string
-  }
+    macroId?: string;
+  };
 
   /** Active/inactive */
-  isActive: boolean
+  isActive: boolean;
 
   /** Execution order */
-  position?: number
+  position?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TriggerInput = Input<Trigger>
-export type TriggerOutput = Output<Trigger>
+export type TriggerInput = Input<Trigger>;
+export type TriggerOutput = Output<Trigger>;
 
 // =============================================================================
 // Automation
@@ -1405,91 +1396,91 @@ export type TriggerOutput = Output<Trigger>
  */
 export interface Automation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Automation name */
-  name: string
+  name: string;
 
   /** Automation description */
-  description?: string
+  description?: string;
 
   /** Automation type */
-  type: 'trigger' | 'scheduled' | 'webhook'
+  type: 'trigger' | 'scheduled' | 'webhook';
 
   /** Schedule (cron expression for scheduled) */
-  schedule?: string
+  schedule?: string;
 
   /** Conditions */
   conditions: {
     /** Priority match */
-    priority?: TicketPriority[]
+    priority?: TicketPriority[];
     /** Status match */
-    status?: TicketStatus[]
+    status?: TicketStatus[];
     /** Inactive for (minutes) */
-    inactiveFor?: number
+    inactiveFor?: number;
     /** Tags match */
-    tags?: string[]
+    tags?: string[];
     /** Custom field conditions */
-    customFields?: Record<string, unknown>
-  }
+    customFields?: Record<string, unknown>;
+  };
 
   /** Actions to perform */
   actions: {
     /** Set status */
-    setStatus?: TicketStatus
+    setStatus?: TicketStatus;
     /** Set priority */
-    setPriority?: TicketPriority
+    setPriority?: TicketPriority;
     /** Add tags */
-    addTags?: string[]
+    addTags?: string[];
     /** Send email */
     sendEmail?: {
-      to: string
-      subject: string
-      body: string
-    }
+      to: string;
+      subject: string;
+      body: string;
+    };
     /** Call webhook */
     webhook?: {
-      url: string
-      method: 'GET' | 'POST' | 'PUT' | 'DELETE'
-      headers?: Record<string, string>
-      body?: string
-    }
-  }
+      url: string;
+      method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+      headers?: Record<string, string>;
+      body?: string;
+    };
+  };
 
   /** Active/inactive */
-  isActive: boolean
+  isActive: boolean;
 
   /** Last run timestamp */
-  lastRunAt?: Date
+  lastRunAt?: Date;
 
   /** Next run timestamp */
-  nextRunAt?: Date
+  nextRunAt?: Date;
 
   /** Run count */
-  runCount?: number
+  runCount?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AutomationInput = Input<Automation>
-export type AutomationOutput = Output<Automation>
+export type AutomationInput = Input<Automation>;
+export type AutomationOutput = Output<Automation>;
 
 // =============================================================================
 // Satisfaction
@@ -1498,7 +1489,7 @@ export type AutomationOutput = Output<Automation>
 /**
  * Satisfaction rating scale.
  */
-export type SatisfactionRating = 'very_dissatisfied' | 'dissatisfied' | 'neutral' | 'satisfied' | 'very_satisfied'
+export type SatisfactionRating = 'very_dissatisfied' | 'dissatisfied' | 'neutral' | 'satisfied' | 'very_satisfied';
 
 /**
  * CSAT (Customer Satisfaction) survey.
@@ -1518,68 +1509,68 @@ export type SatisfactionRating = 'very_dissatisfied' | 'dissatisfied' | 'neutral
  */
 export interface Satisfaction {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Survey name */
-  name: string
+  name: string;
 
   /** Survey question */
-  question: string
+  question: string;
 
   /** Survey type */
-  type: 'csat' | 'ces' | 'custom'
+  type: 'csat' | 'ces' | 'custom';
 
   /** Follow-up question */
-  followUpQuestion?: string
+  followUpQuestion?: string;
 
   /** Rating scale */
   scale?: {
-    min: number
-    max: number
-    labels?: Record<number, string>
-  }
+    min: number;
+    max: number;
+    labels?: Record<number, string>;
+  };
 
   /** Active/inactive */
-  isActive: boolean
+  isActive: boolean;
 
   /** Send triggers */
   triggers?: {
     /** On ticket resolution */
-    onResolution?: boolean
+    onResolution?: boolean;
     /** On ticket closure */
-    onClosure?: boolean
+    onClosure?: boolean;
     /** Delay after trigger (minutes) */
-    delayMinutes?: number
-  }
+    delayMinutes?: number;
+  };
 
   /** Response rate */
-  responseRate?: number
+  responseRate?: number;
 
   /** Average score */
-  averageScore?: number
+  averageScore?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SatisfactionInput = Input<Satisfaction>
-export type SatisfactionOutput = Output<Satisfaction>
+export type SatisfactionInput = Input<Satisfaction>;
+export type SatisfactionOutput = Output<Satisfaction>;
 
 // =============================================================================
 // SatisfactionResponse
@@ -1604,54 +1595,54 @@ export type SatisfactionOutput = Output<Satisfaction>
  */
 export interface SatisfactionResponse {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Survey ID */
-  surveyId: string
+  surveyId: string;
 
   /** Ticket ID */
-  ticketId: string
+  ticketId: string;
 
   /** Customer ID */
-  customerId?: string
+  customerId?: string;
 
   /** Agent ID */
-  agentId?: string
+  agentId?: string;
 
   /** Rating */
-  rating?: SatisfactionRating
+  rating?: SatisfactionRating;
 
   /** Numeric score */
-  score: number
+  score: number;
 
   /** Comment/feedback */
-  comment?: string
+  comment?: string;
 
   /** Follow-up response */
-  followUpResponse?: string
+  followUpResponse?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SatisfactionResponseInput = Input<SatisfactionResponse>
-export type SatisfactionResponseOutput = Output<SatisfactionResponse>
+export type SatisfactionResponseInput = Input<SatisfactionResponse>;
+export type SatisfactionResponseOutput = Output<SatisfactionResponse>;
 
 // =============================================================================
 // NPS
@@ -1660,7 +1651,7 @@ export type SatisfactionResponseOutput = Output<SatisfactionResponse>
 /**
  * NPS category.
  */
-export type NPSCategory = 'detractor' | 'passive' | 'promoter'
+export type NPSCategory = 'detractor' | 'passive' | 'promoter';
 
 /**
  * Net Promoter Score survey.
@@ -1679,69 +1670,69 @@ export type NPSCategory = 'detractor' | 'passive' | 'promoter'
  */
 export interface NPS {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Survey name */
-  name: string
+  name: string;
 
   /** Survey question */
-  question: string
+  question: string;
 
   /** Follow-up question for promoters */
-  promoterQuestion?: string
+  promoterQuestion?: string;
 
   /** Follow-up question for passives */
-  passiveQuestion?: string
+  passiveQuestion?: string;
 
   /** Follow-up question for detractors */
-  detractorQuestion?: string
+  detractorQuestion?: string;
 
   /** Active/inactive */
-  isActive: boolean
+  isActive: boolean;
 
   /** Send schedule */
   schedule?: {
     /** Frequency */
-    frequency?: 'once' | 'quarterly' | 'biannually' | 'annually'
+    frequency?: 'once' | 'quarterly' | 'biannually' | 'annually';
     /** Next send date */
-    nextSendAt?: Date
-  }
+    nextSendAt?: Date;
+  };
 
   /** NPS score */
-  score?: number
+  score?: number;
 
   /** Response rate */
-  responseRate?: number
+  responseRate?: number;
 
   /** Distribution */
   distribution?: {
-    promoters: number
-    passives: number
-    detractors: number
-  }
+    promoters: number;
+    passives: number;
+    detractors: number;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type NPSInput = Input<NPS>
-export type NPSOutput = Output<NPS>
+export type NPSInput = Input<NPS>;
+export type NPSOutput = Output<NPS>;
 
 // =============================================================================
 // NPSResponse
@@ -1766,48 +1757,48 @@ export type NPSOutput = Output<NPS>
  */
 export interface NPSResponse {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Survey ID */
-  surveyId: string
+  surveyId: string;
 
   /** Customer ID */
-  customerId: string
+  customerId: string;
 
   /** NPS score (0-10) */
-  score: number
+  score: number;
 
   /** Category (based on score) */
-  category: NPSCategory
+  category: NPSCategory;
 
   /** Comment/feedback */
-  comment?: string
+  comment?: string;
 
   /** Follow-up response */
-  followUpResponse?: string
+  followUpResponse?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type NPSResponseInput = Input<NPSResponse>
-export type NPSResponseOutput = Output<NPSResponse>
+export type NPSResponseInput = Input<NPSResponse>;
+export type NPSResponseOutput = Output<NPSResponse>;
 
 // =============================================================================
 // HealthScore
@@ -1816,7 +1807,7 @@ export type NPSResponseOutput = Output<NPSResponse>
 /**
  * Health status.
  */
-export type HealthStatus = 'at_risk' | 'poor' | 'fair' | 'good' | 'excellent'
+export type HealthStatus = 'at_risk' | 'poor' | 'fair' | 'good' | 'excellent';
 
 /**
  * Customer health score.
@@ -1840,72 +1831,75 @@ export type HealthStatus = 'at_risk' | 'poor' | 'fair' | 'good' | 'excellent'
  */
 export interface HealthScore {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Customer ID */
-  customerId: string
+  customerId: string;
 
   /** Overall health score (0-100) */
-  score: number
+  score: number;
 
   /** Health status */
-  status: HealthStatus
+  status: HealthStatus;
 
   /** Previous score */
-  previousScore?: number
+  previousScore?: number;
 
   /** Score trend */
-  trend?: 'improving' | 'stable' | 'declining'
+  trend?: 'improving' | 'stable' | 'declining';
 
   /** Component metrics */
-  metrics?: Record<string, {
-    /** Metric score */
-    score: number
-    /** Weight in overall score */
-    weight: number
-  }>
+  metrics?: Record<
+    string,
+    {
+      /** Metric score */
+      score: number;
+      /** Weight in overall score */
+      weight: number;
+    }
+  >;
 
   /** Risk factors */
   riskFactors?: Array<{
     /** Risk type */
-    type: string
+    type: string;
     /** Severity */
-    severity: 'low' | 'medium' | 'high' | 'critical'
+    severity: 'low' | 'medium' | 'high' | 'critical';
     /** Description */
-    description: string
-  }>
+    description: string;
+  }>;
 
   /** Positive indicators */
-  positiveIndicators?: string[]
+  positiveIndicators?: string[];
 
   /** Last calculated */
-  calculatedAt: Date
+  calculatedAt: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-    gainsight?: string
-    totango?: string
-    planhat?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+    gainsight?: string;
+    totango?: string;
+    planhat?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type HealthScoreInput = Input<HealthScore>
-export type HealthScoreOutput = Output<HealthScore>
+export type HealthScoreInput = Input<HealthScore>;
+export type HealthScoreOutput = Output<HealthScore>;
 
 // =============================================================================
 // HealthScoreMetric
@@ -1929,66 +1923,66 @@ export type HealthScoreOutput = Output<HealthScore>
  */
 export interface HealthScoreMetric {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Metric name */
-  name: string
+  name: string;
 
   /** Metric description */
-  description?: string
+  description?: string;
 
   /** Weight in overall score (0-1) */
-  weight: number
+  weight: number;
 
   /** Calculation method */
-  calculation: 'percentage' | 'count' | 'average' | 'custom'
+  calculation: 'percentage' | 'count' | 'average' | 'custom';
 
   /** Custom calculation formula */
-  formula?: string
+  formula?: string;
 
   /** Data source */
-  dataSource?: string
+  dataSource?: string;
 
   /** Refresh frequency */
-  refreshFrequency?: 'realtime' | 'hourly' | 'daily' | 'weekly'
+  refreshFrequency?: 'realtime' | 'hourly' | 'daily' | 'weekly';
 
   /** Threshold ranges */
   thresholds?: {
-    at_risk?: { min: number; max: number }
-    poor?: { min: number; max: number }
-    fair?: { min: number; max: number }
-    good?: { min: number; max: number }
-    excellent?: { min: number; max: number }
-  }
+    at_risk?: { min: number; max: number };
+    poor?: { min: number; max: number };
+    fair?: { min: number; max: number };
+    good?: { min: number; max: number };
+    excellent?: { min: number; max: number };
+  };
 
   /** Active/inactive */
-  isActive: boolean
+  isActive: boolean;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-    gainsight?: string
-    totango?: string
-    planhat?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+    gainsight?: string;
+    totango?: string;
+    planhat?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type HealthScoreMetricInput = Input<HealthScoreMetric>
-export type HealthScoreMetricOutput = Output<HealthScoreMetric>
+export type HealthScoreMetricInput = Input<HealthScoreMetric>;
+export type HealthScoreMetricOutput = Output<HealthScoreMetric>;
 
 // =============================================================================
 // CustomerSuccess
@@ -2013,89 +2007,89 @@ export type HealthScoreMetricOutput = Output<HealthScoreMetric>
  */
 export interface CustomerSuccess {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Customer ID */
-  customerId: string
+  customerId: string;
 
   /** Customer Success Manager ID */
-  csmId?: string
+  csmId?: string;
 
   /** Account tier/segment */
-  tier?: 'enterprise' | 'mid_market' | 'smb' | 'startup'
+  tier?: 'enterprise' | 'mid_market' | 'smb' | 'startup';
 
   /** Health score ID */
-  healthScoreId?: string
+  healthScoreId?: string;
 
   /** Current health score value */
-  healthScore?: number
+  healthScore?: number;
 
   /** Health status */
-  status?: HealthStatus
+  status?: HealthStatus;
 
   /** Lifecycle stage */
-  lifecycleStage?: 'onboarding' | 'adoption' | 'value_realization' | 'expansion' | 'renewal' | 'at_risk' | 'churned'
+  lifecycleStage?: 'onboarding' | 'adoption' | 'value_realization' | 'expansion' | 'renewal' | 'at_risk' | 'churned';
 
   /** Onboarding status */
-  onboardingStatus?: 'not_started' | 'in_progress' | 'completed'
+  onboardingStatus?: 'not_started' | 'in_progress' | 'completed';
 
   /** Onboarding completion % */
-  onboardingProgress?: number
+  onboardingProgress?: number;
 
   /** Next renewal date */
-  nextRenewalDate?: Date
+  nextRenewalDate?: Date;
 
   /** ARR/MRR */
-  arr?: number
-  mrr?: number
+  arr?: number;
+  mrr?: number;
 
   /** Expansion opportunity */
-  expansionOpportunity?: number
+  expansionOpportunity?: number;
 
   /** Churn risk */
-  churnRisk?: 'low' | 'medium' | 'high' | 'critical'
+  churnRisk?: 'low' | 'medium' | 'high' | 'critical';
 
   /** Success plan ID */
-  successPlanId?: string
+  successPlanId?: string;
 
   /** Engagement score */
-  engagementScore?: number
+  engagementScore?: number;
 
   /** Product adoption score */
-  adoptionScore?: number
+  adoptionScore?: number;
 
   /** Last touch timestamp */
-  lastTouchAt?: Date
+  lastTouchAt?: Date;
 
   /** Next scheduled touch */
-  nextTouchAt?: Date
+  nextTouchAt?: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-    gainsight?: string
-    totango?: string
-    planhat?: string
-    churnzero?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+    gainsight?: string;
+    totango?: string;
+    planhat?: string;
+    churnzero?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CustomerSuccessInput = Input<CustomerSuccess>
-export type CustomerSuccessOutput = Output<CustomerSuccess>
+export type CustomerSuccessInput = Input<CustomerSuccess>;
+export type CustomerSuccessOutput = Output<CustomerSuccess>;
 
 // =============================================================================
 // SuccessPlan
@@ -2119,63 +2113,63 @@ export type CustomerSuccessOutput = Output<CustomerSuccess>
  */
 export interface SuccessPlan {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Customer ID */
-  customerId: string
+  customerId: string;
 
   /** Plan name */
-  name: string
+  name: string;
 
   /** Plan description */
-  description?: string
+  description?: string;
 
   /** Success objectives */
-  objectives?: string[]
+  objectives?: string[];
 
   /** Plan status */
-  status: 'draft' | 'active' | 'completed' | 'cancelled'
+  status: 'draft' | 'active' | 'completed' | 'cancelled';
 
   /** Start date */
-  startDate?: Date
+  startDate?: Date;
 
   /** End date */
-  endDate?: Date
+  endDate?: Date;
 
   /** Owner CSM ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Milestones */
-  milestoneIds?: string[]
+  milestoneIds?: string[];
 
   /** Progress percentage */
-  progress?: number
+  progress?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-    gainsight?: string
-    totango?: string
-    planhat?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+    gainsight?: string;
+    totango?: string;
+    planhat?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SuccessPlanInput = Input<SuccessPlan>
-export type SuccessPlanOutput = Output<SuccessPlan>
+export type SuccessPlanInput = Input<SuccessPlan>;
+export type SuccessPlanOutput = Output<SuccessPlan>;
 
 // =============================================================================
 // Milestone
@@ -2201,67 +2195,67 @@ export type SuccessPlanOutput = Output<SuccessPlan>
  */
 export interface Milestone {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Success plan ID */
-  successPlanId: string
+  successPlanId: string;
 
   /** Milestone name */
-  name: string
+  name: string;
 
   /** Milestone description */
-  description?: string
+  description?: string;
 
   /** Status */
-  status: 'not_started' | 'in_progress' | 'completed' | 'blocked' | 'cancelled'
+  status: 'not_started' | 'in_progress' | 'completed' | 'blocked' | 'cancelled';
 
   /** Due date */
-  dueDate?: Date
+  dueDate?: Date;
 
   /** Completed date */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Owner ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Dependencies */
-  dependencies?: string[]
+  dependencies?: string[];
 
   /** Progress percentage */
-  progress?: number
+  progress?: number;
 
   /** Tasks/checklist */
   tasks?: Array<{
-    id: string
-    title: string
-    completed: boolean
-  }>
+    id: string;
+    title: string;
+    completed: boolean;
+  }>;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-    gainsight?: string
-    totango?: string
-    planhat?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+    gainsight?: string;
+    totango?: string;
+    planhat?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MilestoneInput = Input<Milestone>
-export type MilestoneOutput = Output<Milestone>
+export type MilestoneInput = Input<Milestone>;
+export type MilestoneOutput = Output<Milestone>;
 
 // =============================================================================
 // ChatConversation
@@ -2270,7 +2264,7 @@ export type MilestoneOutput = Output<Milestone>
 /**
  * Conversation status.
  */
-export type ConversationStatus = 'active' | 'waiting' | 'closed'
+export type ConversationStatus = 'active' | 'waiting' | 'closed';
 
 /**
  * Live chat conversation.
@@ -2289,92 +2283,92 @@ export type ConversationStatus = 'active' | 'waiting' | 'closed'
  */
 export interface ChatConversation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Customer ID */
-  customerId?: string
+  customerId?: string;
 
   /** Customer name */
-  customerName?: string
+  customerName?: string;
 
   /** Customer email */
-  customerEmail?: string
+  customerEmail?: string;
 
   /** Assigned agent ID */
-  agentId?: string
+  agentId?: string;
 
   /** Conversation status */
-  status: ConversationStatus
+  status: ConversationStatus;
 
   /** Subject/topic */
-  subject?: string
+  subject?: string;
 
   /** Queue ID */
-  queueId?: string
+  queueId?: string;
 
   /** Priority */
-  priority?: TicketPriority
+  priority?: TicketPriority;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Related ticket ID */
-  ticketId?: string
+  ticketId?: string;
 
   /** Message count */
-  messageCount?: number
+  messageCount?: number;
 
   /** Last message timestamp */
-  lastMessageAt?: Date
+  lastMessageAt?: Date;
 
   /** Customer last message timestamp */
-  customerLastMessageAt?: Date
+  customerLastMessageAt?: Date;
 
   /** Agent last message timestamp */
-  agentLastMessageAt?: Date
+  agentLastMessageAt?: Date;
 
   /** First response timestamp */
-  firstResponseAt?: Date
+  firstResponseAt?: Date;
 
   /** Closed timestamp */
-  closedAt?: Date
+  closedAt?: Date;
 
   /** Wait time (minutes) */
-  waitTime?: number
+  waitTime?: number;
 
   /** Duration (minutes) */
-  duration?: number
+  duration?: number;
 
   /** Rating */
   rating?: {
-    score: number
-    comment?: string
-  }
+    score: number;
+    comment?: string;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-    drift?: string
-    livechat?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+    drift?: string;
+    livechat?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ChatConversationInput = Input<ChatConversation>
-export type ChatConversationOutput = Output<ChatConversation>
+export type ChatConversationInput = Input<ChatConversation>;
+export type ChatConversationOutput = Output<ChatConversation>;
 
 // =============================================================================
 // ChatMessage
@@ -2398,68 +2392,68 @@ export type ChatConversationOutput = Output<ChatConversation>
  */
 export interface ChatMessage {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Conversation ID */
-  conversationId: string
+  conversationId: string;
 
   /** Message author ID */
-  authorId: string
+  authorId: string;
 
   /** Author type */
-  authorType: 'customer' | 'agent' | 'bot' | 'system'
+  authorType: 'customer' | 'agent' | 'bot' | 'system';
 
   /** Message body */
-  body: string
+  body: string;
 
   /** Message type */
-  messageType?: 'text' | 'image' | 'file' | 'card' | 'system'
+  messageType?: 'text' | 'image' | 'file' | 'card' | 'system';
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    filename: string
-    contentType: string
-    size: number
-    url: string
-  }>
+    id: string;
+    filename: string;
+    contentType: string;
+    size: number;
+    url: string;
+  }>;
 
   /** Read status */
-  isRead?: boolean
+  isRead?: boolean;
 
   /** Read timestamp */
-  readAt?: Date
+  readAt?: Date;
 
   /** Delivered status */
-  isDelivered?: boolean
+  isDelivered?: boolean;
 
   /** Delivered timestamp */
-  deliveredAt?: Date
+  deliveredAt?: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    zendesk?: string
-    intercom?: string
-    freshdesk?: string
-    helpscout?: string
-    frontapp?: string
-    kustomer?: string
-    drift?: string
-    livechat?: string
-  }
+    zendesk?: string;
+    intercom?: string;
+    freshdesk?: string;
+    helpscout?: string;
+    frontapp?: string;
+    kustomer?: string;
+    drift?: string;
+    livechat?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ChatMessageInput = Input<ChatMessage>
-export type ChatMessageOutput = Output<ChatMessage>
+export type ChatMessageInput = Input<ChatMessage>;
+export type ChatMessageOutput = Output<ChatMessage>;
 
 // =============================================================================
 // Actions Interfaces
@@ -2467,326 +2461,341 @@ export type ChatMessageOutput = Output<ChatMessage>
 
 export interface TicketActions extends CRUDResource<Ticket, TicketInput> {
   /** Search tickets */
-  search: Action<{ query: string } & ListParams, PaginatedResult<Ticket>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<Ticket>>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: TicketStatus }, Ticket>
+  updateStatus: Action<{ id: string; status: TicketStatus }, Ticket>;
 
   /** Update priority */
-  updatePriority: Action<{ id: string; priority: TicketPriority }, Ticket>
+  updatePriority: Action<{ id: string; priority: TicketPriority }, Ticket>;
 
   /** Assign to agent */
-  assign: Action<{ id: string; agentId: string }, Ticket>
+  assign: Action<{ id: string; agentId: string }, Ticket>;
 
   /** Add tag */
-  addTag: Action<{ id: string; tag: string }, Ticket>
+  addTag: Action<{ id: string; tag: string }, Ticket>;
 
   /** Remove tag */
-  removeTag: Action<{ id: string; tag: string }, Ticket>
+  removeTag: Action<{ id: string; tag: string }, Ticket>;
 
   /** Merge tickets */
-  merge: Action<{ sourceId: string; targetId: string }, Ticket>
+  merge: Action<{ sourceId: string; targetId: string }, Ticket>;
 
   /** Add comment */
-  addComment: Action<{ ticketId: string; comment: TicketCommentInput }, TicketComment>
+  addComment: Action<{ ticketId: string; comment: TicketCommentInput }, TicketComment>;
 
   /** Get comments */
-  getComments: Action<{ id: string } & ListParams, PaginatedResult<TicketComment>>
+  getComments: Action<{ id: string } & ListParams, PaginatedResult<TicketComment>>;
 
   /** Apply macro */
-  applyMacro: Action<{ id: string; macroId: string }, Ticket>
+  applyMacro: Action<{ id: string; macroId: string }, Ticket>;
 }
 
 export interface TicketCommentActions extends CRUDResource<TicketComment, TicketCommentInput> {
   /** Mark as public/private */
-  setVisibility: Action<{ id: string; isPublic: boolean }, TicketComment>
+  setVisibility: Action<{ id: string; isPublic: boolean }, TicketComment>;
 }
 
 export interface TicketTagActions extends CRUDResource<TicketTag, TicketTagInput> {
   /** Search tags */
-  search: Action<{ query: string }, TicketTag[]>
+  search: Action<{ query: string }, TicketTag[]>;
 }
 
 export interface QueueActions extends CRUDResource<Queue, QueueInput> {
   /** Add agent to queue */
-  addAgent: Action<{ id: string; agentId: string }, Queue>
+  addAgent: Action<{ id: string; agentId: string }, Queue>;
 
   /** Remove agent from queue */
-  removeAgent: Action<{ id: string; agentId: string }, Queue>
+  removeAgent: Action<{ id: string; agentId: string }, Queue>;
 
   /** Get tickets */
-  getTickets: Action<{ id: string } & ListParams, PaginatedResult<Ticket>>
+  getTickets: Action<{ id: string } & ListParams, PaginatedResult<Ticket>>;
 
   /** Get statistics */
-  getStats: Action<{ id: string }, {
-    ticketCount: number
-    avgResponseTime: number
-    avgResolutionTime: number
-  }>
+  getStats: Action<
+    { id: string },
+    {
+      ticketCount: number;
+      avgResponseTime: number;
+      avgResolutionTime: number;
+    }
+  >;
 }
 
 export interface AgentActions extends CRUDResource<Agent, AgentInput> {
   /** Update status */
-  updateStatus: Action<{ id: string; status: AgentStatus }, Agent>
+  updateStatus: Action<{ id: string; status: AgentStatus }, Agent>;
 
   /** Get assigned tickets */
-  getTickets: Action<{ id: string } & ListParams, PaginatedResult<Ticket>>
+  getTickets: Action<{ id: string } & ListParams, PaginatedResult<Ticket>>;
 
   /** Get performance metrics */
-  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, {
-    totalTickets: number
-    avgResolutionTime: number
-    csatScore: number
-    avgFirstResponseTime: number
-  }>
+  getMetrics: Action<
+    { id: string; startDate?: Date; endDate?: Date },
+    {
+      totalTickets: number;
+      avgResolutionTime: number;
+      csatScore: number;
+      avgFirstResponseTime: number;
+    }
+  >;
 }
 
 export interface AgentGroupActions extends CRUDResource<AgentGroup, AgentGroupInput> {
   /** Add agent */
-  addAgent: Action<{ id: string; agentId: string }, AgentGroup>
+  addAgent: Action<{ id: string; agentId: string }, AgentGroup>;
 
   /** Remove agent */
-  removeAgent: Action<{ id: string; agentId: string }, AgentGroup>
+  removeAgent: Action<{ id: string; agentId: string }, AgentGroup>;
 }
 
 export interface SLAActions extends CRUDResource<SLA, SLAInput> {
   /** Pause SLA */
-  pause: Action<{ id: string }, SLA>
+  pause: Action<{ id: string }, SLA>;
 
   /** Resume SLA */
-  resume: Action<{ id: string }, SLA>
+  resume: Action<{ id: string }, SLA>;
 
   /** Get by ticket */
-  getByTicket: Action<{ ticketId: string }, SLA>
+  getByTicket: Action<{ ticketId: string }, SLA>;
 }
 
 export interface SLAPolicyActions extends CRUDResource<SLAPolicy, SLAPolicyInput> {
   /** Activate policy */
-  activate: Action<{ id: string }, SLAPolicy>
+  activate: Action<{ id: string }, SLAPolicy>;
 
   /** Deactivate policy */
-  deactivate: Action<{ id: string }, SLAPolicy>
+  deactivate: Action<{ id: string }, SLAPolicy>;
 }
 
 export interface EscalationActions extends CRUDResource<Escalation, EscalationInput> {
   /** Resolve escalation */
-  resolve: Action<{ id: string; notes?: string }, Escalation>
+  resolve: Action<{ id: string; notes?: string }, Escalation>;
 
   /** Get by ticket */
-  getByTicket: Action<{ ticketId: string }, Escalation[]>
+  getByTicket: Action<{ ticketId: string }, Escalation[]>;
 }
 
 export interface EscalationRuleActions extends CRUDResource<EscalationRule, EscalationRuleInput> {
   /** Activate rule */
-  activate: Action<{ id: string }, EscalationRule>
+  activate: Action<{ id: string }, EscalationRule>;
 
   /** Deactivate rule */
-  deactivate: Action<{ id: string }, EscalationRule>
+  deactivate: Action<{ id: string }, EscalationRule>;
 }
 
 export interface KnowledgeBaseActions extends CRUDResource<KnowledgeBase, KnowledgeBaseInput> {
   /** Get articles */
-  getArticles: Action<{ id: string } & ListParams, PaginatedResult<Article>>
+  getArticles: Action<{ id: string } & ListParams, PaginatedResult<Article>>;
 
   /** Search articles */
-  searchArticles: Action<{ id: string; query: string } & ListParams, PaginatedResult<Article>>
+  searchArticles: Action<{ id: string; query: string } & ListParams, PaginatedResult<Article>>;
 }
 
 export interface ArticleActions extends CRUDResource<Article, ArticleInput> {
   /** Search articles */
-  search: Action<{ query: string; knowledgeBaseId?: string } & ListParams, PaginatedResult<Article>>
+  search: Action<{ query: string; knowledgeBaseId?: string } & ListParams, PaginatedResult<Article>>;
 
   /** Publish article */
-  publish: Action<{ id: string }, Article>
+  publish: Action<{ id: string }, Article>;
 
   /** Archive article */
-  archive: Action<{ id: string }, Article>
+  archive: Action<{ id: string }, Article>;
 
   /** Get feedback */
-  getFeedback: Action<{ id: string } & ListParams, PaginatedResult<ArticleFeedback>>
+  getFeedback: Action<{ id: string } & ListParams, PaginatedResult<ArticleFeedback>>;
 
   /** Submit feedback */
-  submitFeedback: Action<{ articleId: string; feedback: ArticleFeedbackInput }, ArticleFeedback>
+  submitFeedback: Action<{ articleId: string; feedback: ArticleFeedbackInput }, ArticleFeedback>;
 }
 
 export interface ArticleCategoryActions extends CRUDResource<ArticleCategory, ArticleCategoryInput> {
   /** Get articles */
-  getArticles: Action<{ id: string } & ListParams, PaginatedResult<Article>>
+  getArticles: Action<{ id: string } & ListParams, PaginatedResult<Article>>;
 
   /** Reorder */
-  reorder: Action<{ id: string; position: number }, ArticleCategory>
+  reorder: Action<{ id: string; position: number }, ArticleCategory>;
 }
 
 export interface ArticleFeedbackActions extends CRUDResource<ArticleFeedback, ArticleFeedbackInput> {
   /** Get by article */
-  getByArticle: Action<{ articleId: string } & ListParams, PaginatedResult<ArticleFeedback>>
+  getByArticle: Action<{ articleId: string } & ListParams, PaginatedResult<ArticleFeedback>>;
 }
 
 export interface MacroActions extends CRUDResource<Macro, MacroInput> {
   /** Search macros */
-  search: Action<{ query: string }, Macro[]>
+  search: Action<{ query: string }, Macro[]>;
 
   /** Apply to ticket */
-  apply: Action<{ id: string; ticketId: string }, Ticket>
+  apply: Action<{ id: string; ticketId: string }, Ticket>;
 }
 
 export interface TriggerActions extends CRUDResource<Trigger, TriggerInput> {
   /** Activate trigger */
-  activate: Action<{ id: string }, Trigger>
+  activate: Action<{ id: string }, Trigger>;
 
   /** Deactivate trigger */
-  deactivate: Action<{ id: string }, Trigger>
+  deactivate: Action<{ id: string }, Trigger>;
 
   /** Test trigger */
-  test: Action<{ id: string; ticketId: string }, { matches: boolean; actions: string[] }>
+  test: Action<{ id: string; ticketId: string }, { matches: boolean; actions: string[] }>;
 }
 
 export interface AutomationActions extends CRUDResource<Automation, AutomationInput> {
   /** Activate automation */
-  activate: Action<{ id: string }, Automation>
+  activate: Action<{ id: string }, Automation>;
 
   /** Deactivate automation */
-  deactivate: Action<{ id: string }, Automation>
+  deactivate: Action<{ id: string }, Automation>;
 
   /** Run now */
-  runNow: Action<{ id: string }, { executedCount: number }>
+  runNow: Action<{ id: string }, { executedCount: number }>;
 
   /** Get execution history */
-  getHistory: Action<{ id: string } & ListParams, PaginatedResult<{
-    id: string
-    runAt: Date
-    executedCount: number
-    errors?: string[]
-  }>>
+  getHistory: Action<
+    { id: string } & ListParams,
+    PaginatedResult<{
+      id: string;
+      runAt: Date;
+      executedCount: number;
+      errors?: string[];
+    }>
+  >;
 }
 
 export interface SatisfactionActions extends CRUDResource<Satisfaction, SatisfactionInput> {
   /** Activate survey */
-  activate: Action<{ id: string }, Satisfaction>
+  activate: Action<{ id: string }, Satisfaction>;
 
   /** Deactivate survey */
-  deactivate: Action<{ id: string }, Satisfaction>
+  deactivate: Action<{ id: string }, Satisfaction>;
 
   /** Get responses */
-  getResponses: Action<{ id: string } & ListParams, PaginatedResult<SatisfactionResponse>>
+  getResponses: Action<{ id: string } & ListParams, PaginatedResult<SatisfactionResponse>>;
 
   /** Get statistics */
-  getStats: Action<{ id: string; startDate?: Date; endDate?: Date }, {
-    totalResponses: number
-    averageScore: number
-    responseRate: number
-    distribution: Record<string, number>
-  }>
+  getStats: Action<
+    { id: string; startDate?: Date; endDate?: Date },
+    {
+      totalResponses: number;
+      averageScore: number;
+      responseRate: number;
+      distribution: Record<string, number>;
+    }
+  >;
 }
 
 export interface SatisfactionResponseActions extends CRUDResource<SatisfactionResponse, SatisfactionResponseInput> {
   /** Get by ticket */
-  getByTicket: Action<{ ticketId: string }, SatisfactionResponse>
+  getByTicket: Action<{ ticketId: string }, SatisfactionResponse>;
 }
 
 export interface NPSActions extends CRUDResource<NPS, NPSInput> {
   /** Activate survey */
-  activate: Action<{ id: string }, NPS>
+  activate: Action<{ id: string }, NPS>;
 
   /** Deactivate survey */
-  deactivate: Action<{ id: string }, NPS>
+  deactivate: Action<{ id: string }, NPS>;
 
   /** Get responses */
-  getResponses: Action<{ id: string } & ListParams, PaginatedResult<NPSResponse>>
+  getResponses: Action<{ id: string } & ListParams, PaginatedResult<NPSResponse>>;
 
   /** Get statistics */
-  getStats: Action<{ id: string; startDate?: Date; endDate?: Date }, {
-    totalResponses: number
-    npsScore: number
-    promoters: number
-    passives: number
-    detractors: number
-  }>
+  getStats: Action<
+    { id: string; startDate?: Date; endDate?: Date },
+    {
+      totalResponses: number;
+      npsScore: number;
+      promoters: number;
+      passives: number;
+      detractors: number;
+    }
+  >;
 
   /** Send survey */
-  send: Action<{ id: string; customerIds: string[] }, { sent: number }>
+  send: Action<{ id: string; customerIds: string[] }, { sent: number }>;
 }
 
 export interface NPSResponseActions extends CRUDResource<NPSResponse, NPSResponseInput> {
   /** Get by customer */
-  getByCustomer: Action<{ customerId: string } & ListParams, PaginatedResult<NPSResponse>>
+  getByCustomer: Action<{ customerId: string } & ListParams, PaginatedResult<NPSResponse>>;
 }
 
 export interface HealthScoreActions extends CRUDResource<HealthScore, HealthScoreInput> {
   /** Calculate score */
-  calculate: Action<{ customerId: string }, HealthScore>
+  calculate: Action<{ customerId: string }, HealthScore>;
 
   /** Get by customer */
-  getByCustomer: Action<{ customerId: string }, HealthScore>
+  getByCustomer: Action<{ customerId: string }, HealthScore>;
 
   /** Get history */
-  getHistory: Action<{ customerId: string } & ListParams, PaginatedResult<HealthScore>>
+  getHistory: Action<{ customerId: string } & ListParams, PaginatedResult<HealthScore>>;
 }
 
 export interface HealthScoreMetricActions extends CRUDResource<HealthScoreMetric, HealthScoreMetricInput> {
   /** Activate metric */
-  activate: Action<{ id: string }, HealthScoreMetric>
+  activate: Action<{ id: string }, HealthScoreMetric>;
 
   /** Deactivate metric */
-  deactivate: Action<{ id: string }, HealthScoreMetric>
+  deactivate: Action<{ id: string }, HealthScoreMetric>;
 }
 
 export interface CustomerSuccessActions extends CRUDResource<CustomerSuccess, CustomerSuccessInput> {
   /** Assign CSM */
-  assignCSM: Action<{ id: string; csmId: string }, CustomerSuccess>
+  assignCSM: Action<{ id: string; csmId: string }, CustomerSuccess>;
 
   /** Update lifecycle stage */
-  updateLifecycleStage: Action<{ id: string; stage: string }, CustomerSuccess>
+  updateLifecycleStage: Action<{ id: string; stage: string }, CustomerSuccess>;
 
   /** Get accounts by CSM */
-  getByCSM: Action<{ csmId: string } & ListParams, PaginatedResult<CustomerSuccess>>
+  getByCSM: Action<{ csmId: string } & ListParams, PaginatedResult<CustomerSuccess>>;
 
   /** Get at-risk accounts */
-  getAtRisk: Action<ListParams, PaginatedResult<CustomerSuccess>>
+  getAtRisk: Action<ListParams, PaginatedResult<CustomerSuccess>>;
 }
 
 export interface SuccessPlanActions extends CRUDResource<SuccessPlan, SuccessPlanInput> {
   /** Activate plan */
-  activate: Action<{ id: string }, SuccessPlan>
+  activate: Action<{ id: string }, SuccessPlan>;
 
   /** Complete plan */
-  complete: Action<{ id: string }, SuccessPlan>
+  complete: Action<{ id: string }, SuccessPlan>;
 
   /** Get milestones */
-  getMilestones: Action<{ id: string } & ListParams, PaginatedResult<Milestone>>
+  getMilestones: Action<{ id: string } & ListParams, PaginatedResult<Milestone>>;
 
   /** Add milestone */
-  addMilestone: Action<{ successPlanId: string; milestone: MilestoneInput }, Milestone>
+  addMilestone: Action<{ successPlanId: string; milestone: MilestoneInput }, Milestone>;
 }
 
 export interface MilestoneActions extends CRUDResource<Milestone, MilestoneInput> {
   /** Update status */
-  updateStatus: Action<{ id: string; status: string }, Milestone>
+  updateStatus: Action<{ id: string; status: string }, Milestone>;
 
   /** Complete milestone */
-  complete: Action<{ id: string }, Milestone>
+  complete: Action<{ id: string }, Milestone>;
 }
 
 export interface ChatConversationActions extends CRUDResource<ChatConversation, ChatConversationInput> {
   /** Assign to agent */
-  assign: Action<{ id: string; agentId: string }, ChatConversation>
+  assign: Action<{ id: string; agentId: string }, ChatConversation>;
 
   /** Close conversation */
-  close: Action<{ id: string }, ChatConversation>
+  close: Action<{ id: string }, ChatConversation>;
 
   /** Get messages */
-  getMessages: Action<{ id: string } & ListParams, PaginatedResult<ChatMessage>>
+  getMessages: Action<{ id: string } & ListParams, PaginatedResult<ChatMessage>>;
 
   /** Send message */
-  sendMessage: Action<{ conversationId: string; message: ChatMessageInput }, ChatMessage>
+  sendMessage: Action<{ conversationId: string; message: ChatMessageInput }, ChatMessage>;
 
   /** Create ticket from conversation */
-  createTicket: Action<{ id: string; ticketData: Partial<TicketInput> }, Ticket>
+  createTicket: Action<{ id: string; ticketData: Partial<TicketInput> }, Ticket>;
 }
 
 export interface ChatMessageActions extends CRUDResource<ChatMessage, ChatMessageInput> {
   /** Mark as read */
-  markAsRead: Action<{ id: string }, ChatMessage>
+  markAsRead: Action<{ id: string }, ChatMessage>;
 }
 
 // =============================================================================
@@ -2794,97 +2803,97 @@ export interface ChatMessageActions extends CRUDResource<ChatMessage, ChatMessag
 // =============================================================================
 
 export interface TicketEvents {
-  created: BaseEvent<'ticket.created', Ticket>
-  updated: BaseEvent<'ticket.updated', Ticket>
-  deleted: BaseEvent<'ticket.deleted', { id: string }>
-  status_changed: BaseEvent<'ticket.status_changed', { ticketId: string; oldStatus: TicketStatus; newStatus: TicketStatus }>
-  priority_changed: BaseEvent<'ticket.priority_changed', { ticketId: string; oldPriority: TicketPriority; newPriority: TicketPriority }>
-  assigned: BaseEvent<'ticket.assigned', { ticketId: string; agentId: string }>
-  tagged: BaseEvent<'ticket.tagged', { ticketId: string; tag: string }>
-  untagged: BaseEvent<'ticket.untagged', { ticketId: string; tag: string }>
-  merged: BaseEvent<'ticket.merged', { sourceId: string; targetId: string; result: Ticket }>
-  comment_added: BaseEvent<'ticket.comment_added', { ticketId: string; comment: TicketComment }>
+  created: BaseEvent<'ticket.created', Ticket>;
+  updated: BaseEvent<'ticket.updated', Ticket>;
+  deleted: BaseEvent<'ticket.deleted', { id: string }>;
+  status_changed: BaseEvent<'ticket.status_changed', { ticketId: string; oldStatus: TicketStatus; newStatus: TicketStatus }>;
+  priority_changed: BaseEvent<'ticket.priority_changed', { ticketId: string; oldPriority: TicketPriority; newPriority: TicketPriority }>;
+  assigned: BaseEvent<'ticket.assigned', { ticketId: string; agentId: string }>;
+  tagged: BaseEvent<'ticket.tagged', { ticketId: string; tag: string }>;
+  untagged: BaseEvent<'ticket.untagged', { ticketId: string; tag: string }>;
+  merged: BaseEvent<'ticket.merged', { sourceId: string; targetId: string; result: Ticket }>;
+  comment_added: BaseEvent<'ticket.comment_added', { ticketId: string; comment: TicketComment }>;
 }
 
 export interface QueueEvents {
-  created: BaseEvent<'queue.created', Queue>
-  updated: BaseEvent<'queue.updated', Queue>
-  deleted: BaseEvent<'queue.deleted', { id: string }>
-  agent_added: BaseEvent<'queue.agent_added', { queueId: string; agentId: string }>
-  agent_removed: BaseEvent<'queue.agent_removed', { queueId: string; agentId: string }>
+  created: BaseEvent<'queue.created', Queue>;
+  updated: BaseEvent<'queue.updated', Queue>;
+  deleted: BaseEvent<'queue.deleted', { id: string }>;
+  agent_added: BaseEvent<'queue.agent_added', { queueId: string; agentId: string }>;
+  agent_removed: BaseEvent<'queue.agent_removed', { queueId: string; agentId: string }>;
 }
 
 export interface AgentEvents {
-  created: BaseEvent<'agent.created', Agent>
-  updated: BaseEvent<'agent.updated', Agent>
-  deleted: BaseEvent<'agent.deleted', { id: string }>
-  status_changed: BaseEvent<'agent.status_changed', { agentId: string; oldStatus: AgentStatus; newStatus: AgentStatus }>
+  created: BaseEvent<'agent.created', Agent>;
+  updated: BaseEvent<'agent.updated', Agent>;
+  deleted: BaseEvent<'agent.deleted', { id: string }>;
+  status_changed: BaseEvent<'agent.status_changed', { agentId: string; oldStatus: AgentStatus; newStatus: AgentStatus }>;
 }
 
 export interface SLAEvents {
-  created: BaseEvent<'sla.created', SLA>
-  updated: BaseEvent<'sla.updated', SLA>
-  breached: BaseEvent<'sla.breached', { slaId: string; ticketId: string; metric: string }>
-  paused: BaseEvent<'sla.paused', { slaId: string }>
-  resumed: BaseEvent<'sla.resumed', { slaId: string }>
+  created: BaseEvent<'sla.created', SLA>;
+  updated: BaseEvent<'sla.updated', SLA>;
+  breached: BaseEvent<'sla.breached', { slaId: string; ticketId: string; metric: string }>;
+  paused: BaseEvent<'sla.paused', { slaId: string }>;
+  resumed: BaseEvent<'sla.resumed', { slaId: string }>;
 }
 
 export interface EscalationEvents {
-  created: BaseEvent<'escalation.created', Escalation>
-  updated: BaseEvent<'escalation.updated', Escalation>
-  resolved: BaseEvent<'escalation.resolved', { escalationId: string }>
+  created: BaseEvent<'escalation.created', Escalation>;
+  updated: BaseEvent<'escalation.updated', Escalation>;
+  resolved: BaseEvent<'escalation.resolved', { escalationId: string }>;
 }
 
 export interface ArticleEvents {
-  created: BaseEvent<'article.created', Article>
-  updated: BaseEvent<'article.updated', Article>
-  deleted: BaseEvent<'article.deleted', { id: string }>
-  published: BaseEvent<'article.published', Article>
-  archived: BaseEvent<'article.archived', { articleId: string }>
-  feedback_received: BaseEvent<'article.feedback_received', { articleId: string; feedback: ArticleFeedback }>
+  created: BaseEvent<'article.created', Article>;
+  updated: BaseEvent<'article.updated', Article>;
+  deleted: BaseEvent<'article.deleted', { id: string }>;
+  published: BaseEvent<'article.published', Article>;
+  archived: BaseEvent<'article.archived', { articleId: string }>;
+  feedback_received: BaseEvent<'article.feedback_received', { articleId: string; feedback: ArticleFeedback }>;
 }
 
 export interface SatisfactionEvents {
-  response_received: BaseEvent<'satisfaction.response_received', SatisfactionResponse>
+  response_received: BaseEvent<'satisfaction.response_received', SatisfactionResponse>;
 }
 
 export interface NPSEvents {
-  response_received: BaseEvent<'nps.response_received', NPSResponse>
+  response_received: BaseEvent<'nps.response_received', NPSResponse>;
 }
 
 export interface HealthScoreEvents {
-  calculated: BaseEvent<'health_score.calculated', HealthScore>
-  status_changed: BaseEvent<'health_score.status_changed', { customerId: string; oldStatus: HealthStatus; newStatus: HealthStatus }>
-  at_risk_detected: BaseEvent<'health_score.at_risk_detected', { customerId: string; healthScore: HealthScore }>
+  calculated: BaseEvent<'health_score.calculated', HealthScore>;
+  status_changed: BaseEvent<'health_score.status_changed', { customerId: string; oldStatus: HealthStatus; newStatus: HealthStatus }>;
+  at_risk_detected: BaseEvent<'health_score.at_risk_detected', { customerId: string; healthScore: HealthScore }>;
 }
 
 export interface CustomerSuccessEvents {
-  created: BaseEvent<'customer_success.created', CustomerSuccess>
-  updated: BaseEvent<'customer_success.updated', CustomerSuccess>
-  csm_assigned: BaseEvent<'customer_success.csm_assigned', { customerId: string; csmId: string }>
-  lifecycle_changed: BaseEvent<'customer_success.lifecycle_changed', { customerId: string; oldStage: string; newStage: string }>
+  created: BaseEvent<'customer_success.created', CustomerSuccess>;
+  updated: BaseEvent<'customer_success.updated', CustomerSuccess>;
+  csm_assigned: BaseEvent<'customer_success.csm_assigned', { customerId: string; csmId: string }>;
+  lifecycle_changed: BaseEvent<'customer_success.lifecycle_changed', { customerId: string; oldStage: string; newStage: string }>;
 }
 
 export interface SuccessPlanEvents {
-  created: BaseEvent<'success_plan.created', SuccessPlan>
-  updated: BaseEvent<'success_plan.updated', SuccessPlan>
-  activated: BaseEvent<'success_plan.activated', { planId: string }>
-  completed: BaseEvent<'success_plan.completed', { planId: string }>
-  milestone_added: BaseEvent<'success_plan.milestone_added', { planId: string; milestone: Milestone }>
+  created: BaseEvent<'success_plan.created', SuccessPlan>;
+  updated: BaseEvent<'success_plan.updated', SuccessPlan>;
+  activated: BaseEvent<'success_plan.activated', { planId: string }>;
+  completed: BaseEvent<'success_plan.completed', { planId: string }>;
+  milestone_added: BaseEvent<'success_plan.milestone_added', { planId: string; milestone: Milestone }>;
 }
 
 export interface MilestoneEvents {
-  created: BaseEvent<'milestone.created', Milestone>
-  updated: BaseEvent<'milestone.updated', Milestone>
-  completed: BaseEvent<'milestone.completed', { milestoneId: string }>
+  created: BaseEvent<'milestone.created', Milestone>;
+  updated: BaseEvent<'milestone.updated', Milestone>;
+  completed: BaseEvent<'milestone.completed', { milestoneId: string }>;
 }
 
 export interface ChatConversationEvents {
-  created: BaseEvent<'chat_conversation.created', ChatConversation>
-  updated: BaseEvent<'chat_conversation.updated', ChatConversation>
-  assigned: BaseEvent<'chat_conversation.assigned', { conversationId: string; agentId: string }>
-  closed: BaseEvent<'chat_conversation.closed', { conversationId: string }>
-  message_received: BaseEvent<'chat_conversation.message_received', { conversationId: string; message: ChatMessage }>
+  created: BaseEvent<'chat_conversation.created', ChatConversation>;
+  updated: BaseEvent<'chat_conversation.updated', ChatConversation>;
+  assigned: BaseEvent<'chat_conversation.assigned', { conversationId: string; agentId: string }>;
+  closed: BaseEvent<'chat_conversation.closed', { conversationId: string }>;
+  message_received: BaseEvent<'chat_conversation.message_received', { conversationId: string; message: ChatMessage }>;
 }
 
 // =============================================================================
@@ -2892,199 +2901,115 @@ export interface ChatConversationEvents {
 // =============================================================================
 
 export interface TicketResource extends TicketActions {
-  on: <K extends keyof TicketEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<TicketEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof TicketEvents, TProxy = unknown>(event: K, handler: EventHandler<TicketEvents[K], TProxy>) => () => void;
 }
 
 export interface TicketCommentResource extends TicketCommentActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface TicketTagResource extends TicketTagActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface QueueResource extends QueueActions {
-  on: <K extends keyof QueueEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<QueueEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof QueueEvents, TProxy = unknown>(event: K, handler: EventHandler<QueueEvents[K], TProxy>) => () => void;
 }
 
 export interface AgentResource extends AgentActions {
-  on: <K extends keyof AgentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AgentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AgentEvents, TProxy = unknown>(event: K, handler: EventHandler<AgentEvents[K], TProxy>) => () => void;
 }
 
 export interface AgentGroupResource extends AgentGroupActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface SLAResource extends SLAActions {
-  on: <K extends keyof SLAEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SLAEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SLAEvents, TProxy = unknown>(event: K, handler: EventHandler<SLAEvents[K], TProxy>) => () => void;
 }
 
 export interface SLAPolicyResource extends SLAPolicyActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface EscalationResource extends EscalationActions {
-  on: <K extends keyof EscalationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<EscalationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof EscalationEvents, TProxy = unknown>(event: K, handler: EventHandler<EscalationEvents[K], TProxy>) => () => void;
 }
 
 export interface EscalationRuleResource extends EscalationRuleActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface KnowledgeBaseResource extends KnowledgeBaseActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface ArticleResource extends ArticleActions {
-  on: <K extends keyof ArticleEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ArticleEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ArticleEvents, TProxy = unknown>(event: K, handler: EventHandler<ArticleEvents[K], TProxy>) => () => void;
 }
 
 export interface ArticleCategoryResource extends ArticleCategoryActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface ArticleFeedbackResource extends ArticleFeedbackActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface MacroResource extends MacroActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface TriggerResource extends TriggerActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface AutomationResource extends AutomationActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface SatisfactionResource extends SatisfactionActions {
-  on: <K extends keyof SatisfactionEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SatisfactionEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SatisfactionEvents, TProxy = unknown>(event: K, handler: EventHandler<SatisfactionEvents[K], TProxy>) => () => void;
 }
 
 export interface SatisfactionResponseResource extends SatisfactionResponseActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface NPSResource extends NPSActions {
-  on: <K extends keyof NPSEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<NPSEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof NPSEvents, TProxy = unknown>(event: K, handler: EventHandler<NPSEvents[K], TProxy>) => () => void;
 }
 
 export interface NPSResponseResource extends NPSResponseActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface HealthScoreResource extends HealthScoreActions {
-  on: <K extends keyof HealthScoreEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<HealthScoreEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof HealthScoreEvents, TProxy = unknown>(event: K, handler: EventHandler<HealthScoreEvents[K], TProxy>) => () => void;
 }
 
 export interface HealthScoreMetricResource extends HealthScoreMetricActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface CustomerSuccessResource extends CustomerSuccessActions {
-  on: <K extends keyof CustomerSuccessEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<CustomerSuccessEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof CustomerSuccessEvents, TProxy = unknown>(event: K, handler: EventHandler<CustomerSuccessEvents[K], TProxy>) => () => void;
 }
 
 export interface SuccessPlanResource extends SuccessPlanActions {
-  on: <K extends keyof SuccessPlanEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SuccessPlanEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SuccessPlanEvents, TProxy = unknown>(event: K, handler: EventHandler<SuccessPlanEvents[K], TProxy>) => () => void;
 }
 
 export interface MilestoneResource extends MilestoneActions {
-  on: <K extends keyof MilestoneEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<MilestoneEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof MilestoneEvents, TProxy = unknown>(event: K, handler: EventHandler<MilestoneEvents[K], TProxy>) => () => void;
 }
 
 export interface ChatConversationResource extends ChatConversationActions {
-  on: <K extends keyof ChatConversationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ChatConversationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ChatConversationEvents, TProxy = unknown>(event: K, handler: EventHandler<ChatConversationEvents[K], TProxy>) => () => void;
 }
 
 export interface ChatMessageResource extends ChatMessageActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 // =============================================================================
@@ -3129,61 +3054,61 @@ export interface ChatMessageResource extends ChatMessageActions {
  */
 export interface SupportProxy {
   /** Ticket resources */
-  tickets: TicketResource
+  tickets: TicketResource;
   /** Ticket comment resources */
-  ticketComments: TicketCommentResource
+  ticketComments: TicketCommentResource;
   /** Ticket tag resources */
-  ticketTags: TicketTagResource
+  ticketTags: TicketTagResource;
   /** Queue resources */
-  queues: QueueResource
+  queues: QueueResource;
   /** Agent resources */
-  agents: AgentResource
+  agents: AgentResource;
   /** Agent group resources */
-  agentGroups: AgentGroupResource
+  agentGroups: AgentGroupResource;
   /** SLA resources */
-  slas: SLAResource
+  slas: SLAResource;
   /** SLA policy resources */
-  slaPolicies: SLAPolicyResource
+  slaPolicies: SLAPolicyResource;
   /** Escalation resources */
-  escalations: EscalationResource
+  escalations: EscalationResource;
   /** Escalation rule resources */
-  escalationRules: EscalationRuleResource
+  escalationRules: EscalationRuleResource;
   /** Knowledge base resources */
-  knowledgeBases: KnowledgeBaseResource
+  knowledgeBases: KnowledgeBaseResource;
   /** Article resources */
-  articles: ArticleResource
+  articles: ArticleResource;
   /** Article category resources */
-  articleCategories: ArticleCategoryResource
+  articleCategories: ArticleCategoryResource;
   /** Article feedback resources */
-  articleFeedback: ArticleFeedbackResource
+  articleFeedback: ArticleFeedbackResource;
   /** Macro resources */
-  macros: MacroResource
+  macros: MacroResource;
   /** Trigger resources */
-  triggers: TriggerResource
+  triggers: TriggerResource;
   /** Automation resources */
-  automations: AutomationResource
+  automations: AutomationResource;
   /** Satisfaction survey resources */
-  satisfaction: SatisfactionResource
+  satisfaction: SatisfactionResource;
   /** Satisfaction response resources */
-  satisfactionResponses: SatisfactionResponseResource
+  satisfactionResponses: SatisfactionResponseResource;
   /** NPS survey resources */
-  nps: NPSResource
+  nps: NPSResource;
   /** NPS response resources */
-  npsResponses: NPSResponseResource
+  npsResponses: NPSResponseResource;
   /** Health score resources */
-  healthScores: HealthScoreResource
+  healthScores: HealthScoreResource;
   /** Health score metric resources */
-  healthScoreMetrics: HealthScoreMetricResource
+  healthScoreMetrics: HealthScoreMetricResource;
   /** Customer success resources */
-  customerSuccess: CustomerSuccessResource
+  customerSuccess: CustomerSuccessResource;
   /** Success plan resources */
-  successPlans: SuccessPlanResource
+  successPlans: SuccessPlanResource;
   /** Milestone resources */
-  milestones: MilestoneResource
+  milestones: MilestoneResource;
   /** Chat conversation resources */
-  chatConversations: ChatConversationResource
+  chatConversations: ChatConversationResource;
   /** Chat message resources */
-  chatMessages: ChatMessageResource
+  chatMessages: ChatMessageResource;
 }
 
 // =============================================================================
@@ -3203,17 +3128,17 @@ export type SupportProvider =
   | 'gainsight'
   | 'totango'
   | 'planhat'
-  | 'churnzero'
+  | 'churnzero';
 
 /**
  * Provider configuration.
  */
 export interface SupportProviderConfig {
-  provider: SupportProvider
-  apiKey?: string
-  apiToken?: string
-  accessToken?: string
-  subdomain?: string
-  domain?: string
-  apiVersion?: string
+  provider: SupportProvider;
+  apiKey?: string;
+  apiToken?: string;
+  accessToken?: string;
+  subdomain?: string;
+  domain?: string;
+  apiVersion?: string;
 }

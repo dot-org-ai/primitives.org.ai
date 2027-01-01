@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Product
@@ -171,32 +171,10 @@ export const Product: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'launch',
-    'pause',
-    'resume',
-    'updatePricing',
-    'addFeature',
-    'removeFeature',
-    'sunset',
-    'archive',
-  ],
+  actions: ['create', 'update', 'launch', 'pause', 'resume', 'updatePricing', 'addFeature', 'removeFeature', 'sunset', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'launched',
-    'paused',
-    'resumed',
-    'pricingUpdated',
-    'featureAdded',
-    'featureRemoved',
-    'sunset',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'launched', 'paused', 'resumed', 'pricingUpdated', 'featureAdded', 'featureRemoved', 'sunset', 'archived'],
+};
 
 // =============================================================================
 // Service
@@ -361,30 +339,10 @@ export const Service: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'pause',
-    'resume',
-    'updatePricing',
-    'updateSLA',
-    'discontinue',
-    'archive',
-  ],
+  actions: ['create', 'update', 'publish', 'pause', 'resume', 'updatePricing', 'updateSLA', 'discontinue', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'paused',
-    'resumed',
-    'pricingUpdated',
-    'slaUpdated',
-    'discontinued',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'published', 'paused', 'resumed', 'pricingUpdated', 'slaUpdated', 'discontinued', 'archived'],
+};
 
 // =============================================================================
 // Feature
@@ -469,24 +427,10 @@ export const Feature: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'deprecate',
-    'remove',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'deprecate', 'remove'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'deprecated',
-    'removed',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'deprecated', 'removed'],
+};
 
 // =============================================================================
 // PricingPlan
@@ -608,30 +552,10 @@ export const PricingPlan: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'hide',
-    'updatePrice',
-    'addFeature',
-    'removeFeature',
-    'discontinue',
-    'archive',
-  ],
+  actions: ['create', 'update', 'publish', 'hide', 'updatePrice', 'addFeature', 'removeFeature', 'discontinue', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'hidden',
-    'priceUpdated',
-    'featureAdded',
-    'featureRemoved',
-    'discontinued',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'published', 'hidden', 'priceUpdated', 'featureAdded', 'featureRemoved', 'discontinued', 'archived'],
+};
 
 // =============================================================================
 // RoadmapItem
@@ -747,28 +671,10 @@ export const RoadmapItem: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'schedule',
-    'start',
-    'complete',
-    'defer',
-    'cancel',
-    'archive',
-  ],
+  actions: ['create', 'update', 'schedule', 'start', 'complete', 'defer', 'cancel', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'scheduled',
-    'started',
-    'completed',
-    'deferred',
-    'cancelled',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'scheduled', 'started', 'completed', 'deferred', 'cancelled', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -780,10 +686,10 @@ export const OfferingEntities = {
   Feature,
   PricingPlan,
   RoadmapItem,
-}
+};
 
 export const OfferingCategories = {
   products: ['Product', 'Feature', 'RoadmapItem'],
   services: ['Service'],
   pricing: ['PricingPlan'],
-} as const
+} as const;

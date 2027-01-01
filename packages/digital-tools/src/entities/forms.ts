@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Form
@@ -221,7 +221,7 @@ export const Form: Noun = {
     'closed',
     'reopened',
   ],
-}
+};
 
 /**
  * FormField entity
@@ -427,7 +427,7 @@ export const FormField: Noun = {
     'optionsReordered',
     'validationChanged',
   ],
-}
+};
 
 /**
  * FormResponse entity
@@ -582,36 +582,10 @@ export const FormResponse: Noun = {
     },
   },
 
-  actions: [
-    'submit',
-    'save',
-    'edit',
-    'delete',
-    'review',
-    'flag',
-    'unflag',
-    'tag',
-    'untag',
-    'export',
-    'print',
-    'addNote',
-    'verify',
-  ],
+  actions: ['submit', 'save', 'edit', 'delete', 'review', 'flag', 'unflag', 'tag', 'untag', 'export', 'print', 'addNote', 'verify'],
 
-  events: [
-    'started',
-    'saved',
-    'submitted',
-    'edited',
-    'deleted',
-    'reviewed',
-    'flagged',
-    'unflagged',
-    'tagged',
-    'exported',
-    'verified',
-  ],
-}
+  events: ['started', 'saved', 'submitted', 'edited', 'deleted', 'reviewed', 'flagged', 'unflagged', 'tagged', 'exported', 'verified'],
+};
 
 // =============================================================================
 // Survey
@@ -643,15 +617,7 @@ export const Survey: Noun = {
       type: 'string',
       optional: true,
       description: 'Survey category: customer satisfaction, market research, feedback, poll, etc.',
-      examples: [
-        'customer-satisfaction',
-        'market-research',
-        'employee-feedback',
-        'product-feedback',
-        'nps',
-        'poll',
-        'quiz',
-      ],
+      examples: ['customer-satisfaction', 'market-research', 'employee-feedback', 'product-feedback', 'nps', 'poll', 'quiz'],
     },
 
     // Status
@@ -868,7 +834,7 @@ export const Survey: Noun = {
     'responseReceived',
     'targetReached',
   ],
-}
+};
 
 /**
  * SurveyQuestion entity
@@ -1080,7 +1046,7 @@ export const SurveyQuestion: Noun = {
     'skipLogicSet',
     'displayLogicSet',
   ],
-}
+};
 
 /**
  * SurveyResponse entity
@@ -1254,34 +1220,10 @@ export const SurveyResponse: Noun = {
     },
   },
 
-  actions: [
-    'start',
-    'continue',
-    'submit',
-    'save',
-    'delete',
-    'review',
-    'flag',
-    'unflag',
-    'tag',
-    'untag',
-    'export',
-    'disqualify',
-  ],
+  actions: ['start', 'continue', 'submit', 'save', 'delete', 'review', 'flag', 'unflag', 'tag', 'untag', 'export', 'disqualify'],
 
-  events: [
-    'started',
-    'saved',
-    'submitted',
-    'deleted',
-    'reviewed',
-    'flagged',
-    'unflagged',
-    'tagged',
-    'exported',
-    'disqualified',
-  ],
-}
+  events: ['started', 'saved', 'submitted', 'deleted', 'reviewed', 'flagged', 'unflagged', 'tagged', 'exported', 'disqualified'],
+};
 
 // =============================================================================
 // Quiz
@@ -1547,7 +1489,7 @@ export const Quiz: Noun = {
     'attempted',
     'completed',
   ],
-}
+};
 
 /**
  * QuizQuestion entity
@@ -1575,16 +1517,7 @@ export const QuizQuestion: Noun = {
     type: {
       type: 'string',
       description: 'Question type',
-      examples: [
-        'multiple-choice',
-        'multiple-select',
-        'true-false',
-        'short-answer',
-        'essay',
-        'fill-blank',
-        'matching',
-        'ordering',
-      ],
+      examples: ['multiple-choice', 'multiple-select', 'true-false', 'short-answer', 'essay', 'fill-blank', 'matching', 'ordering'],
     },
     order: {
       type: 'number',
@@ -1748,7 +1681,7 @@ export const QuizQuestion: Noun = {
     'pointsSet',
     'feedbackSet',
   ],
-}
+};
 
 /**
  * QuizResult entity
@@ -1961,31 +1894,10 @@ export const QuizResult: Noun = {
     },
   },
 
-  actions: [
-    'view',
-    'export',
-    'print',
-    'downloadCertificate',
-    'review',
-    'flag',
-    'unflag',
-    'adjustScore',
-    'delete',
-    'retake',
-  ],
+  actions: ['view', 'export', 'print', 'downloadCertificate', 'review', 'flag', 'unflag', 'adjustScore', 'delete', 'retake'],
 
-  events: [
-    'completed',
-    'exported',
-    'printed',
-    'certificateDownloaded',
-    'reviewed',
-    'flagged',
-    'unflagged',
-    'scoreAdjusted',
-    'deleted',
-  ],
-}
+  events: ['completed', 'exported', 'printed', 'certificateDownloaded', 'reviewed', 'flagged', 'unflagged', 'scoreAdjusted', 'deleted'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -2009,7 +1921,7 @@ export const FormsEntities = {
   Quiz,
   QuizQuestion,
   QuizResult,
-}
+};
 
 /**
  * Entity categories for organization
@@ -2018,4 +1930,4 @@ export const FormsCategories = {
   forms: ['Form', 'FormField', 'FormResponse'],
   surveys: ['Survey', 'SurveyQuestion', 'SurveyResponse'],
   quizzes: ['Quiz', 'QuizQuestion', 'QuizResult'],
-} as const
+} as const;

@@ -23,8 +23,8 @@
  * @packageDocumentation
  */
 
-import type { FunctionOptions } from './template.js'
-import type { BatchProvider } from './batch-queue.js'
+import type { FunctionOptions } from './template.js';
+import type { BatchProvider } from './batch-queue.js';
 
 // ============================================================================
 // Types
@@ -32,32 +32,32 @@ import type { BatchProvider } from './batch-queue.js'
 
 /** Batch execution mode */
 export type BatchMode =
-  | 'auto'       // Smart selection: immediate < flexThreshold, flex < batchThreshold, batch above
-  | 'immediate'  // Execute immediately (concurrent requests, full price)
-  | 'flex'       // Use flex processing (faster than batch, ~50% discount, minutes)
-  | 'deferred'   // Always use provider batch API (50% discount, up to 24hr)
+  | 'auto' // Smart selection: immediate < flexThreshold, flex < batchThreshold, batch above
+  | 'immediate' // Execute immediately (concurrent requests, full price)
+  | 'flex' // Use flex processing (faster than batch, ~50% discount, minutes)
+  | 'deferred'; // Always use provider batch API (50% discount, up to 24hr)
 
 /** Execution context configuration */
 export interface ExecutionContext extends FunctionOptions {
   /** Batch provider to use */
-  provider?: BatchProvider
+  provider?: BatchProvider;
   /** Batch execution mode */
-  batchMode?: BatchMode
+  batchMode?: BatchMode;
   /** Minimum items to use flex processing (for 'auto' mode, default: 5) */
-  flexThreshold?: number
+  flexThreshold?: number;
   /** Minimum items to use batch API (for 'auto' mode, default: 500) */
-  batchThreshold?: number
+  batchThreshold?: number;
   /** Webhook URL for batch completion notifications */
-  webhookUrl?: string
+  webhookUrl?: string;
   /** Custom metadata for batch jobs */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 // ============================================================================
 // Global Context
 // ============================================================================
 
-let globalContext: ExecutionContext = {}
+let globalContext: ExecutionContext = {};
 
 /**
  * Configure global defaults for AI functions
@@ -73,21 +73,21 @@ let globalContext: ExecutionContext = {}
  * ```
  */
 export function configure(context: ExecutionContext): void {
-  globalContext = { ...globalContext, ...context }
+  globalContext = { ...globalContext, ...context };
 }
 
 /**
  * Get the current global context
  */
 export function getGlobalContext(): ExecutionContext {
-  return { ...globalContext }
+  return { ...globalContext };
 }
 
 /**
  * Reset global context to defaults
  */
 export function resetContext(): void {
-  globalContext = {}
+  globalContext = {};
 }
 
 // ============================================================================
@@ -96,20 +96,20 @@ export function resetContext(): void {
 
 // Use AsyncLocalStorage if available (Node.js), otherwise fallback to global
 let asyncLocalStorage: {
-  getStore: () => ExecutionContext | undefined
-  run: <T>(store: ExecutionContext, callback: () => T) => T
-} | null = null
+  getStore: () => ExecutionContext | undefined;
+  run: <T>(store: ExecutionContext, callback: () => T) => T;
+} | null = null;
 
 // Lazy initialization of AsyncLocalStorage
-let asyncLocalStorageInitialized = false
+let asyncLocalStorageInitialized = false;
 
 async function initAsyncLocalStorage(): Promise<void> {
-  if (asyncLocalStorageInitialized) return
-  asyncLocalStorageInitialized = true
+  if (asyncLocalStorageInitialized) return;
+  asyncLocalStorageInitialized = true;
 
   try {
-    const { AsyncLocalStorage } = await import('async_hooks')
-    asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
+    const { AsyncLocalStorage } = await import('async_hooks');
+    asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>();
   } catch {
     // Not in Node.js environment, use global context only
   }
@@ -119,12 +119,12 @@ async function initAsyncLocalStorage(): Promise<void> {
 if (typeof process !== 'undefined' && process.versions?.node) {
   import('async_hooks')
     .then(({ AsyncLocalStorage }) => {
-      asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
-      asyncLocalStorageInitialized = true
+      asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>();
+      asyncLocalStorageInitialized = true;
     })
     .catch(() => {
-      asyncLocalStorageInitialized = true
-    })
+      asyncLocalStorageInitialized = true;
+    });
 }
 
 /**
@@ -132,14 +132,14 @@ if (typeof process !== 'undefined' && process.versions?.node) {
  * Merges: environment defaults → global context → local context
  */
 export function getContext(): ExecutionContext {
-  const envContext = getEnvContext()
-  const localContext = asyncLocalStorage?.getStore()
+  const envContext = getEnvContext();
+  const localContext = asyncLocalStorage?.getStore();
 
   return {
     ...envContext,
     ...globalContext,
     ...localContext,
-  }
+  };
 }
 
 /**
@@ -153,23 +153,20 @@ export function getContext(): ExecutionContext {
  * })
  * ```
  */
-export function withContext<T>(
-  context: ExecutionContext,
-  fn: () => T | Promise<T>
-): T | Promise<T> {
-  const mergedContext = { ...getContext(), ...context }
+export function withContext<T>(context: ExecutionContext, fn: () => T | Promise<T>): T | Promise<T> {
+  const mergedContext = { ...getContext(), ...context };
 
   if (asyncLocalStorage) {
-    return asyncLocalStorage.run(mergedContext, fn)
+    return asyncLocalStorage.run(mergedContext, fn);
   }
 
   // Fallback: temporarily modify global context
-  const previousContext = globalContext
-  globalContext = mergedContext
+  const previousContext = globalContext;
+  globalContext = mergedContext;
   try {
-    return fn()
+    return fn();
   } finally {
-    globalContext = previousContext
+    globalContext = previousContext;
   }
 }
 
@@ -178,49 +175,49 @@ export function withContext<T>(
 // ============================================================================
 
 function getEnvContext(): ExecutionContext {
-  if (typeof process === 'undefined') return {}
+  if (typeof process === 'undefined') return {};
 
-  const context: ExecutionContext = {}
+  const context: ExecutionContext = {};
 
   // Model defaults
   if (process.env.AI_MODEL) {
-    context.model = process.env.AI_MODEL
+    context.model = process.env.AI_MODEL;
   }
 
   // Provider defaults
   if (process.env.AI_PROVIDER) {
-    context.provider = process.env.AI_PROVIDER as BatchProvider
+    context.provider = process.env.AI_PROVIDER as BatchProvider;
   } else if (process.env.ANTHROPIC_API_KEY && !process.env.OPENAI_API_KEY) {
-    context.provider = 'anthropic'
+    context.provider = 'anthropic';
   } else if (process.env.OPENAI_API_KEY) {
-    context.provider = 'openai'
+    context.provider = 'openai';
   } else if (process.env.CLOUDFLARE_API_TOKEN) {
-    context.provider = 'cloudflare'
+    context.provider = 'cloudflare';
   } else if (process.env.AWS_ACCESS_KEY_ID) {
-    context.provider = 'bedrock'
+    context.provider = 'bedrock';
   }
 
   // Batch mode
   if (process.env.AI_BATCH_MODE) {
-    context.batchMode = process.env.AI_BATCH_MODE as BatchMode
+    context.batchMode = process.env.AI_BATCH_MODE as BatchMode;
   }
 
   // Flex threshold (when to start using flex processing)
   if (process.env.AI_FLEX_THRESHOLD) {
-    context.flexThreshold = parseInt(process.env.AI_FLEX_THRESHOLD, 10)
+    context.flexThreshold = parseInt(process.env.AI_FLEX_THRESHOLD, 10);
   }
 
   // Batch threshold (when to switch from flex to full batch)
   if (process.env.AI_BATCH_THRESHOLD) {
-    context.batchThreshold = parseInt(process.env.AI_BATCH_THRESHOLD, 10)
+    context.batchThreshold = parseInt(process.env.AI_BATCH_THRESHOLD, 10);
   }
 
   // Webhook URL
   if (process.env.AI_BATCH_WEBHOOK_URL) {
-    context.webhookUrl = process.env.AI_BATCH_WEBHOOK_URL
+    context.webhookUrl = process.env.AI_BATCH_WEBHOOK_URL;
   }
 
-  return context
+  return context;
 }
 
 // ============================================================================
@@ -231,24 +228,24 @@ function getEnvContext(): ExecutionContext {
  * Get the effective model from context
  */
 export function getModel(): string {
-  const ctx = getContext()
-  return ctx.model || 'sonnet'
+  const ctx = getContext();
+  return ctx.model || 'sonnet';
 }
 
 /**
  * Get the effective provider from context
  */
 export function getProvider(): BatchProvider {
-  const ctx = getContext()
-  return ctx.provider || 'openai'
+  const ctx = getContext();
+  return ctx.provider || 'openai';
 }
 
 /**
  * Get the effective batch mode from context
  */
 export function getBatchMode(): BatchMode {
-  const ctx = getContext()
-  return ctx.batchMode || 'auto'
+  const ctx = getContext();
+  return ctx.batchMode || 'auto';
 }
 
 /**
@@ -256,8 +253,8 @@ export function getBatchMode(): BatchMode {
  * Default: 5 items
  */
 export function getFlexThreshold(): number {
-  const ctx = getContext()
-  return ctx.flexThreshold || 5
+  const ctx = getContext();
+  return ctx.flexThreshold || 5;
 }
 
 /**
@@ -265,12 +262,12 @@ export function getFlexThreshold(): number {
  * Default: 500 items
  */
 export function getBatchThreshold(): number {
-  const ctx = getContext()
-  return ctx.batchThreshold || 500
+  const ctx = getContext();
+  return ctx.batchThreshold || 500;
 }
 
 /** Execution tier for processing */
-export type ExecutionTier = 'immediate' | 'flex' | 'batch'
+export type ExecutionTier = 'immediate' | 'flex' | 'batch';
 
 /**
  * Determine the execution tier for a given number of items
@@ -288,26 +285,26 @@ export type ExecutionTier = 'immediate' | 'flex' | 'batch'
  * ```
  */
 export function getExecutionTier(itemCount: number): ExecutionTier {
-  const mode = getBatchMode()
+  const mode = getBatchMode();
 
   switch (mode) {
     case 'immediate':
-      return 'immediate'
+      return 'immediate';
     case 'flex':
-      return 'flex'
+      return 'flex';
     case 'deferred':
-      return 'batch'
+      return 'batch';
     case 'auto':
     default: {
-      const flexThreshold = getFlexThreshold()
-      const batchThreshold = getBatchThreshold()
+      const flexThreshold = getFlexThreshold();
+      const batchThreshold = getBatchThreshold();
 
       if (itemCount < flexThreshold) {
-        return 'immediate'
+        return 'immediate';
       } else if (itemCount < batchThreshold) {
-        return 'flex'
+        return 'flex';
       } else {
-        return 'batch'
+        return 'batch';
       }
     }
   }
@@ -318,8 +315,8 @@ export function getExecutionTier(itemCount: number): ExecutionTier {
  * @deprecated Use getExecutionTier() instead for more granular control
  */
 export function shouldUseBatchAPI(itemCount: number): boolean {
-  const tier = getExecutionTier(itemCount)
-  return tier === 'flex' || tier === 'batch'
+  const tier = getExecutionTier(itemCount);
+  return tier === 'flex' || tier === 'batch';
 }
 
 /**
@@ -327,6 +324,6 @@ export function shouldUseBatchAPI(itemCount: number): boolean {
  * Only OpenAI and AWS Bedrock support flex processing currently
  */
 export function isFlexAvailable(): boolean {
-  const provider = getProvider()
-  return provider === 'openai' || provider === 'bedrock' || provider === 'google'
+  const provider = getProvider();
+  return provider === 'openai' || provider === 'bedrock' || provider === 'google';
 }

@@ -7,41 +7,37 @@
  *   on.Payment.failed(payment => { ... })
  */
 
-import type { EventHandler, EventRegistration } from './types.js'
+import type { EventHandler, EventRegistration } from './types.js';
 
 /**
  * Registry of event handlers
  */
-const eventRegistry: EventRegistration[] = []
+const eventRegistry: EventRegistration[] = [];
 
 /**
  * Get all registered event handlers
  */
 export function getEventHandlers(): EventRegistration[] {
-  return [...eventRegistry]
+  return [...eventRegistry];
 }
 
 /**
  * Clear all registered event handlers
  */
 export function clearEventHandlers(): void {
-  eventRegistry.length = 0
+  eventRegistry.length = 0;
 }
 
 /**
  * Register an event handler directly
  */
-export function registerEventHandler(
-  noun: string,
-  event: string,
-  handler: EventHandler
-): void {
+export function registerEventHandler(noun: string, event: string, handler: EventHandler): void {
   eventRegistry.push({
     noun,
     event,
     handler,
     source: handler.toString(),
-  })
+  });
 }
 
 /**
@@ -49,9 +45,9 @@ export function registerEventHandler(
  */
 type EventProxy = {
   [noun: string]: {
-    [event: string]: (handler: EventHandler) => void
-  }
-}
+    [event: string]: (handler: EventHandler) => void;
+  };
+};
 
 /**
  * Create the `on` proxy
@@ -68,16 +64,19 @@ function createOnProxy(): EventProxy {
   return new Proxy({} as EventProxy, {
     get(_target, noun: string) {
       // Return a proxy for the event level
-      return new Proxy({}, {
-        get(_eventTarget, event: string) {
-          // Return a function that registers the handler
-          return (handler: EventHandler) => {
-            registerEventHandler(noun, event, handler)
-          }
+      return new Proxy(
+        {},
+        {
+          get(_eventTarget, event: string) {
+            // Return a function that registers the handler
+            return (handler: EventHandler) => {
+              registerEventHandler(noun, event, handler);
+            };
+          },
         }
-      })
-    }
-  })
+      );
+    },
+  });
 }
 
 /**
@@ -97,4 +96,4 @@ function createOnProxy(): EventProxy {
  * })
  * ```
  */
-export const on = createOnProxy()
+export const on = createOnProxy();

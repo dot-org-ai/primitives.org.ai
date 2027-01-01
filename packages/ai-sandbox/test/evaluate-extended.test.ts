@@ -1,119 +1,123 @@
-import { describe, it, expect } from 'vitest'
-import { evaluate, createEvaluator } from '../src/index.js'
+import { describe, it, expect } from 'vitest';
+import { evaluate, createEvaluator } from '../src/index.js';
 
 describe('evaluate - extended tests', () => {
   describe('edge cases', () => {
     it('handles empty options', async () => {
-      const result = await evaluate({})
-      expect(result.success).toBe(true)
-      expect(result.logs).toEqual([])
-    })
+      const result = await evaluate({});
+      expect(result.success).toBe(true);
+      expect(result.logs).toEqual([]);
+    });
 
     it('handles undefined return', async () => {
       const result = await evaluate({
-        script: 'const x = 1;'
-      })
-      expect(result.success).toBe(true)
-      expect(result.value).toBeUndefined()
-    })
+        script: 'const x = 1;',
+      });
+      expect(result.success).toBe(true);
+      expect(result.value).toBeUndefined();
+    });
 
     it('handles null return', async () => {
       const result = await evaluate({
-        script: 'return null;'
-      })
-      expect(result.success).toBe(true)
-      expect(result.value).toBeNull()
-    })
+        script: 'return null;',
+      });
+      expect(result.success).toBe(true);
+      expect(result.value).toBeNull();
+    });
 
     it('handles complex object return', async () => {
       const result = await evaluate({
-        script: 'return { nested: { value: [1, 2, { a: 3 }] } };'
-      })
-      expect(result.success).toBe(true)
-      expect(result.value).toEqual({ nested: { value: [1, 2, { a: 3 }] } })
-    })
+        script: 'return { nested: { value: [1, 2, { a: 3 }] } };',
+      });
+      expect(result.success).toBe(true);
+      expect(result.value).toEqual({ nested: { value: [1, 2, { a: 3 }] } });
+    });
 
     it('handles array return', async () => {
       const result = await evaluate({
-        script: 'return [1, "two", true, null];'
-      })
-      expect(result.success).toBe(true)
-      expect(result.value).toEqual([1, 'two', true, null])
-    })
-  })
+        script: 'return [1, "two", true, null];',
+      });
+      expect(result.success).toBe(true);
+      expect(result.value).toEqual([1, 'two', true, null]);
+    });
+  });
 
   describe('module errors', () => {
     it('fails on module syntax errors', async () => {
       const result = await evaluate({
-        module: 'exports.foo = {;'
-      })
+        module: 'exports.foo = {;',
+      });
       // Syntax errors cause the entire worker to fail to parse
-      expect(result.success).toBe(false)
-      expect(result.error).toBeDefined()
-    })
+      expect(result.success).toBe(false);
+      expect(result.error).toBeDefined();
+    });
 
     it('captures module runtime errors', async () => {
       const result = await evaluate({
-        module: 'throw new Error("module error");'
-      })
-      expect(result.logs.some(l => l.message.includes('Module error'))).toBe(true)
-    })
-  })
+        module: 'throw new Error("module error");',
+      });
+      expect(result.logs.some((l) => l.message.includes('Module error'))).toBe(true);
+    });
+  });
 
   describe('console methods', () => {
     it('captures console.info', async () => {
       const result = await evaluate({
-        script: 'console.info("info message"); return true;'
-      })
-      expect(result.logs).toContainEqual(expect.objectContaining({
-        level: 'info',
-        message: 'info message'
-      }))
-    })
+        script: 'console.info("info message"); return true;',
+      });
+      expect(result.logs).toContainEqual(
+        expect.objectContaining({
+          level: 'info',
+          message: 'info message',
+        })
+      );
+    });
 
     it('captures console.debug', async () => {
       const result = await evaluate({
-        script: 'console.debug("debug message"); return true;'
-      })
-      expect(result.logs).toContainEqual(expect.objectContaining({
-        level: 'debug',
-        message: 'debug message'
-      }))
-    })
+        script: 'console.debug("debug message"); return true;',
+      });
+      expect(result.logs).toContainEqual(
+        expect.objectContaining({
+          level: 'debug',
+          message: 'debug message',
+        })
+      );
+    });
 
     it('stringifies objects in console output', async () => {
       const result = await evaluate({
-        script: 'console.log({ a: 1 }); return true;'
-      })
-      expect(result.logs[0].message).toBe('{"a":1}')
-    })
+        script: 'console.log({ a: 1 }); return true;',
+      });
+      expect(result.logs[0].message).toBe('{"a":1}');
+    });
 
     it('joins multiple console arguments', async () => {
       const result = await evaluate({
-        script: 'console.log("a", "b", "c"); return true;'
-      })
-      expect(result.logs[0].message).toBe('a b c')
-    })
-  })
+        script: 'console.log("a", "b", "c"); return true;',
+      });
+      expect(result.logs[0].message).toBe('a b c');
+    });
+  });
 
   describe('async scripts', () => {
     it('handles Promise return values', async () => {
       const result = await evaluate({
         script: `
           return Promise.resolve(42).then(v => v * 2);
-        `
-      })
-      expect(result.success).toBe(true)
-      expect(result.value).toBe(84)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+      expect(result.value).toBe(84);
+    });
 
     it('handles Promise rejection in script', async () => {
       const result = await evaluate({
-        script: 'return Promise.reject(new Error("async error"));'
-      })
-      expect(result.success).toBe(false)
-      expect(result.error).toContain('async error')
-    })
+        script: 'return Promise.reject(new Error("async error"));',
+      });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('async error');
+    });
 
     it('handles async IIFE', async () => {
       const result = await evaluate({
@@ -122,12 +126,12 @@ describe('evaluate - extended tests', () => {
             const value = await Promise.resolve(42);
             return value * 2;
           })();
-        `
-      })
-      expect(result.success).toBe(true)
-      expect(result.value).toBe(84)
-    })
-  })
+        `,
+      });
+      expect(result.success).toBe(true);
+      expect(result.value).toBe(84);
+    });
+  });
 
   describe('test framework - additional matchers', () => {
     it('toBeTruthy', async () => {
@@ -139,10 +143,10 @@ describe('evaluate - extended tests', () => {
             expect({}).toBeTruthy();
             expect([]).toBeTruthy();
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeFalsy', async () => {
       const result = await evaluate({
@@ -153,10 +157,10 @@ describe('evaluate - extended tests', () => {
             expect(null).toBeFalsy();
             expect(undefined).toBeFalsy();
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeNull', async () => {
       const result = await evaluate({
@@ -164,10 +168,10 @@ describe('evaluate - extended tests', () => {
           it('null check', () => {
             expect(null).toBeNull();
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeUndefined', async () => {
       const result = await evaluate({
@@ -175,10 +179,10 @@ describe('evaluate - extended tests', () => {
           it('undefined check', () => {
             expect(undefined).toBeUndefined();
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeDefined', async () => {
       const result = await evaluate({
@@ -188,10 +192,10 @@ describe('evaluate - extended tests', () => {
             expect("").toBeDefined();
             expect(null).toBeDefined();
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeNaN', async () => {
       const result = await evaluate({
@@ -199,10 +203,10 @@ describe('evaluate - extended tests', () => {
           it('NaN check', () => {
             expect(NaN).toBeNaN();
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toContainEqual', async () => {
       const result = await evaluate({
@@ -210,10 +214,10 @@ describe('evaluate - extended tests', () => {
           it('containEqual check', () => {
             expect([{ a: 1 }, { b: 2 }]).toContainEqual({ a: 1 });
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toStrictEqual', async () => {
       const result = await evaluate({
@@ -221,10 +225,10 @@ describe('evaluate - extended tests', () => {
           it('strict equal check', () => {
             expect({ a: 1, b: 2 }).toStrictEqual({ a: 1, b: 2 });
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeGreaterThan', async () => {
       const result = await evaluate({
@@ -232,10 +236,10 @@ describe('evaluate - extended tests', () => {
           it('greater than check', () => {
             expect(10).toBeGreaterThan(5);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeLessThan', async () => {
       const result = await evaluate({
@@ -243,10 +247,10 @@ describe('evaluate - extended tests', () => {
           it('less than check', () => {
             expect(5).toBeLessThan(10);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeGreaterThanOrEqual', async () => {
       const result = await evaluate({
@@ -255,10 +259,10 @@ describe('evaluate - extended tests', () => {
             expect(10).toBeGreaterThanOrEqual(10);
             expect(10).toBeGreaterThanOrEqual(5);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeLessThanOrEqual', async () => {
       const result = await evaluate({
@@ -267,10 +271,10 @@ describe('evaluate - extended tests', () => {
             expect(10).toBeLessThanOrEqual(10);
             expect(5).toBeLessThanOrEqual(10);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toMatch with string', async () => {
       const result = await evaluate({
@@ -279,10 +283,10 @@ describe('evaluate - extended tests', () => {
             expect("hello world").toMatch("world");
             expect("hello world").toMatch(/world/);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeInstanceOf', async () => {
       const result = await evaluate({
@@ -291,10 +295,10 @@ describe('evaluate - extended tests', () => {
             expect(new Error()).toBeInstanceOf(Error);
             expect([]).toBeInstanceOf(Array);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('toBeTypeOf', async () => {
       const result = await evaluate({
@@ -306,11 +310,11 @@ describe('evaluate - extended tests', () => {
             expect({}).toBeTypeOf("object");
             expect(() => {}).toBeTypeOf("function");
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
-  })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
+  });
 
   describe('test framework - hooks', () => {
     it('afterEach', async () => {
@@ -326,11 +330,11 @@ describe('evaluate - extended tests', () => {
           it('second', () => {
             expect(cleanupCount).toBe(1);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-      expect(result.testResults?.passed).toBe(2)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+      expect(result.testResults?.passed).toBe(2);
+    });
 
     it('nested describes with hooks', async () => {
       const result = await evaluate({
@@ -351,12 +355,12 @@ describe('evaluate - extended tests', () => {
               });
             });
           });
-        `
-      })
-      expect(result.success).toBe(true)
-      expect(result.testResults?.passed).toBe(2)
-    })
-  })
+        `,
+      });
+      expect(result.success).toBe(true);
+      expect(result.testResults?.passed).toBe(2);
+    });
+  });
 
   describe('test framework - only', () => {
     it('runs only marked tests', async () => {
@@ -368,11 +372,11 @@ describe('evaluate - extended tests', () => {
           it.only('should run', () => {
             expect(1).toBe(1);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-      expect(result.testResults?.total).toBe(1)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+      expect(result.testResults?.total).toBe(1);
+    });
 
     it('test.only works', async () => {
       const result = await evaluate({
@@ -383,12 +387,12 @@ describe('evaluate - extended tests', () => {
           test.only('should run', () => {
             expect(1).toBe(1);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-      expect(result.testResults?.total).toBe(1)
-    })
-  })
+        `,
+      });
+      expect(result.success).toBe(true);
+      expect(result.testResults?.total).toBe(1);
+    });
+  });
 
   describe('test framework - resolves/rejects', () => {
     it('resolves matcher', async () => {
@@ -397,10 +401,10 @@ describe('evaluate - extended tests', () => {
           it('resolves', async () => {
             await expect(Promise.resolve(42)).resolves.toBe(42);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
 
     it('rejects matcher', async () => {
       const result = await evaluate({
@@ -408,11 +412,11 @@ describe('evaluate - extended tests', () => {
           it('rejects', async () => {
             await expect(Promise.reject(new Error('fail'))).rejects.toBeInstanceOf(Error);
           });
-        `
-      })
-      expect(result.success).toBe(true)
-    })
-  })
+        `,
+      });
+      expect(result.success).toBe(true);
+    });
+  });
 
   describe('test framework - error messages', () => {
     it('provides descriptive error for toBe failure', async () => {
@@ -421,12 +425,12 @@ describe('evaluate - extended tests', () => {
           it('fails', () => {
             expect(1).toBe(2);
           });
-        `
-      })
-      expect(result.success).toBe(false)
-      expect(result.testResults?.tests[0].error).toContain('Expected')
-      expect(result.testResults?.tests[0].error).toContain('2')
-    })
+        `,
+      });
+      expect(result.success).toBe(false);
+      expect(result.testResults?.tests[0].error).toContain('Expected');
+      expect(result.testResults?.tests[0].error).toContain('2');
+    });
 
     it('provides descriptive error for toEqual failure', async () => {
       const result = await evaluate({
@@ -434,11 +438,11 @@ describe('evaluate - extended tests', () => {
           it('fails', () => {
             expect({ a: 1 }).toEqual({ a: 2 });
           });
-        `
-      })
-      expect(result.success).toBe(false)
-      expect(result.testResults?.tests[0].error).toBeDefined()
-    })
+        `,
+      });
+      expect(result.success).toBe(false);
+      expect(result.testResults?.tests[0].error).toBeDefined();
+    });
 
     it('provides descriptive error for toContain failure', async () => {
       const result = await evaluate({
@@ -446,24 +450,24 @@ describe('evaluate - extended tests', () => {
           it('fails', () => {
             expect([1, 2, 3]).toContain(4);
           });
-        `
-      })
-      expect(result.success).toBe(false)
-      expect(result.testResults?.tests[0].error).toContain('contain')
-    })
-  })
-})
+        `,
+      });
+      expect(result.success).toBe(false);
+      expect(result.testResults?.tests[0].error).toContain('contain');
+    });
+  });
+});
 
 describe('createEvaluator', () => {
   it('returns a function', () => {
-    const evaluator = createEvaluator({})
-    expect(typeof evaluator).toBe('function')
-  })
+    const evaluator = createEvaluator({});
+    expect(typeof evaluator).toBe('function');
+  });
 
   it('returned function works like evaluate', async () => {
-    const evaluator = createEvaluator({})
-    const result = await evaluator({ script: 'return 42;' })
-    expect(result.success).toBe(true)
-    expect(result.value).toBe(42)
-  })
-})
+    const evaluator = createEvaluator({});
+    const result = await evaluator({ script: 'return 42;' });
+    expect(result.success).toBe(true);
+    expect(result.value).toBe(42);
+  });
+});

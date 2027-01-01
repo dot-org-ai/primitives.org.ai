@@ -2,22 +2,13 @@
  * Helper functions for common human-in-the-loop patterns
  */
 
-import type {
-  Role,
-  Team,
-  Goals,
-  KPIs,
-  OKRs,
-  Human as HumanType,
-  ApprovalResponse,
-  ReviewResponse,
-} from './types.js'
-import { Human } from './human.js'
+import type { Role, Team, Goals, KPIs, OKRs, Human as HumanType, ApprovalResponse, ReviewResponse } from './types.js';
+import { Human } from './human.js';
 
 /**
  * Create a default Human instance for convenience
  */
-const defaultHuman = Human()
+const defaultHuman = Human();
 
 /**
  * Define a human role
@@ -33,7 +24,7 @@ const defaultHuman = Human()
  * ```
  */
 export function Role(role: Role): Role {
-  return defaultHuman.defineRole(role)
+  return defaultHuman.defineRole(role);
 }
 
 /**
@@ -50,7 +41,7 @@ export function Role(role: Role): Role {
  * ```
  */
 export function Team(team: Team): Team {
-  return defaultHuman.defineTeam(team)
+  return defaultHuman.defineTeam(team);
 }
 
 /**
@@ -69,7 +60,7 @@ export function Team(team: Team): Team {
  * ```
  */
 export function Goals(goals: Goals): Goals {
-  return defaultHuman.defineGoals(goals)
+  return defaultHuman.defineGoals(goals);
 }
 
 /**
@@ -92,21 +83,21 @@ export function Goals(goals: Goals): Goals {
  * ```
  */
 export async function approve<TData = unknown>(params: {
-  title: string
-  description: string
-  subject: string
-  input: TData
-  assignee?: string | string[]
-  role?: string
-  team?: string
-  priority?: 'low' | 'normal' | 'high' | 'critical'
-  timeout?: number
-  escalatesTo?: string | string[]
-  requiresApproval?: boolean
-  approvers?: string[]
-  metadata?: Record<string, unknown>
+  title: string;
+  description: string;
+  subject: string;
+  input: TData;
+  assignee?: string | string[];
+  role?: string;
+  team?: string;
+  priority?: 'low' | 'normal' | 'high' | 'critical';
+  timeout?: number;
+  escalatesTo?: string | string[];
+  requiresApproval?: boolean;
+  approvers?: string[];
+  metadata?: Record<string, unknown>;
 }): Promise<ApprovalResponse> {
-  return defaultHuman.approve(params)
+  return defaultHuman.approve(params);
 }
 
 /**
@@ -123,18 +114,18 @@ export async function approve<TData = unknown>(params: {
  * ```
  */
 export async function ask(params: {
-  title: string
-  question: string
-  context?: unknown
-  assignee?: string | string[]
-  role?: string
-  team?: string
-  priority?: 'low' | 'normal' | 'high' | 'critical'
-  timeout?: number
-  suggestions?: string[]
-  metadata?: Record<string, unknown>
+  title: string;
+  question: string;
+  context?: unknown;
+  assignee?: string | string[];
+  role?: string;
+  team?: string;
+  priority?: 'low' | 'normal' | 'high' | 'critical';
+  timeout?: number;
+  suggestions?: string[];
+  metadata?: Record<string, unknown>;
 }): Promise<string> {
-  return defaultHuman.ask(params)
+  return defaultHuman.ask(params);
 }
 
 /**
@@ -153,23 +144,23 @@ export async function ask(params: {
  * ```
  */
 export async function do_<TInput = unknown, TOutput = unknown>(params: {
-  title: string
-  instructions: string
-  input: TInput
-  assignee?: string | string[]
-  role?: string
-  team?: string
-  priority?: 'low' | 'normal' | 'high' | 'critical'
-  timeout?: number
-  tools?: any[]
-  estimatedEffort?: string
-  metadata?: Record<string, unknown>
+  title: string;
+  instructions: string;
+  input: TInput;
+  assignee?: string | string[];
+  role?: string;
+  team?: string;
+  priority?: 'low' | 'normal' | 'high' | 'critical';
+  timeout?: number;
+  tools?: any[];
+  estimatedEffort?: string;
+  metadata?: Record<string, unknown>;
 }): Promise<TOutput> {
-  return defaultHuman.do(params)
+  return defaultHuman.do(params);
 }
 
 // Export as 'do' for the API, but define as 'do_' to avoid reserved keyword
-export { do_ as do }
+export { do_ as do };
 
 /**
  * Request a human to make a decision
@@ -185,19 +176,19 @@ export { do_ as do }
  * ```
  */
 export async function decide<TOptions extends string = string>(params: {
-  title: string
-  description?: string
-  options: TOptions[]
-  context?: unknown
-  assignee?: string | string[]
-  role?: string
-  team?: string
-  priority?: 'low' | 'normal' | 'high' | 'critical'
-  timeout?: number
-  criteria?: string[]
-  metadata?: Record<string, unknown>
+  title: string;
+  description?: string;
+  options: TOptions[];
+  context?: unknown;
+  assignee?: string | string[];
+  role?: string;
+  team?: string;
+  priority?: 'low' | 'normal' | 'high' | 'critical';
+  timeout?: number;
+  criteria?: string[];
+  metadata?: Record<string, unknown>;
 }): Promise<TOptions> {
-  return defaultHuman.decide(params)
+  return defaultHuman.decide(params);
 }
 
 /**
@@ -216,17 +207,17 @@ export async function decide<TOptions extends string = string>(params: {
  * ```
  */
 export async function generate<TInput = unknown>(params: {
-  title: string
-  instructions: string
-  input: TInput
-  assignee?: string | string[]
-  role?: string
-  team?: string
-  priority?: 'low' | 'normal' | 'high' | 'critical'
-  timeout?: number
-  metadata?: Record<string, unknown>
+  title: string;
+  instructions: string;
+  input: TInput;
+  assignee?: string | string[];
+  role?: string;
+  team?: string;
+  priority?: 'low' | 'normal' | 'high' | 'critical';
+  timeout?: number;
+  metadata?: Record<string, unknown>;
 }): Promise<string> {
-  return defaultHuman.do<TInput, string>(params)
+  return defaultHuman.do<TInput, string>(params);
 }
 
 /**
@@ -245,15 +236,15 @@ export async function generate<TInput = unknown>(params: {
  * ```
  */
 export async function is(params: {
-  title: string
-  question: string
-  input: unknown
-  assignee?: string | string[]
-  role?: string
-  team?: string
-  priority?: 'low' | 'normal' | 'high' | 'critical'
-  timeout?: number
-  metadata?: Record<string, unknown>
+  title: string;
+  question: string;
+  input: unknown;
+  assignee?: string | string[];
+  role?: string;
+  team?: string;
+  priority?: 'low' | 'normal' | 'high' | 'critical';
+  timeout?: number;
+  metadata?: Record<string, unknown>;
 }): Promise<boolean> {
   const result = await defaultHuman.decide<'true' | 'false'>({
     title: params.title,
@@ -266,9 +257,9 @@ export async function is(params: {
     priority: params.priority,
     timeout: params.timeout,
     metadata: params.metadata,
-  })
+  });
 
-  return result === 'true'
+  return result === 'true';
 }
 
 /**
@@ -286,15 +277,15 @@ export async function is(params: {
  * ```
  */
 export async function notify(params: {
-  type: 'info' | 'warning' | 'error' | 'success'
-  title: string
-  message: string
-  recipient: string | string[]
-  channels?: ('slack' | 'email' | 'sms' | 'web')[]
-  priority?: 'low' | 'normal' | 'high' | 'critical'
-  data?: unknown
+  type: 'info' | 'warning' | 'error' | 'success';
+  title: string;
+  message: string;
+  recipient: string | string[];
+  channels?: ('slack' | 'email' | 'sms' | 'web')[];
+  priority?: 'low' | 'normal' | 'high' | 'critical';
+  data?: unknown;
 }): Promise<void> {
-  await defaultHuman.notify(params)
+  await defaultHuman.notify(params);
 }
 
 /**
@@ -313,7 +304,7 @@ export async function notify(params: {
  * ```
  */
 export function kpis(kpis: KPIs): KPIs {
-  return defaultHuman.trackKPIs(kpis)
+  return defaultHuman.trackKPIs(kpis);
 }
 
 /**
@@ -344,7 +335,7 @@ export function kpis(kpis: KPIs): KPIs {
  * ```
  */
 export function okrs(okrs: OKRs): OKRs {
-  return defaultHuman.defineOKRs(okrs)
+  return defaultHuman.defineOKRs(okrs);
 }
 
 /**
@@ -366,7 +357,7 @@ export function okrs(okrs: OKRs): OKRs {
  * ```
  */
 export function registerHuman(human: HumanType): HumanType {
-  return defaultHuman.registerHuman(human)
+  return defaultHuman.registerHuman(human);
 }
 
 /**
@@ -375,5 +366,5 @@ export function registerHuman(human: HumanType): HumanType {
  * Use this to access the underlying HumanManager for advanced operations
  */
 export function getDefaultHuman(): ReturnType<typeof Human> {
-  return defaultHuman
+  return defaultHuman;
 }

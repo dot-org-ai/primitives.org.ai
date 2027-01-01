@@ -6,9 +6,7 @@ export async function GET() {
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'https://primitives.org.ai';
 
   const pages = source.getPages();
-  const pageList = pages
-    .map((page) => `- [${page.data.title}](${baseUrl}${page.url}): ${page.data.description || ''}`)
-    .join('\n');
+  const pageList = pages.map((page) => `- [${page.data.title}](${baseUrl}${page.url}): ${page.data.description || ''}`).join('\n');
 
   const content = `# Primitives.org.ai
 

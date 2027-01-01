@@ -17,10 +17,10 @@ import type {
   PaginatedResult,
   ParticipantData,
   MeetingRecordingData,
-} from '../types.js'
-import { defineProvider } from '../registry.js'
+} from '../types.js';
+import { defineProvider } from '../registry.js';
 
-const ZOOM_API_URL = 'https://api.zoom.us/v2'
+const ZOOM_API_URL = 'https://api.zoom.us/v2';
 
 /**
  * Zoom provider info
@@ -34,80 +34,80 @@ export const zoomInfo: ProviderInfo = {
   docsUrl: 'https://developers.zoom.us/docs/api/',
   requiredConfig: ['accountId', 'clientId', 'clientSecret'],
   optionalConfig: ['accessToken'],
-}
+};
 
 /**
  * Zoom API response types
  */
 interface ZoomMeetingResponse {
-  id: number
-  topic: string
-  start_time?: string
-  duration?: number
-  timezone?: string
-  agenda?: string
-  join_url: string
-  host_id: string
-  status: string
-  password?: string
-  created_at: string
+  id: number;
+  topic: string;
+  start_time?: string;
+  duration?: number;
+  timezone?: string;
+  agenda?: string;
+  join_url: string;
+  host_id: string;
+  status: string;
+  password?: string;
+  created_at: string;
   settings?: {
-    host_video?: boolean
-    participant_video?: boolean
-    join_before_host?: boolean
-    mute_upon_entry?: boolean
-    waiting_room?: boolean
-    auto_recording?: string
-  }
+    host_video?: boolean;
+    participant_video?: boolean;
+    join_before_host?: boolean;
+    mute_upon_entry?: boolean;
+    waiting_room?: boolean;
+    auto_recording?: string;
+  };
 }
 
 interface ZoomMeetingListResponse {
-  meetings: ZoomMeetingResponse[]
-  page_count: number
-  page_number: number
-  page_size: number
-  total_records: number
-  next_page_token?: string
+  meetings: ZoomMeetingResponse[];
+  page_count: number;
+  page_number: number;
+  page_size: number;
+  total_records: number;
+  next_page_token?: string;
 }
 
 interface ZoomParticipantResponse {
-  id: string
-  name: string
-  user_email?: string
-  join_time: string
-  leave_time?: string
-  duration?: number
+  id: string;
+  name: string;
+  user_email?: string;
+  join_time: string;
+  leave_time?: string;
+  duration?: number;
 }
 
 interface ZoomRecordingResponse {
-  id: string
-  meeting_id: string
-  recording_type: string
-  file_type: string
-  download_url: string
-  file_size?: number
-  recording_start: string
+  id: string;
+  meeting_id: string;
+  recording_type: string;
+  file_type: string;
+  download_url: string;
+  file_size?: number;
+  recording_start: string;
 }
 
 /**
  * OAuth token response
  */
 interface ZoomTokenResponse {
-  access_token: string
-  token_type: string
-  expires_in: number
-  scope: string
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  scope: string;
 }
 
 /**
  * Create Zoom video conferencing provider
  */
 export function createZoomProvider(config: ProviderConfig): VideoConferencingProvider {
-  let accountId: string
-  let clientId: string
-  let clientSecret: string
-  let accessToken: string | undefined
-  let tokenExpiresAt: number = 0
+  let accountId: string;
+  let clientId: string;
+  let clientSecret: string;
+  let accessToken: string | undefined;
+  let tokenExpiresAt: number = 0;
 
   /**
    * Get OAuth access token using Server-to-Server OAuth
@@ -115,39 +115,36 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
   async function getAccessToken(): Promise<string> {
     // Return cached token if still valid (with 5-minute buffer)
     if (accessToken && Date.now() < tokenExpiresAt - 300000) {
-      return accessToken
+      return accessToken;
     }
 
     // Get new token
-    const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64')
+    const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
     const response = await fetch(`https://zoom.us/oauth/token?grant_type=account_credentials&account_id=${accountId}`, {
       method: 'POST',
       headers: {
         Authorization: `Basic ${credentials}`,
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-    })
+    });
 
     if (!response.ok) {
-      throw new Error(`Failed to get access token: HTTP ${response.status}`)
+      throw new Error(`Failed to get access token: HTTP ${response.status}`);
     }
 
-    const data = (await response.json()) as ZoomTokenResponse
-    accessToken = data.access_token
-    tokenExpiresAt = Date.now() + data.expires_in * 1000
+    const data = (await response.json()) as ZoomTokenResponse;
+    accessToken = data.access_token;
+    tokenExpiresAt = Date.now() + data.expires_in * 1000;
 
-    return accessToken
+    return accessToken;
   }
 
   /**
    * Make authenticated API request
    */
-  async function apiRequest<T>(
-    endpoint: string,
-    options: RequestInit = {}
-  ): Promise<T> {
-    const token = await getAccessToken()
-    const url = `${ZOOM_API_URL}${endpoint}`
+  async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+    const token = await getAccessToken();
+    const url = `${ZOOM_API_URL}${endpoint}`;
 
     const response = await fetch(url, {
       ...options,
@@ -156,16 +153,14 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
         'Content-Type': 'application/json',
         ...options.headers,
       },
-    })
+    });
 
     if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}))
-      throw new Error(
-        `Zoom API error: ${response.status} - ${(errorData as any)?.message || response.statusText}`
-      )
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(`Zoom API error: ${response.status} - ${(errorData as any)?.message || response.statusText}`);
     }
 
-    return response.json() as Promise<T>
+    return response.json() as Promise<T>;
   }
 
   /**
@@ -184,49 +179,49 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
       status: meeting.status as 'waiting' | 'started' | 'finished',
       password: meeting.password,
       createdAt: new Date(meeting.created_at),
-    }
+    };
   }
 
   return {
     info: zoomInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      accountId = cfg.accountId as string
-      clientId = cfg.clientId as string
-      clientSecret = cfg.clientSecret as string
-      accessToken = cfg.accessToken as string | undefined
+      accountId = cfg.accountId as string;
+      clientId = cfg.clientId as string;
+      clientSecret = cfg.clientSecret as string;
+      accessToken = cfg.accessToken as string | undefined;
 
       if (!accountId || !clientId || !clientSecret) {
-        throw new Error('Zoom requires accountId, clientId, and clientSecret')
+        throw new Error('Zoom requires accountId, clientId, and clientSecret');
       }
     },
 
     async healthCheck(): Promise<ProviderHealth> {
-      const start = Date.now()
+      const start = Date.now();
       try {
         // Get current user to verify API access
-        await apiRequest('/users/me')
+        await apiRequest('/users/me');
 
         return {
           healthy: true,
           latencyMs: Date.now() - start,
           message: 'Connected',
           checkedAt: new Date(),
-        }
+        };
       } catch (error) {
         return {
           healthy: false,
           latencyMs: Date.now() - start,
           message: error instanceof Error ? error.message : 'Unknown error',
           checkedAt: new Date(),
-        }
+        };
       }
     },
 
     async dispose(): Promise<void> {
       // Clear cached token
-      accessToken = undefined
-      tokenExpiresAt = 0
+      accessToken = undefined;
+      tokenExpiresAt = 0;
     },
 
     async createMeeting(meeting: CreateMeetingOptions): Promise<MeetingData> {
@@ -240,7 +235,7 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
         ...(meeting.timezone && { timezone: meeting.timezone }),
         ...(meeting.agenda && { agenda: meeting.agenda }),
         ...(meeting.password && { password: meeting.password }),
-      }
+      };
 
       if (meeting.settings) {
         body.settings = {
@@ -262,41 +257,38 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
           ...(meeting.settings.autoRecording && {
             auto_recording: meeting.settings.autoRecording,
           }),
-        }
+        };
       }
 
       const response = await apiRequest<ZoomMeetingResponse>('/users/me/meetings', {
         method: 'POST',
         body: JSON.stringify(body),
-      })
+      });
 
-      return convertMeeting(response)
+      return convertMeeting(response);
     },
 
     async getMeeting(meetingId: string): Promise<MeetingData | null> {
       try {
-        const response = await apiRequest<ZoomMeetingResponse>(`/meetings/${meetingId}`)
-        return convertMeeting(response)
+        const response = await apiRequest<ZoomMeetingResponse>(`/meetings/${meetingId}`);
+        return convertMeeting(response);
       } catch (error) {
         if (error instanceof Error && error.message.includes('404')) {
-          return null
+          return null;
         }
-        throw error
+        throw error;
       }
     },
 
-    async updateMeeting(
-      meetingId: string,
-      updates: Partial<CreateMeetingOptions>
-    ): Promise<MeetingData> {
-      const body: Record<string, unknown> = {}
+    async updateMeeting(meetingId: string, updates: Partial<CreateMeetingOptions>): Promise<MeetingData> {
+      const body: Record<string, unknown> = {};
 
-      if (updates.topic) body.topic = updates.topic
-      if (updates.startTime) body.start_time = updates.startTime.toISOString()
-      if (updates.duration !== undefined) body.duration = updates.duration
-      if (updates.timezone) body.timezone = updates.timezone
-      if (updates.agenda !== undefined) body.agenda = updates.agenda
-      if (updates.password !== undefined) body.password = updates.password
+      if (updates.topic) body.topic = updates.topic;
+      if (updates.startTime) body.start_time = updates.startTime.toISOString();
+      if (updates.duration !== undefined) body.duration = updates.duration;
+      if (updates.timezone) body.timezone = updates.timezone;
+      if (updates.agenda !== undefined) body.agenda = updates.agenda;
+      if (updates.password !== undefined) body.password = updates.password;
 
       if (updates.settings) {
         body.settings = {
@@ -318,38 +310,38 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
           ...(updates.settings.autoRecording !== undefined && {
             auto_recording: updates.settings.autoRecording,
           }),
-        }
+        };
       }
 
       await apiRequest(`/meetings/${meetingId}`, {
         method: 'PATCH',
         body: JSON.stringify(body),
-      })
+      });
 
       // Fetch updated meeting
-      const updated = await this.getMeeting(meetingId)
+      const updated = await this.getMeeting(meetingId);
       if (!updated) {
-        throw new Error(`Failed to fetch updated meeting ${meetingId}`)
+        throw new Error(`Failed to fetch updated meeting ${meetingId}`);
       }
-      return updated
+      return updated;
     },
 
     async deleteMeeting(meetingId: string): Promise<boolean> {
       try {
         await apiRequest(`/meetings/${meetingId}`, {
           method: 'DELETE',
-        })
-        return true
+        });
+        return true;
       } catch (error) {
         if (error instanceof Error && error.message.includes('404')) {
-          return false
+          return false;
         }
-        throw error
+        throw error;
       }
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {
-      const params = new URLSearchParams()
+      const params = new URLSearchParams();
 
       // Map type option to Zoom API parameter
       const typeMap: Record<string, string> = {
@@ -357,27 +349,25 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
         live: 'live',
         upcoming: 'upcoming',
         previous: 'previous_meetings',
-      }
+      };
 
       if (options.type) {
-        params.append('type', typeMap[options.type] || 'scheduled')
+        params.append('type', typeMap[options.type] || 'scheduled');
       } else {
-        params.append('type', 'scheduled')
+        params.append('type', 'scheduled');
       }
 
-      if (options.limit) params.append('page_size', options.limit.toString())
-      if (options.cursor) params.append('next_page_token', options.cursor)
+      if (options.limit) params.append('page_size', options.limit.toString());
+      if (options.cursor) params.append('next_page_token', options.cursor);
 
-      const response = await apiRequest<ZoomMeetingListResponse>(
-        `/users/me/meetings?${params.toString()}`
-      )
+      const response = await apiRequest<ZoomMeetingListResponse>(`/users/me/meetings?${params.toString()}`);
 
       return {
         items: response.meetings.map(convertMeeting),
         total: response.total_records,
         hasMore: !!response.next_page_token,
         nextCursor: response.next_page_token,
-      }
+      };
     },
 
     async endMeeting(meetingId: string): Promise<boolean> {
@@ -385,21 +375,19 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
         await apiRequest(`/meetings/${meetingId}/status`, {
           method: 'PUT',
           body: JSON.stringify({ action: 'end' }),
-        })
-        return true
+        });
+        return true;
       } catch (error) {
         if (error instanceof Error && error.message.includes('404')) {
-          return false
+          return false;
         }
-        throw error
+        throw error;
       }
     },
 
     async getParticipants(meetingId: string): Promise<ParticipantData[]> {
       try {
-        const response = await apiRequest<{ participants: ZoomParticipantResponse[] }>(
-          `/past_meetings/${meetingId}/participants`
-        )
+        const response = await apiRequest<{ participants: ZoomParticipantResponse[] }>(`/past_meetings/${meetingId}/participants`);
 
         return response.participants.map((p) => ({
           id: p.id,
@@ -408,44 +396,39 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
           joinTime: new Date(p.join_time),
           leaveTime: p.leave_time ? new Date(p.leave_time) : undefined,
           duration: p.duration,
-        }))
+        }));
       } catch (error) {
         if (error instanceof Error && error.message.includes('404')) {
-          return []
+          return [];
         }
-        throw error
+        throw error;
       }
     },
 
     async getRecordings(meetingId: string): Promise<MeetingRecordingData[]> {
       try {
-        const response = await apiRequest<{ recording_files: ZoomRecordingResponse[] }>(
-          `/meetings/${meetingId}/recordings`
-        )
+        const response = await apiRequest<{ recording_files: ZoomRecordingResponse[] }>(`/meetings/${meetingId}/recordings`);
 
         return response.recording_files.map((r) => ({
           id: r.id,
           meetingId: r.meeting_id,
-          type: r.recording_type === 'audio_only' ? 'audio' :
-                r.file_type === 'TRANSCRIPT' ? 'transcript' : 'video',
+          type: r.recording_type === 'audio_only' ? 'audio' : r.file_type === 'TRANSCRIPT' ? 'transcript' : 'video',
           url: r.download_url,
           size: r.file_size,
           duration: undefined, // Not provided in this endpoint
           createdAt: new Date(r.recording_start),
-        }))
+        }));
       } catch (error) {
         if (error instanceof Error && error.message.includes('404')) {
-          return []
+          return [];
         }
-        throw error
+        throw error;
       }
     },
-  }
+  };
 }
 
 /**
  * Zoom provider definition
  */
-export const zoomProvider = defineProvider(zoomInfo, async (config) =>
-  createZoomProvider(config)
-)
+export const zoomProvider = defineProvider(zoomInfo, async (config) => createZoomProvider(config));

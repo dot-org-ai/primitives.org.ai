@@ -4,44 +4,44 @@
  * @packageDocumentation
  */
 
-import type { SimpleSchema } from 'ai-functions'
+import type { SimpleSchema } from 'ai-functions';
 
 /**
  * Configuration for AI prop generation
  */
 export interface AIPropsConfig {
   /** Model to use for generation (default: 'sonnet') */
-  model?: string
+  model?: string;
   /** System prompt for generation context */
-  system?: string
+  system?: string;
   /** Whether to cache generated props */
-  cache?: boolean
+  cache?: boolean;
   /** Cache TTL in milliseconds (default: 5 minutes) */
-  cacheTTL?: number
+  cacheTTL?: number;
   /** Custom generation function */
-  generate?: <T>(schema: SimpleSchema, context: Record<string, unknown>) => Promise<T>
+  generate?: <T>(schema: SimpleSchema, context: Record<string, unknown>) => Promise<T>;
 }
 
 /**
  * Schema definition for component props
  * Can be a SimpleSchema or a named type string
  */
-export type PropSchema = SimpleSchema | string
+export type PropSchema = SimpleSchema | string;
 
 /**
  * Options for prop generation
  */
 export interface GeneratePropsOptions {
   /** Schema defining the props to generate */
-  schema: PropSchema
+  schema: PropSchema;
   /** Partial props to use as context */
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>;
   /** Additional prompt context */
-  prompt?: string
+  prompt?: string;
   /** Model to use */
-  model?: string
+  model?: string;
   /** System prompt */
-  system?: string
+  system?: string;
 }
 
 /**
@@ -49,35 +49,35 @@ export interface GeneratePropsOptions {
  */
 export interface GeneratePropsResult<T> {
   /** Generated props */
-  props: T
+  props: T;
   /** Whether props were from cache */
-  cached: boolean
+  cached: boolean;
   /** Generation metadata */
   metadata?: {
-    model: string
-    tokens?: number
-    duration?: number
-  }
+    model: string;
+    tokens?: number;
+    duration?: number;
+  };
 }
 
 /**
  * Cache entry for generated props
  */
 export interface PropsCacheEntry<T = unknown> {
-  props: T
-  timestamp: number
-  key: string
+  props: T;
+  timestamp: number;
+  key: string;
 }
 
 /**
  * Props cache interface
  */
 export interface PropsCache {
-  get<T>(key: string): PropsCacheEntry<T> | undefined
-  set<T>(key: string, props: T): void
-  delete(key: string): boolean
-  clear(): void
-  size: number
+  get<T>(key: string): PropsCacheEntry<T> | undefined;
+  set<T>(key: string, props: T): void;
+  delete(key: string): boolean;
+  clear(): void;
+  size: number;
 }
 
 /**
@@ -85,15 +85,15 @@ export interface PropsCache {
  */
 export interface UseAIPropsResult<T> {
   /** Generated props (null while loading) */
-  props: T | null
+  props: T | null;
   /** Whether generation is in progress */
-  loading: boolean
+  loading: boolean;
   /** Error if generation failed */
-  error: Error | null
+  error: Error | null;
   /** Regenerate props */
-  regenerate: () => Promise<void>
+  regenerate: () => Promise<void>;
   /** Whether props were from cache */
-  cached: boolean
+  cached: boolean;
 }
 
 /**
@@ -101,11 +101,11 @@ export interface UseAIPropsResult<T> {
  */
 export interface UseAIPropsOptions<T> extends Omit<GeneratePropsOptions, 'context'> {
   /** Partial props to merge and use as context */
-  partialProps?: Partial<T>
+  partialProps?: Partial<T>;
   /** Skip generation if all required props are provided */
-  skipIfComplete?: boolean
+  skipIfComplete?: boolean;
   /** Dependencies that trigger regeneration */
-  deps?: unknown[]
+  deps?: unknown[];
 }
 
 /**
@@ -113,28 +113,28 @@ export interface UseAIPropsOptions<T> extends Omit<GeneratePropsOptions, 'contex
  */
 export interface AIComponentOptions<P> {
   /** Schema for the component props */
-  schema: PropSchema
+  schema: PropSchema;
   /** Default props */
-  defaults?: Partial<P>
+  defaults?: Partial<P>;
   /** Props that are always required (never generated) */
-  required?: (keyof P)[]
+  required?: (keyof P)[];
   /** Props to exclude from generation */
-  exclude?: (keyof P)[]
+  exclude?: (keyof P)[];
   /** AI generation config */
-  config?: AIPropsConfig
+  config?: AIPropsConfig;
 }
 
 /**
  * Enhanced component type with AI capabilities
  */
 export interface AIComponent<P> {
-  (props: Partial<P>): Promise<P>
+  (props: Partial<P>): Promise<P>;
   /** Original schema */
-  schema: PropSchema
+  schema: PropSchema;
   /** Generate props without rendering */
-  generateProps: (context?: Partial<P>) => Promise<P>
+  generateProps: (context?: Partial<P>) => Promise<P>;
   /** Configuration */
-  config: AIPropsConfig
+  config: AIPropsConfig;
 }
 
 /**
@@ -144,24 +144,24 @@ export type InferProps<S extends PropSchema> = S extends SimpleSchema
   ? S extends string
     ? string
     : S extends { [key: string]: SimpleSchema }
-    ? { [K in keyof S]: InferProps<S[K]> }
-    : unknown
-  : unknown
+      ? { [K in keyof S]: InferProps<S[K]> }
+      : unknown
+  : unknown;
 
 /**
  * Validation result for props
  */
 export interface ValidationResult {
-  valid: boolean
-  errors: ValidationError[]
+  valid: boolean;
+  errors: ValidationError[];
 }
 
 /**
  * Individual validation error
  */
 export interface ValidationError {
-  path: string
-  message: string
-  expected?: string
-  received?: unknown
+  path: string;
+  message: string;
+  expected?: string;
+  received?: unknown;
 }

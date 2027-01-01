@@ -2,8 +2,8 @@
  * App() - Define an application
  */
 
-import type { AppDefinition, RouteDefinition, StateDefinition, AuthConfig } from './types.js'
-import { registerProduct } from './product.js'
+import type { AppDefinition, RouteDefinition, StateDefinition, AuthConfig } from './types.js';
+import { registerProduct } from './product.js';
 
 /**
  * Create an application definition
@@ -51,9 +51,9 @@ export function App(config: Omit<AppDefinition, 'type'>): AppDefinition {
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return registerProduct(app)
+  return registerProduct(app);
 }
 
 /**
@@ -66,16 +66,12 @@ export function App(config: Omit<AppDefinition, 'type'>): AppDefinition {
  * })
  * ```
  */
-export function Route(
-  path: string,
-  component: string,
-  options?: Omit<RouteDefinition, 'path' | 'component'>
-): RouteDefinition {
+export function Route(path: string, component: string, options?: Omit<RouteDefinition, 'path' | 'component'>): RouteDefinition {
   return {
     path,
     component,
     ...options,
-  }
+  };
 }
 
 /**
@@ -97,7 +93,7 @@ export function Route(
  * ```
  */
 export function State(config: StateDefinition): StateDefinition {
-  return config
+  return config;
 }
 
 /**
@@ -113,5 +109,5 @@ export function State(config: StateDefinition): StateDefinition {
  * ```
  */
 export function Auth(config: AuthConfig): AuthConfig {
-  return config
+  return config;
 }

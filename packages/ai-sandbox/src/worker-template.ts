@@ -14,7 +14,7 @@
  * - GET / - Return info about available exports
  */
 
-import type { SDKConfig } from './types.js'
+import type { SDKConfig } from './types.js';
 
 /**
  * Generate SDK code for injection into sandbox
@@ -26,9 +26,9 @@ import type { SDKConfig } from './types.js'
 function generateSDKCode(config: SDKConfig = {}): string {
   // Use local mode by default for sandboxed execution
   if (config.context === 'remote') {
-    return generateRemoteSDKCode(config)
+    return generateRemoteSDKCode(config);
   }
-  return generateLocalSDKCode(config)
+  return generateLocalSDKCode(config);
 }
 
 /**
@@ -42,9 +42,9 @@ function generateSDKCode(config: SDKConfig = {}): string {
  * - Workflow event/schedule patterns
  */
 function generateLocalSDKCode(config: SDKConfig = {}): string {
-  const ns = config.ns || 'default'
-  const aiGatewayUrl = config.aiGatewayUrl || ''
-  const aiGatewayToken = config.aiGatewayToken || ''
+  const ns = config.ns || 'default';
+  const aiGatewayUrl = config.aiGatewayUrl || '';
+  const aiGatewayToken = config.aiGatewayToken || '';
 
   return `
 // ============================================================
@@ -2403,7 +2403,7 @@ const $ = {
 // Standalone exports (for import { db, ai, on, send } from 'sdk')
 const api = {};
 const search = __db_core__.search.bind(__db_core__);
-`
+`;
 }
 
 /**
@@ -2419,9 +2419,9 @@ const search = __db_core__.search.bind(__db_core__);
  * All operations go through RPC to actual services.
  */
 function generateRemoteSDKCode(config: SDKConfig = {}): string {
-  const rpcUrl = config.rpcUrl || 'https://rpc.do'
-  const token = config.token || ''
-  const ns = config.ns || 'default'
+  const rpcUrl = config.rpcUrl || 'https://rpc.do';
+  const token = config.token || '';
+  const ns = config.ns || 'default';
 
   return `
 // ============================================================
@@ -2599,7 +2599,7 @@ $.env = typeof process !== 'undefined' ? (process.env || {}) : {};
 $.config = {};
 $.context = {};
 $.meta = {};
-`
+`;
 }
 
 /**
@@ -2760,7 +2760,7 @@ Object.defineProperty(Object.prototype, 'should', {
   configurable: true,
   enumerable: false
 });
-`
+`;
 }
 
 /**
@@ -2768,40 +2768,40 @@ Object.defineProperty(Object.prototype, 'should', {
  * Supports both CommonJS (exports.foo) and ES module (export const foo) syntax
  */
 function getExportNames(moduleCode: string): string {
-  const names = new Set<string>()
+  const names = new Set<string>();
 
   // Match exports.name = ...
-  const dotPattern = /exports\.(\w+)\s*=/g
-  let match
+  const dotPattern = /exports\.(\w+)\s*=/g;
+  let match;
   while ((match = dotPattern.exec(moduleCode)) !== null) {
-    names.add(match[1])
+    names.add(match[1]);
   }
 
   // Match exports['name'] = ... or exports["name"] = ...
-  const bracketPattern = /exports\[['"](\w+)['"]\]\s*=/g
+  const bracketPattern = /exports\[['"](\w+)['"]\]\s*=/g;
   while ((match = bracketPattern.exec(moduleCode)) !== null) {
-    names.add(match[1])
+    names.add(match[1]);
   }
 
   // Match export const name = ... or export let name = ... or export var name = ...
-  const esConstPattern = /export\s+(?:const|let|var)\s+(\w+)\s*=/g
+  const esConstPattern = /export\s+(?:const|let|var)\s+(\w+)\s*=/g;
   while ((match = esConstPattern.exec(moduleCode)) !== null) {
-    names.add(match[1])
+    names.add(match[1]);
   }
 
   // Match export function name(...) or export async function name(...)
-  const esFunctionPattern = /export\s+(?:async\s+)?function\s+(\w+)\s*\(/g
+  const esFunctionPattern = /export\s+(?:async\s+)?function\s+(\w+)\s*\(/g;
   while ((match = esFunctionPattern.exec(moduleCode)) !== null) {
-    names.add(match[1])
+    names.add(match[1]);
   }
 
   // Match export class name
-  const esClassPattern = /export\s+class\s+(\w+)/g
+  const esClassPattern = /export\s+class\s+(\w+)/g;
   while ((match = esClassPattern.exec(moduleCode)) !== null) {
-    names.add(match[1])
+    names.add(match[1]);
   }
 
-  return Array.from(names).join(', ') || '_unused'
+  return Array.from(names).join(', ') || '_unused';
 }
 
 /**
@@ -2809,33 +2809,27 @@ function getExportNames(moduleCode: string): string {
  * Converts ES module exports to CommonJS-style for the sandbox
  */
 function transformModuleCode(moduleCode: string): string {
-  let code = moduleCode
+  let code = moduleCode;
 
   // Transform: export const foo = ... → const foo = ...; exports.foo = foo;
-  code = code.replace(
-    /export\s+(const|let|var)\s+(\w+)\s*=/g,
-    '$1 $2 = exports.$2 ='
-  )
+  code = code.replace(/export\s+(const|let|var)\s+(\w+)\s*=/g, '$1 $2 = exports.$2 =');
 
   // Transform: export function foo(...) → function foo(...) exports.foo = foo;
-  code = code.replace(
-    /export\s+(async\s+)?function\s+(\w+)/g,
-    '$1function $2'
-  )
+  code = code.replace(/export\s+(async\s+)?function\s+(\w+)/g, '$1function $2');
   // Add exports for functions after their definition
-  const funcNames = [...moduleCode.matchAll(/export\s+(?:async\s+)?function\s+(\w+)/g)]
+  const funcNames = [...moduleCode.matchAll(/export\s+(?:async\s+)?function\s+(\w+)/g)];
   for (const [, name] of funcNames) {
-    code += `\nexports.${name} = ${name};`
+    code += `\nexports.${name} = ${name};`;
   }
 
   // Transform: export class Foo → class Foo; exports.Foo = Foo;
-  code = code.replace(/export\s+class\s+(\w+)/g, 'class $1')
-  const classNames = [...moduleCode.matchAll(/export\s+class\s+(\w+)/g)]
+  code = code.replace(/export\s+class\s+(\w+)/g, 'class $1');
+  const classNames = [...moduleCode.matchAll(/export\s+class\s+(\w+)/g)];
   for (const [, name] of classNames) {
-    code += `\nexports.${name} = ${name};`
+    code += `\nexports.${name} = ${name};`;
   }
 
-  return code
+  return code;
 }
 
 /**
@@ -2843,57 +2837,57 @@ function transformModuleCode(moduleCode: string): string {
  * Converts: `add(1, 2)` → `return add(1, 2)`
  */
 function wrapScriptForReturn(script: string): string {
-  const trimmed = script.trim()
-  if (!trimmed) return script
+  const trimmed = script.trim();
+  if (!trimmed) return script;
 
   // If script already contains a return statement anywhere, don't modify
-  if (/\breturn\b/.test(trimmed)) return script
+  if (/\breturn\b/.test(trimmed)) return script;
 
   // If script starts with throw, don't modify
-  if (/^\s*throw\b/.test(trimmed)) return script
+  if (/^\s*throw\b/.test(trimmed)) return script;
 
   // If it's a single expression (no newlines, no semicolons except at end), wrap it
-  const withoutTrailingSemi = trimmed.replace(/;?\s*$/, '')
-  const isSingleLine = !withoutTrailingSemi.includes('\n')
+  const withoutTrailingSemi = trimmed.replace(/;?\s*$/, '');
+  const isSingleLine = !withoutTrailingSemi.includes('\n');
 
   // Check if it looks like a single expression (no control flow, no declarations)
-  const startsWithKeyword = /^\s*(const|let|var|if|for|while|switch|try|class|function|async\s+function)\b/.test(withoutTrailingSemi)
+  const startsWithKeyword = /^\s*(const|let|var|if|for|while|switch|try|class|function|async\s+function)\b/.test(withoutTrailingSemi);
 
   if (isSingleLine && !startsWithKeyword) {
-    return `return ${withoutTrailingSemi}`
+    return `return ${withoutTrailingSemi}`;
   }
 
   // For multi-statement scripts, try to return the last expression
-  const lines = trimmed.split('\n')
-  const lastLine = lines[lines.length - 1].trim()
+  const lines = trimmed.split('\n');
+  const lastLine = lines[lines.length - 1].trim();
 
   // If last line is an expression (not a declaration, control flow, or throw)
   if (lastLine && !/^\s*(const|let|var|if|for|while|switch|try|class|function|return|throw)\b/.test(lastLine)) {
-    lines[lines.length - 1] = `return ${lastLine.replace(/;?\s*$/, '')}`
-    return lines.join('\n')
+    lines[lines.length - 1] = `return ${lastLine.replace(/;?\s*$/, '')}`;
+    return lines.join('\n');
   }
 
-  return script
+  return script;
 }
 
 /**
  * Generate worker code for production (uses RPC to ai-tests)
  */
 export function generateWorkerCode(options: {
-  module?: string
-  tests?: string
-  script?: string
-  sdk?: SDKConfig | boolean
-  imports?: string[]
+  module?: string;
+  tests?: string;
+  script?: string;
+  sdk?: SDKConfig | boolean;
+  imports?: string[];
 }): string {
-  const { module: rawModule = '', tests = '', script: rawScript = '', sdk, imports = [] } = options
-  const sdkConfig = sdk === true ? {} : (sdk || null)
-  const module = rawModule ? transformModuleCode(rawModule) : ''
-  const script = rawScript ? wrapScriptForReturn(rawScript) : ''
-  const exportNames = getExportNames(rawModule)
+  const { module: rawModule = '', tests = '', script: rawScript = '', sdk, imports = [] } = options;
+  const sdkConfig = sdk === true ? {} : sdk || null;
+  const module = rawModule ? transformModuleCode(rawModule) : '';
+  const script = rawScript ? wrapScriptForReturn(rawScript) : '';
+  const exportNames = getExportNames(rawModule);
 
   // Hoisted imports (from MDX test files) - placed at true module top level
-  const hoistedImports = imports.length > 0 ? imports.join('\n') + '\n' : ''
+  const hoistedImports = imports.length > 0 ? imports.join('\n') + '\n' : '';
 
   return `
 // Sandbox Worker Entry Point
@@ -2927,20 +2921,28 @@ console.debug = captureConsole('debug');
 // Module exports object - exports become top-level variables
 const exports = {};
 
-${module ? `
+${
+  module
+    ? `
 // Execute module code
 try {
 ${module}
 } catch (e) {
   console.error('Module error:', e.message);
 }
-` : '// No module code provided'}
+`
+    : '// No module code provided'
+}
 
 // Expose all exports as top-level variables for tests and scripts
 // This allows: export const add = (a, b) => a + b; then later: add(1, 2)
-${rawModule ? `
+${
+  rawModule
+    ? `
 const { ${exportNames} } = exports;
-`.trim() : ''}
+`.trim()
+    : ''
+}
 
 // ============================================================
 // RPC SERVER - Expose exports via capnweb
@@ -3080,17 +3082,23 @@ export default {
     // USER TEST CODE (embedded at generation time)
     // ============================================================
 
-    ${tests ? `
+    ${
+      tests
+        ? `
     // Register tests
     try {
 ${tests}
     } catch (e) {
       console.error('Test registration error:', e.message);
     }
-    ` : '// No test code provided'}
+    `
+        : '// No test code provided'
+    }
 
     // Execute user script
-    ${script ? `
+    ${
+      script
+        ? `
     try {
       scriptResult = await (async () => {
 ${script}
@@ -3099,17 +3107,23 @@ ${script}
       console.error('Script error:', e.message);
       scriptError = e.message;
     }
-    ` : '// No script code provided'}
+    `
+        : '// No script code provided'
+    }
 
     // Run tests if any were registered
-    ${tests ? `
+    ${
+      tests
+        ? `
     try {
       testResults = await testService.run();
     } catch (e) {
       console.error('Test run error:', e.message);
       testResults = { total: 0, passed: 0, failed: 1, skipped: 0, tests: [], duration: 0, error: e.message };
     }
-    ` : ''}
+    `
+        : ''
+    }
 
     const hasTests = ${tests ? 'true' : 'false'};
     const success = scriptError === null && (!hasTests || (testResults && testResults.failed === 0));
@@ -3124,7 +3138,7 @@ ${script}
     });
   }
 };
-`
+`;
 }
 
 /**
@@ -3134,20 +3148,20 @@ ${script}
  * avoiding the need for RPC service bindings in local development.
  */
 export function generateDevWorkerCode(options: {
-  module?: string
-  tests?: string
-  script?: string
-  sdk?: SDKConfig | boolean
-  imports?: string[]
+  module?: string;
+  tests?: string;
+  script?: string;
+  sdk?: SDKConfig | boolean;
+  imports?: string[];
 }): string {
-  const { module: rawModule = '', tests = '', script: rawScript = '', sdk, imports = [] } = options
-  const sdkConfig = sdk === true ? {} : (sdk || null)
-  const module = rawModule ? transformModuleCode(rawModule) : ''
-  const script = rawScript ? wrapScriptForReturn(rawScript) : ''
-  const exportNames = getExportNames(rawModule)
+  const { module: rawModule = '', tests = '', script: rawScript = '', sdk, imports = [] } = options;
+  const sdkConfig = sdk === true ? {} : sdk || null;
+  const module = rawModule ? transformModuleCode(rawModule) : '';
+  const script = rawScript ? wrapScriptForReturn(rawScript) : '';
+  const exportNames = getExportNames(rawModule);
 
   // Hoisted imports (from MDX test files) - placed at true module top level
-  const hoistedImports = imports.length > 0 ? imports.join('\n') + '\n' : ''
+  const hoistedImports = imports.length > 0 ? imports.join('\n') + '\n' : '';
 
   return `
 // Sandbox Worker Entry Point (Dev Mode - embedded test framework)
@@ -3462,32 +3476,44 @@ const expect = (actual) => {
 // Module exports object - exports become top-level variables
 const exports = {};
 
-${module ? `
+${
+  module
+    ? `
 // Execute module code
 try {
 ${module}
 } catch (e) {
   console.error('Module error:', e.message);
 }
-` : '// No module code provided'}
+`
+    : '// No module code provided'
+}
 
 // Expose all exports as top-level variables for tests and scripts
 // This allows: export const add = (a, b) => a + b; then later: add(1, 2)
-${rawModule ? `
+${
+  rawModule
+    ? `
 const { ${exportNames} } = exports;
-`.trim() : ''}
+`.trim()
+    : ''
+}
 
 // ============================================================
 // USER TEST CODE (embedded at generation time)
 // ============================================================
-${tests ? `
+${
+  tests
+    ? `
 // Register tests
 try {
 ${tests}
 } catch (e) {
   console.error('Test registration error:', e.message);
 }
-` : '// No test code provided'}
+`
+    : '// No test code provided'
+}
 
 // ============================================================
 // SIMPLE RPC HANDLER (dev mode - no capnweb dependency)
@@ -3588,7 +3614,9 @@ export default {
     let scriptError = null;
 
     // Execute user script
-    ${script ? `
+    ${
+      script
+        ? `
     try {
       scriptResult = (() => {
 ${script}
@@ -3601,7 +3629,9 @@ ${script}
       console.error('Script error:', e.message);
       scriptError = e.message;
     }
-    ` : '// No script code provided'}
+    `
+        : '// No script code provided'
+    }
 
     // Run all pending tests
     const testStart = Date.now();
@@ -3673,5 +3703,5 @@ ${script}
     });
   }
 };
-`
+`;
 }

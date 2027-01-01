@@ -10,25 +10,22 @@
  */
 
 // Re-export core embedding functions from AI SDK
-export { embed, embedMany, cosineSimilarity } from 'ai'
+export { embed, embedMany, cosineSimilarity } from 'ai';
 
 // Re-export types
-export type {
-  EmbeddingModel,
-  Embedding
-} from 'ai'
+export type { EmbeddingModel, Embedding } from 'ai';
 
 // Re-export Cloudflare provider from ai-providers
-export { cloudflare, cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cloudflare'
+export { cloudflare, cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cloudflare';
 
-import { embed as aiEmbed, embedMany as aiEmbedMany } from 'ai'
-import { cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cloudflare'
+import { embed as aiEmbed, embedMany as aiEmbedMany } from 'ai';
+import { cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cloudflare';
 
 /**
  * Get the default embedding model (Cloudflare @cf/baai/bge-m3)
  */
 export function getDefaultEmbeddingModel() {
-  return cloudflareEmbedding(DEFAULT_CF_EMBEDDING_MODEL)
+  return cloudflareEmbedding(DEFAULT_CF_EMBEDDING_MODEL);
 }
 
 /**
@@ -44,8 +41,8 @@ export function getDefaultEmbeddingModel() {
 export async function embedText(value: string) {
   return aiEmbed({
     model: getDefaultEmbeddingModel(),
-    value
-  })
+    value,
+  });
 }
 
 /**
@@ -61,8 +58,8 @@ export async function embedText(value: string) {
 export async function embedTexts(values: string[]) {
   return aiEmbedMany({
     model: getDefaultEmbeddingModel(),
-    values
-  })
+    values,
+  });
 }
 
 /**
@@ -70,13 +67,13 @@ export async function embedTexts(values: string[]) {
  */
 export interface EmbedResult<T = string> {
   /** The original input value */
-  value: T
+  value: T;
   /** The generated embedding vector */
-  embedding: number[]
+  embedding: number[];
   /** Token usage */
   usage: {
-    tokens: number
-  }
+    tokens: number;
+  };
 }
 
 /**
@@ -84,13 +81,13 @@ export interface EmbedResult<T = string> {
  */
 export interface EmbedManyResult<T = string> {
   /** The original input values */
-  values: T[]
+  values: T[];
   /** The generated embedding vectors */
-  embeddings: number[][]
+  embeddings: number[][];
   /** Token usage */
   usage: {
-    tokens: number
-  }
+    tokens: number;
+  };
 }
 
 /**
@@ -114,27 +111,27 @@ export function findSimilar<T>(
   items: T[],
   options: {
     /** Number of results to return (default: 10) */
-    topK?: number
+    topK?: number;
     /** Minimum similarity score (default: 0) */
-    minScore?: number
+    minScore?: number;
   } = {}
 ): Array<{ item: T; score: number; index: number }> {
-  const { topK = 10, minScore = 0 } = options
+  const { topK = 10, minScore = 0 } = options;
 
   // Import cosineSimilarity dynamically to avoid issues if ai isn't installed
-  const { cosineSimilarity } = require('ai')
+  const { cosineSimilarity } = require('ai');
 
   const scored = embeddings
     .map((embedding, index) => ({
       item: items[index]!,
       score: cosineSimilarity(queryEmbedding, embedding) as number,
-      index
+      index,
     }))
-    .filter(result => result.score >= minScore)
+    .filter((result) => result.score >= minScore)
     .sort((a, b) => b.score - a.score)
-    .slice(0, topK)
+    .slice(0, topK);
 
-  return scored
+  return scored;
 }
 
 /**
@@ -147,21 +144,23 @@ export function findSimilar<T>(
  * ```
  */
 export function pairwiseSimilarity(embeddings: number[][]): number[][] {
-  const { cosineSimilarity } = require('ai')
+  const { cosineSimilarity } = require('ai');
 
-  const n = embeddings.length
-  const matrix: number[][] = Array(n).fill(null).map(() => Array(n).fill(0))
+  const n = embeddings.length;
+  const matrix: number[][] = Array(n)
+    .fill(null)
+    .map(() => Array(n).fill(0));
 
   for (let i = 0; i < n; i++) {
-    matrix[i]![i] = 1 // Self-similarity is always 1
+    matrix[i]![i] = 1; // Self-similarity is always 1
     for (let j = i + 1; j < n; j++) {
-      const sim = cosineSimilarity(embeddings[i], embeddings[j])
-      matrix[i]![j] = sim
-      matrix[j]![i] = sim
+      const sim = cosineSimilarity(embeddings[i], embeddings[j]);
+      matrix[i]![j] = sim;
+      matrix[j]![i] = sim;
     }
   }
 
-  return matrix
+  return matrix;
 }
 
 /**
@@ -178,36 +177,36 @@ export function clusterBySimilarity<T>(
   items: T[],
   options: {
     /** Similarity threshold for clustering (default: 0.8) */
-    threshold?: number
+    threshold?: number;
   } = {}
 ): T[][] {
-  const { threshold = 0.8 } = options
-  const { cosineSimilarity } = require('ai')
+  const { threshold = 0.8 } = options;
+  const { cosineSimilarity } = require('ai');
 
-  const n = embeddings.length
-  const assigned = new Set<number>()
-  const clusters: T[][] = []
+  const n = embeddings.length;
+  const assigned = new Set<number>();
+  const clusters: T[][] = [];
 
   for (let i = 0; i < n; i++) {
-    if (assigned.has(i)) continue
+    if (assigned.has(i)) continue;
 
-    const cluster: T[] = [items[i]!]
-    assigned.add(i)
+    const cluster: T[] = [items[i]!];
+    assigned.add(i);
 
     for (let j = i + 1; j < n; j++) {
-      if (assigned.has(j)) continue
+      if (assigned.has(j)) continue;
 
-      const sim = cosineSimilarity(embeddings[i], embeddings[j])
+      const sim = cosineSimilarity(embeddings[i], embeddings[j]);
       if (sim >= threshold) {
-        cluster.push(items[j]!)
-        assigned.add(j)
+        cluster.push(items[j]!);
+        assigned.add(j);
       }
     }
 
-    clusters.push(cluster)
+    clusters.push(cluster);
   }
 
-  return clusters
+  return clusters;
 }
 
 /**
@@ -215,30 +214,30 @@ export function clusterBySimilarity<T>(
  * Useful for creating document embeddings from chunk embeddings
  */
 export function averageEmbeddings(embeddings: number[][]): number[] {
-  if (embeddings.length === 0) return []
+  if (embeddings.length === 0) return [];
 
-  const dim = embeddings[0]!.length
-  const result = new Array(dim).fill(0)
+  const dim = embeddings[0]!.length;
+  const result = new Array(dim).fill(0);
 
   for (const embedding of embeddings) {
     for (let i = 0; i < dim; i++) {
-      result[i] += embedding[i]
+      result[i] += embedding[i];
     }
   }
 
-  const n = embeddings.length
+  const n = embeddings.length;
   for (let i = 0; i < dim; i++) {
-    result[i] /= n
+    result[i] /= n;
   }
 
-  return result
+  return result;
 }
 
 /**
  * Normalize an embedding to unit length
  */
 export function normalizeEmbedding(embedding: number[]): number[] {
-  const magnitude = Math.sqrt(embedding.reduce((sum, val) => sum + val * val, 0))
-  if (magnitude === 0) return embedding
-  return embedding.map(val => val / magnitude)
+  const magnitude = Math.sqrt(embedding.reduce((sum, val) => sum + val * val, 0));
+  if (magnitude === 0) return embedding;
+  return embedding.map((val) => val / magnitude);
 }

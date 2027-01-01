@@ -2,7 +2,7 @@
  * Business goals definition and tracking
  */
 
-import type { GoalDefinition } from './types.js'
+import type { GoalDefinition } from './types.js';
 
 /**
  * Define a business goal with metrics and tracking
@@ -35,14 +35,14 @@ import type { GoalDefinition } from './types.js'
  * ```
  */
 export function Goals(definitions: GoalDefinition[]): GoalDefinition[] {
-  return definitions.map(goal => validateAndNormalizeGoal(goal))
+  return definitions.map((goal) => validateAndNormalizeGoal(goal));
 }
 
 /**
  * Define a single goal
  */
 export function Goal(definition: GoalDefinition): GoalDefinition {
-  return validateAndNormalizeGoal(definition)
+  return validateAndNormalizeGoal(definition);
 }
 
 /**
@@ -50,7 +50,7 @@ export function Goal(definition: GoalDefinition): GoalDefinition {
  */
 function validateAndNormalizeGoal(goal: GoalDefinition): GoalDefinition {
   if (!goal.name) {
-    throw new Error('Goal name is required')
+    throw new Error('Goal name is required');
   }
 
   return {
@@ -61,7 +61,7 @@ function validateAndNormalizeGoal(goal: GoalDefinition): GoalDefinition {
     metrics: goal.metrics || [],
     dependencies: goal.dependencies || [],
     metadata: goal.metadata || {},
-  }
+  };
 }
 
 /**
@@ -69,24 +69,24 @@ function validateAndNormalizeGoal(goal: GoalDefinition): GoalDefinition {
  */
 export function updateProgress(goal: GoalDefinition, progress: number): GoalDefinition {
   if (progress < 0 || progress > 100) {
-    throw new Error('Progress must be between 0 and 100')
+    throw new Error('Progress must be between 0 and 100');
   }
 
   // Auto-update status based on progress
-  let status = goal.status
+  let status = goal.status;
   if (progress === 0) {
-    status = 'not-started'
+    status = 'not-started';
   } else if (progress === 100) {
-    status = 'completed'
+    status = 'completed';
   } else if (progress > 0) {
-    status = 'in-progress'
+    status = 'in-progress';
   }
 
   return {
     ...goal,
     progress,
     status,
-  }
+  };
 }
 
 /**
@@ -96,7 +96,7 @@ export function markAtRisk(goal: GoalDefinition): GoalDefinition {
   return {
     ...goal,
     status: 'at-risk',
-  }
+  };
 }
 
 /**
@@ -107,144 +107,138 @@ export function complete(goal: GoalDefinition): GoalDefinition {
     ...goal,
     status: 'completed',
     progress: 100,
-  }
+  };
 }
 
 /**
  * Check if goal is overdue
  */
 export function isOverdue(goal: GoalDefinition): boolean {
-  if (!goal.targetDate) return false
-  return new Date() > goal.targetDate && goal.status !== 'completed'
+  if (!goal.targetDate) return false;
+  return new Date() > goal.targetDate && goal.status !== 'completed';
 }
 
 /**
  * Get goals by category
  */
-export function getGoalsByCategory(
-  goals: GoalDefinition[],
-  category: GoalDefinition['category']
-): GoalDefinition[] {
-  return goals.filter(g => g.category === category)
+export function getGoalsByCategory(goals: GoalDefinition[], category: GoalDefinition['category']): GoalDefinition[] {
+  return goals.filter((g) => g.category === category);
 }
 
 /**
  * Get goals by status
  */
-export function getGoalsByStatus(
-  goals: GoalDefinition[],
-  status: GoalDefinition['status']
-): GoalDefinition[] {
-  return goals.filter(g => g.status === status)
+export function getGoalsByStatus(goals: GoalDefinition[], status: GoalDefinition['status']): GoalDefinition[] {
+  return goals.filter((g) => g.status === status);
 }
 
 /**
  * Get goals by owner
  */
 export function getGoalsByOwner(goals: GoalDefinition[], owner: string): GoalDefinition[] {
-  return goals.filter(g => g.owner === owner)
+  return goals.filter((g) => g.owner === owner);
 }
 
 /**
  * Calculate overall progress across all goals
  */
 export function calculateOverallProgress(goals: GoalDefinition[]): number {
-  if (goals.length === 0) return 0
+  if (goals.length === 0) return 0;
 
-  const totalProgress = goals.reduce((sum, goal) => sum + (goal.progress || 0), 0)
-  return totalProgress / goals.length
+  const totalProgress = goals.reduce((sum, goal) => sum + (goal.progress || 0), 0);
+  return totalProgress / goals.length;
 }
 
 /**
  * Check for circular dependencies
  */
 export function hasCircularDependencies(goals: GoalDefinition[]): boolean {
-  const goalMap = new Map(goals.map(g => [g.name, g]))
+  const goalMap = new Map(goals.map((g) => [g.name, g]));
 
   function checkCircular(goalName: string, visited = new Set<string>()): boolean {
-    if (visited.has(goalName)) return true
+    if (visited.has(goalName)) return true;
 
-    const goal = goalMap.get(goalName)
-    if (!goal || !goal.dependencies) return false
+    const goal = goalMap.get(goalName);
+    if (!goal || !goal.dependencies) return false;
 
-    visited.add(goalName)
+    visited.add(goalName);
 
     for (const dep of goal.dependencies) {
       if (checkCircular(dep, new Set(visited))) {
-        return true
+        return true;
       }
     }
 
-    return false
+    return false;
   }
 
-  return goals.some(goal => checkCircular(goal.name))
+  return goals.some((goal) => checkCircular(goal.name));
 }
 
 /**
  * Get goals in dependency order
  */
 export function sortByDependencies(goals: GoalDefinition[]): GoalDefinition[] {
-  const goalMap = new Map(goals.map(g => [g.name, g]))
-  const sorted: GoalDefinition[] = []
-  const visited = new Set<string>()
+  const goalMap = new Map(goals.map((g) => [g.name, g]));
+  const sorted: GoalDefinition[] = [];
+  const visited = new Set<string>();
 
   function visit(goalName: string) {
-    if (visited.has(goalName)) return
+    if (visited.has(goalName)) return;
 
-    const goal = goalMap.get(goalName)
-    if (!goal) return
+    const goal = goalMap.get(goalName);
+    if (!goal) return;
 
-    visited.add(goalName)
+    visited.add(goalName);
 
     // Visit dependencies first
     if (goal.dependencies) {
       for (const dep of goal.dependencies) {
-        visit(dep)
+        visit(dep);
       }
     }
 
-    sorted.push(goal)
+    sorted.push(goal);
   }
 
   for (const goal of goals) {
-    visit(goal.name)
+    visit(goal.name);
   }
 
-  return sorted
+  return sorted;
 }
 
 /**
  * Validate goals
  */
 export function validateGoals(goals: GoalDefinition[]): { valid: boolean; errors: string[] } {
-  const errors: string[] = []
+  const errors: string[] = [];
 
   for (const goal of goals) {
     if (!goal.name) {
-      errors.push('Goal name is required')
+      errors.push('Goal name is required');
     }
 
     if (goal.progress && (goal.progress < 0 || goal.progress > 100)) {
-      errors.push(`Goal ${goal.name} progress must be between 0 and 100`)
+      errors.push(`Goal ${goal.name} progress must be between 0 and 100`);
     }
 
     if (goal.dependencies) {
-      const goalNames = new Set(goals.map(g => g.name))
+      const goalNames = new Set(goals.map((g) => g.name));
       for (const dep of goal.dependencies) {
         if (!goalNames.has(dep)) {
-          errors.push(`Goal ${goal.name} depends on unknown goal: ${dep}`)
+          errors.push(`Goal ${goal.name} depends on unknown goal: ${dep}`);
         }
       }
     }
   }
 
   if (hasCircularDependencies(goals)) {
-    errors.push('Circular dependencies detected in goals')
+    errors.push('Circular dependencies detected in goals');
   }
 
   return {
     valid: errors.length === 0,
     errors,
-  }
+  };
 }

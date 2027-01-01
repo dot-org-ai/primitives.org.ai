@@ -5,10 +5,10 @@
  * matching specified schemas across all providers.
  */
 
-import { evalite } from 'evalite'
-import { generateObject } from '../src/generate.js'
-import { schema } from '../src/schema.js'
-import { createModelVariants, getModelPricing, type EvalModel } from '../src/eval/models.js'
+import { evalite } from 'evalite';
+import { generateObject } from '../src/generate.js';
+import { schema } from '../src/schema.js';
+import { createModelVariants, getModelPricing, type EvalModel } from '../src/eval/models.js';
 
 // Test cases for structured output
 const TEST_CASES = [
@@ -59,31 +59,29 @@ const TEST_CASES = [
     },
     expectedTypes: { person: 'object', address: 'object' },
   },
-]
+];
 
 // Test across models - start with fast tier for quick iteration
-const modelVariants = createModelVariants({ tiers: ['fast'] })
+const modelVariants = createModelVariants({ tiers: ['fast'] });
 
 evalite.each(modelVariants)('Structured Output', {
-  data: TEST_CASES.map(tc => ({ input: tc })),
+  data: TEST_CASES.map((tc) => ({ input: tc })),
 
   task: async (input, variant) => {
-    const model = variant as EvalModel
-    const startTime = Date.now()
+    const model = variant as EvalModel;
+    const startTime = Date.now();
 
     const { object, usage } = await generateObject({
       model: model.id,
       schema: schema(input.schema),
       prompt: input.prompt,
-    })
+    });
 
-    const latencyMs = Date.now() - startTime
+    const latencyMs = Date.now() - startTime;
 
     // Calculate cost from language-models pricing
-    const pricing = getModelPricing(model.id)
-    const cost = pricing
-      ? ((usage?.promptTokens ?? 0) * pricing.prompt + (usage?.completionTokens ?? 0) * pricing.completion) / 1_000_000
-      : 0
+    const pricing = getModelPricing(model.id);
+    const cost = pricing ? ((usage?.promptTokens ?? 0) * pricing.prompt + (usage?.completionTokens ?? 0) * pricing.completion) / 1_000_000 : 0;
 
     return {
       object,
@@ -95,7 +93,7 @@ evalite.each(modelVariants)('Structured Output', {
       latencyMs,
       cost,
       usage,
-    }
+    };
   },
 
   scorers: [
@@ -104,20 +102,20 @@ evalite.each(modelVariants)('Structured Output', {
       name: 'Type Accuracy',
       description: 'Whether output fields have correct types',
       scorer: ({ output }) => {
-        const obj = output.object as Record<string, unknown>
-        const expected = output.expectedTypes as Record<string, string>
-        const fields = Object.keys(expected)
+        const obj = output.object as Record<string, unknown>;
+        const expected = output.expectedTypes as Record<string, string>;
+        const fields = Object.keys(expected);
 
-        let correct = 0
+        let correct = 0;
         for (const field of fields) {
-          const val = obj[field]
-          const expectedType = expected[field]
-          const actualType = Array.isArray(val) ? 'array' : typeof val
+          const val = obj[field];
+          const expectedType = expected[field];
+          const actualType = Array.isArray(val) ? 'array' : typeof val;
 
-          if (actualType === expectedType) correct++
+          if (actualType === expectedType) correct++;
         }
 
-        return { score: correct / fields.length }
+        return { score: correct / fields.length };
       },
     },
 
@@ -126,10 +124,10 @@ evalite.each(modelVariants)('Structured Output', {
       name: 'Latency',
       description: 'Response time (target < 3s)',
       scorer: ({ output }) => {
-        const ms = output.latencyMs as number
-        if (ms < 2000) return { score: 1 }
-        if (ms > 10000) return { score: 0 }
-        return { score: 1 - (ms - 2000) / 8000 }
+        const ms = output.latencyMs as number;
+        if (ms < 2000) return { score: 1 };
+        if (ms > 10000) return { score: 0 };
+        return { score: 1 - (ms - 2000) / 8000 };
       },
     },
   ],
@@ -140,4 +138,4 @@ evalite.each(modelVariants)('Structured Output', {
     { label: 'Latency', value: `${output.latencyMs}ms` },
     { label: 'Cost', value: `$${(output.cost as number).toFixed(6)}` },
   ],
-})
+});

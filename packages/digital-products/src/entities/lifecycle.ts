@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Version
@@ -163,22 +163,10 @@ export const Version: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'release',
-    'deprecate',
-    'yank',
-  ],
+  actions: ['create', 'update', 'release', 'deprecate', 'yank'],
 
-  events: [
-    'created',
-    'updated',
-    'released',
-    'deprecated',
-    'yanked',
-  ],
-}
+  events: ['created', 'updated', 'released', 'deprecated', 'yanked'],
+};
 
 // =============================================================================
 // Release
@@ -308,24 +296,10 @@ export const Release: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'unpublish',
-    'setLatest',
-    'retract',
-  ],
+  actions: ['create', 'update', 'publish', 'unpublish', 'setLatest', 'retract'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'unpublished',
-    'setAsLatest',
-    'retracted',
-  ],
-}
+  events: ['created', 'updated', 'published', 'unpublished', 'setAsLatest', 'retracted'],
+};
 
 // =============================================================================
 // Deployment
@@ -488,30 +462,10 @@ export const Deployment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'build',
-    'deploy',
-    'promote',
-    'rollback',
-    'scale',
-    'pause',
-    'resume',
-    'terminate',
-  ],
+  actions: ['create', 'build', 'deploy', 'promote', 'rollback', 'scale', 'pause', 'resume', 'terminate'],
 
-  events: [
-    'created',
-    'built',
-    'deployed',
-    'promoted',
-    'rolledBack',
-    'scaled',
-    'paused',
-    'resumed',
-    'terminated',
-  ],
-}
+  events: ['created', 'built', 'deployed', 'promoted', 'rolledBack', 'scaled', 'paused', 'resumed', 'terminated'],
+};
 
 // =============================================================================
 // Environment
@@ -652,28 +606,10 @@ export const Environment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'configure',
-    'activate',
-    'deactivate',
-    'promote',
-    'lock',
-    'unlock',
-  ],
+  actions: ['create', 'update', 'configure', 'activate', 'deactivate', 'promote', 'lock', 'unlock'],
 
-  events: [
-    'created',
-    'updated',
-    'configured',
-    'activated',
-    'deactivated',
-    'promoted',
-    'locked',
-    'unlocked',
-  ],
-}
+  events: ['created', 'updated', 'configured', 'activated', 'deactivated', 'promoted', 'locked', 'unlocked'],
+};
 
 // =============================================================================
 // Feature
@@ -832,26 +768,10 @@ export const Feature: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'rollout',
-    'deprecate',
-    'remove',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'rollout', 'deprecate', 'remove'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'rolledOut',
-    'deprecated',
-    'removed',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'rolledOut', 'deprecated', 'removed'],
+};
 
 // =============================================================================
 // Exports
@@ -863,10 +783,10 @@ export const LifecycleEntities = {
   Deployment,
   Environment,
   Feature,
-}
+};
 
 export const LifecycleCategories = {
   versioning: ['Version', 'Release'],
   deployment: ['Deployment', 'Environment'],
   features: ['Feature'],
-} as const
+} as const;

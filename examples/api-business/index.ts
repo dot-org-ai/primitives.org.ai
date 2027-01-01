@@ -15,36 +15,36 @@
  */
 
 // Use any for flexibility - these examples define the ideal API shape
-const Business = (def: any) => def
-const Product = (def: any) => def
-const Service = (def: any) => def
-const Goals = (defs: any[]) => defs
-const Vision = (def: any) => def
-const kpis = (defs: any[]) => defs
-const okrs = (defs: any[]) => defs
-const financials = (def: any) => def
-const Process = (def: any) => def
-const Workflow = (def: any) => def
-const createBusinessRole = (def: any) => def
+const Business = (def: any) => def;
+const Product = (def: any) => def;
+const Service = (def: any) => def;
+const Goals = (defs: any[]) => defs;
+const Vision = (def: any) => def;
+const kpis = (defs: any[]) => defs;
+const okrs = (defs: any[]) => defs;
+const financials = (def: any) => def;
+const Process = (def: any) => def;
+const Workflow = (def: any) => def;
+const createBusinessRole = (def: any) => def;
 
 // Re-export Organization type placeholder
 export interface Organization {
-  id: string
-  name: string
-  settings?: any
-  departments?: any[]
-  teams?: any[]
-  roles?: any[]
-  approvalChains?: any[]
-  routingRules?: any[]
+  id: string;
+  name: string;
+  settings?: any;
+  departments?: any[];
+  teams?: any[];
+  roles?: any[];
+  approvalChains?: any[];
+  routingRules?: any[];
 }
 
 // $ helper placeholder
 const $ = {
   format: (n: number) => `$${n.toLocaleString()}`,
-  growth: (current: number, previous: number) => ((current - previous) / previous * 100).toFixed(1),
-  margin: (revenue: number, cost: number) => ((revenue - cost) / revenue * 100).toFixed(1),
-}
+  growth: (current: number, previous: number) => (((current - previous) / previous) * 100).toFixed(1),
+  margin: (revenue: number, cost: number) => (((revenue - cost) / revenue) * 100).toFixed(1),
+};
 
 // =============================================================================
 // 1. BUSINESS DEFINITION
@@ -114,7 +114,7 @@ export const APIHubBusiness = Business({
       },
     ],
   },
-})
+});
 
 // =============================================================================
 // 2. VISION & GOALS
@@ -123,19 +123,14 @@ export const APIHubBusiness = Business({
 export const APIHubVision = Vision({
   statement: 'Power the connected economy by being the universal API layer for businesses',
   timeHorizon: '2028',
-  pillars: [
-    'Developer Experience Excellence',
-    'Platform Reliability',
-    'Integration Ecosystem',
-    'Enterprise Security',
-  ],
+  pillars: ['Developer Experience Excellence', 'Platform Reliability', 'Integration Ecosystem', 'Enterprise Security'],
   successIndicators: [
     { name: 'API Calls/Month', target: 100000000000, unit: 'calls' },
     { name: 'Active Developers', target: 500000 },
     { name: 'Enterprise Customers', target: 2000 },
     { name: 'Platform Uptime', target: 99.99, unit: '%' },
   ],
-})
+});
 
 export const APIHubGoals = Goals([
   {
@@ -178,7 +173,7 @@ export const APIHubGoals = Goals([
     dueDate: new Date('2024-12-31'),
     owner: 'CEO',
   },
-])
+]);
 
 // =============================================================================
 // 3. PRODUCTS & PRICING
@@ -205,7 +200,7 @@ export const APIGateway = Product({
     { name: 'gRPC Gateway', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q2') },
     { name: 'AI-Powered Rate Limiting', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q3') },
   ],
-})
+});
 
 export const IntegrationsHub = Product({
   name: 'Integrations Hub',
@@ -219,21 +214,14 @@ export const IntegrationsHub = Product({
     'Data transformation',
     'Error handling & retries',
   ],
-})
+});
 
 export const APIAnalytics = Product({
   name: 'API Analytics',
   description: 'Real-time API monitoring, debugging, and insights',
   pricingModel: 'usage-based',
-  features: [
-    'Real-time dashboards',
-    'Request tracing',
-    'Error analysis',
-    'Performance metrics',
-    'Usage patterns',
-    'Alerting',
-  ],
-})
+  features: ['Real-time dashboards', 'Request tracing', 'Error analysis', 'Performance metrics', 'Usage patterns', 'Alerting'],
+});
 
 /**
  * Usage-based Pricing
@@ -265,21 +253,21 @@ export const Pricing = {
     price: 'custom',
     features: ['Unlimited API calls', 'Dedicated support', 'SLA', 'SSO', 'Custom integrations', 'VPC deployment'],
   },
-}
+};
 
 /**
  * Calculate monthly bill for usage
  */
 export function calculateMonthlyBill(plan: keyof typeof Pricing, apiCalls: number): number {
-  const pricing = Pricing[plan]
-  if (pricing.price === 'custom' || pricing.price === 0) return pricing.price === 0 ? 0 : -1
+  const pricing = Pricing[plan];
+  if (pricing.price === 'custom' || pricing.price === 0) return pricing.price === 0 ? 0 : -1;
 
-  const base = pricing.price as number
-  const limit = pricing.monthlyApiCalls as number
-  const overage = 'overage' in pricing ? pricing.overage as number : 0
+  const base = pricing.price as number;
+  const limit = pricing.monthlyApiCalls as number;
+  const overage = 'overage' in pricing ? (pricing.overage as number) : 0;
 
-  if (apiCalls <= limit) return base
-  return base + (apiCalls - limit) * overage
+  if (apiCalls <= limit) return base;
+  return base + (apiCalls - limit) * overage;
 }
 
 // =============================================================================
@@ -316,16 +304,12 @@ export const APIHubOrg: Organization = {
         {
           id: 'integrations',
           name: 'Integrations',
-          positions: [
-            { id: 'int-lead', title: 'Integrations Lead', roleId: 'senior-engineer', reportsTo: 'eng-vp' },
-          ],
+          positions: [{ id: 'int-lead', title: 'Integrations Lead', roleId: 'senior-engineer', reportsTo: 'eng-vp' }],
         },
         {
           id: 'sre',
           name: 'Site Reliability',
-          positions: [
-            { id: 'sre-lead', title: 'SRE Lead', roleId: 'sre', reportsTo: 'eng-vp' },
-          ],
+          positions: [{ id: 'sre-lead', title: 'SRE Lead', roleId: 'sre', reportsTo: 'eng-vp' }],
         },
       ],
     },
@@ -442,7 +426,13 @@ export const APIHubOrg: Organization = {
       name: 'Integration Publish',
       requestType: 'integration-publish',
       levels: [
-        { threshold: Infinity, approvers: [{ type: 'role', roleId: 'senior-engineer' }, { type: 'role', roleId: 'devrel' }] },
+        {
+          threshold: Infinity,
+          approvers: [
+            { type: 'role', roleId: 'senior-engineer' },
+            { type: 'role', roleId: 'devrel' },
+          ],
+        },
       ],
     },
   ],
@@ -466,7 +456,7 @@ export const APIHubOrg: Organization = {
       assignTo: { roleId: 'sre' },
     },
   ],
-}
+};
 
 // =============================================================================
 // 5. KPIs & METRICS
@@ -572,7 +562,7 @@ export const APIHubKPIs = kpis([
     frequency: 'monthly',
     owner: 'Growth Lead',
   },
-])
+]);
 
 // =============================================================================
 // 6. OKRs
@@ -683,7 +673,7 @@ export const APIHubOKRs = okrs([
       },
     ],
   },
-])
+]);
 
 // =============================================================================
 // 7. PROCESSES
@@ -762,7 +752,7 @@ export const IntegrationDevelopmentProcess = Process({
     { name: 'Test Coverage', target: 95, unit: '%' },
     { name: 'Documentation Completeness', target: 100, unit: '%' },
   ],
-})
+});
 
 export const IncidentResponseProcess = Process({
   name: 'Incident Response',
@@ -835,7 +825,7 @@ export const IncidentResponseProcess = Process({
     { name: 'MTTR (Mean Time to Resolve)', target: 30, unit: 'minutes' },
     { name: 'Postmortem Completion Rate', target: 100, unit: '%' },
   ],
-})
+});
 
 export const DeveloperOnboardingProcess = Process({
   name: 'Developer Onboarding',
@@ -890,7 +880,7 @@ export const DeveloperOnboardingProcess = Process({
     { name: 'Signup to First Call Conversion', target: 80, unit: '%' },
     { name: 'Week 1 Retention', target: 50, unit: '%' },
   ],
-})
+});
 
 // =============================================================================
 // 8. WORKFLOWS
@@ -944,7 +934,7 @@ export const UsageAlertWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const IncidentAlertWorkflow = Workflow({
   name: 'Incident Alert',
@@ -1010,7 +1000,7 @@ export const IncidentAlertWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const NewDeveloperWorkflow = Workflow({
   name: 'New Developer Engagement',
@@ -1081,7 +1071,7 @@ export const NewDeveloperWorkflow = Workflow({
       config: { template: 'power_user_resources', channel: 'email' },
     },
   ],
-})
+});
 
 // =============================================================================
 // 9. FINANCIALS
@@ -1095,7 +1085,7 @@ export const APIHubFinancials = financials({
   interestExpense: 0,
   otherIncome: 50000,
   taxes: 200000,
-})
+});
 
 export const APIMetrics = {
   mrr: 1170000,
@@ -1118,7 +1108,7 @@ export const APIMetrics = {
   freeToConversion: 3.8, // %
   infrastructureCostPerCall: 0.00004, // $
   grossMargin: 75, // %
-}
+};
 
 // =============================================================================
 // 10. UTILITY FUNCTIONS
@@ -1134,7 +1124,7 @@ export function getBusinessSummary() {
     okrs: APIHubOKRs,
     financials: APIHubFinancials,
     metrics: APIMetrics,
-  }
+  };
 }
 
 export function getPlatformHealth() {
@@ -1143,7 +1133,7 @@ export function getPlatformHealth() {
     latency: '45ms P99',
     errorRate: '0.08%',
     throughput: `${(APIMetrics.apiCalls.daily / 1000000).toFixed(0)}M calls/day`,
-  }
+  };
 }
 
 export function getDeveloperMetrics() {
@@ -1152,7 +1142,7 @@ export function getDeveloperMetrics() {
     active: APIMetrics.developers.active.toLocaleString(),
     paying: APIMetrics.developers.paying.toLocaleString(),
     conversionRate: `${((APIMetrics.developers.paying / APIMetrics.developers.total) * 100).toFixed(2)}%`,
-  }
+  };
 }
 
 export default {
@@ -1176,4 +1166,4 @@ export default {
   },
   financials: APIHubFinancials,
   metrics: APIMetrics,
-}
+};

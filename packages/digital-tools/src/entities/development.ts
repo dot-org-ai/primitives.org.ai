@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Repository
@@ -255,7 +255,7 @@ export const Repository: Noun = {
     'unwatched',
     'pushed',
   ],
-}
+};
 
 // =============================================================================
 // Branch
@@ -367,34 +367,10 @@ export const Branch: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'delete',
-    'rename',
-    'protect',
-    'unprotect',
-    'merge',
-    'rebase',
-    'checkout',
-    'push',
-    'pull',
-    'reset',
-    'compare',
-  ],
+  actions: ['create', 'delete', 'rename', 'protect', 'unprotect', 'merge', 'rebase', 'checkout', 'push', 'pull', 'reset', 'compare'],
 
-  events: [
-    'created',
-    'deleted',
-    'renamed',
-    'protected',
-    'unprotected',
-    'merged',
-    'rebased',
-    'pushed',
-    'pulled',
-    'updated',
-  ],
-}
+  events: ['created', 'deleted', 'renamed', 'protected', 'unprotected', 'merged', 'rebased', 'pushed', 'pulled', 'updated'],
+};
 
 // =============================================================================
 // Commit
@@ -560,28 +536,10 @@ export const Commit: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'amend',
-    'revert',
-    'cherryPick',
-    'view',
-    'compare',
-    'blame',
-    'sign',
-    'verify',
-  ],
+  actions: ['create', 'amend', 'revert', 'cherryPick', 'view', 'compare', 'blame', 'sign', 'verify'],
 
-  events: [
-    'created',
-    'amended',
-    'reverted',
-    'cherryPicked',
-    'pushed',
-    'signed',
-    'verified',
-  ],
-}
+  events: ['created', 'amended', 'reverted', 'cherryPicked', 'pushed', 'signed', 'verified'],
+};
 
 // =============================================================================
 // Pull Request
@@ -873,7 +831,7 @@ export const PullRequest: Noun = {
     'markedReadyForReview',
     'synchronize',
   ],
-}
+};
 
 // =============================================================================
 // Code Review
@@ -983,28 +941,10 @@ export const CodeReview: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'submit',
-    'update',
-    'delete',
-    'dismiss',
-    'resolve',
-    'unresolve',
-    'reply',
-  ],
+  actions: ['create', 'submit', 'update', 'delete', 'dismiss', 'resolve', 'unresolve', 'reply'],
 
-  events: [
-    'created',
-    'submitted',
-    'updated',
-    'deleted',
-    'dismissed',
-    'resolved',
-    'unresolved',
-    'replied',
-  ],
-}
+  events: ['created', 'submitted', 'updated', 'deleted', 'dismissed', 'resolved', 'unresolved', 'replied'],
+};
 
 // =============================================================================
 // Code Issue
@@ -1125,22 +1065,7 @@ export const CodeIssue: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'close',
-    'reopen',
-    'assign',
-    'unassign',
-    'label',
-    'unlabel',
-    'lock',
-    'unlock',
-    'comment',
-    'transfer',
-    'pin',
-    'unpin',
-  ],
+  actions: ['create', 'update', 'close', 'reopen', 'assign', 'unassign', 'label', 'unlabel', 'lock', 'unlock', 'comment', 'transfer', 'pin', 'unpin'],
 
   events: [
     'created',
@@ -1158,7 +1083,7 @@ export const CodeIssue: Noun = {
     'pinned',
     'unpinned',
   ],
-}
+};
 
 // =============================================================================
 // Release
@@ -1271,28 +1196,10 @@ export const Release: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'publish',
-    'unpublish',
-    'addAsset',
-    'removeAsset',
-    'setLatest',
-  ],
+  actions: ['create', 'update', 'delete', 'publish', 'unpublish', 'addAsset', 'removeAsset', 'setLatest'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'published',
-    'unpublished',
-    'assetAdded',
-    'assetRemoved',
-    'edited',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'published', 'unpublished', 'assetAdded', 'assetRemoved', 'edited'],
+};
 
 // =============================================================================
 // Workflow
@@ -1386,26 +1293,10 @@ export const Workflow: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'enable',
-    'disable',
-    'trigger',
-    'dispatch',
-  ],
+  actions: ['create', 'update', 'delete', 'enable', 'disable', 'trigger', 'dispatch'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'enabled',
-    'disabled',
-    'triggered',
-    'dispatched',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'enabled', 'disabled', 'triggered', 'dispatched'],
+};
 
 // =============================================================================
 // Workflow Run
@@ -1550,14 +1441,7 @@ export const WorkflowRun: Noun = {
     },
   },
 
-  actions: [
-    'start',
-    'cancel',
-    'rerun',
-    'approve',
-    'viewLogs',
-    'downloadArtifacts',
-  ],
+  actions: ['start', 'cancel', 'rerun', 'approve', 'viewLogs', 'downloadArtifacts'],
 
   events: [
     'started',
@@ -1573,7 +1457,7 @@ export const WorkflowRun: Noun = {
     'approved',
     'rerun',
   ],
-}
+};
 
 // =============================================================================
 // Discussion
@@ -1673,35 +1557,10 @@ export const Discussion: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'lock',
-    'unlock',
-    'pin',
-    'unpin',
-    'upvote',
-    'removeUpvote',
-    'markAnswer',
-    'unmarkAnswer',
-    'transfer',
-  ],
+  actions: ['create', 'update', 'delete', 'lock', 'unlock', 'pin', 'unpin', 'upvote', 'removeUpvote', 'markAnswer', 'unmarkAnswer', 'transfer'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'locked',
-    'unlocked',
-    'pinned',
-    'unpinned',
-    'upvoted',
-    'answered',
-    'transferred',
-    'commented',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'locked', 'unlocked', 'pinned', 'unpinned', 'upvoted', 'answered', 'transferred', 'commented'],
+};
 
 // =============================================================================
 // Package
@@ -1829,7 +1688,7 @@ export const Package: Noun = {
     'collaboratorRemoved',
     'downloaded',
   ],
-}
+};
 
 /**
  * Package version entity
@@ -1891,7 +1750,7 @@ export const PackageVersion: Noun = {
   actions: ['publish', 'deprecate', 'undeprecate', 'delete', 'download'],
 
   events: ['published', 'deprecated', 'deleted', 'downloaded'],
-}
+};
 
 // =============================================================================
 // Gist
@@ -1980,28 +1839,10 @@ export const Gist: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'fork',
-    'star',
-    'unstar',
-    'comment',
-    'embed',
-    'share',
-  ],
+  actions: ['create', 'update', 'delete', 'fork', 'star', 'unstar', 'comment', 'embed', 'share'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'forked',
-    'starred',
-    'unstarred',
-    'commented',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'forked', 'starred', 'unstarred', 'commented'],
+};
 
 // =============================================================================
 // Secret
@@ -2076,25 +1917,10 @@ export const Secret: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'rotate',
-    'setVisibility',
-    'addRepository',
-    'removeRepository',
-  ],
+  actions: ['create', 'update', 'delete', 'rotate', 'setVisibility', 'addRepository', 'removeRepository'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'rotated',
-    'visibilityChanged',
-    'accessed',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'rotated', 'visibilityChanged', 'accessed'],
+};
 
 // =============================================================================
 // Webhook
@@ -2180,26 +2006,10 @@ export const Webhook: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'enable',
-    'disable',
-    'test',
-    'redeliver',
-  ],
+  actions: ['create', 'update', 'delete', 'enable', 'disable', 'test', 'redeliver'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'enabled',
-    'disabled',
-    'delivered',
-    'failed',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'enabled', 'disabled', 'delivered', 'failed'],
+};
 
 /**
  * Webhook delivery entity
@@ -2271,7 +2081,7 @@ export const WebhookDelivery: Noun = {
   actions: ['redeliver', 'view'],
 
   events: ['delivered', 'failed', 'redelivered'],
-}
+};
 
 // =============================================================================
 // DeployKey
@@ -2336,7 +2146,7 @@ export const DeployKey: Noun = {
   actions: ['create', 'delete', 'rotate'],
 
   events: ['created', 'deleted', 'used'],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -2376,7 +2186,7 @@ export const DevelopmentEntities = {
   Webhook,
   WebhookDelivery,
   DeployKey,
-}
+};
 
 /**
  * Entity categories for organization
@@ -2389,4 +2199,4 @@ export const DevelopmentCategories = {
   cicd: ['Workflow', 'WorkflowRun'],
   sharing: ['Gist'],
   security: ['Secret', 'Webhook', 'WebhookDelivery', 'DeployKey'],
-} as const
+} as const;

@@ -22,107 +22,103 @@ import {
   type BatchResult,
   type BatchSubmitResult,
   type BatchStatus,
-} from '../batch-queue.js'
-import { schema as convertSchema, type SimpleSchema } from '../schema.js'
+} from '../batch-queue.js';
+import { schema as convertSchema, type SimpleSchema } from '../schema.js';
 
 // ============================================================================
 // Types
 // ============================================================================
 
 interface OpenAIBatchRequest {
-  custom_id: string
-  method: 'POST'
-  url: '/v1/chat/completions'
+  custom_id: string;
+  method: 'POST';
+  url: '/v1/chat/completions';
   body: {
-    model: string
-    messages: Array<{ role: string; content: string }>
-    response_format?: { type: 'json_schema'; json_schema: { name: string; schema: unknown } }
-    max_tokens?: number
-    temperature?: number
-  }
+    model: string;
+    messages: Array<{ role: string; content: string }>;
+    response_format?: { type: 'json_schema'; json_schema: { name: string; schema: unknown } };
+    max_tokens?: number;
+    temperature?: number;
+  };
 }
 
 interface OpenAIBatchResponse {
-  id: string
-  custom_id: string
+  id: string;
+  custom_id: string;
   response: {
-    status_code: number
+    status_code: number;
     body: {
-      id: string
+      id: string;
       choices: Array<{
         message: {
-          content: string
-        }
-      }>
+          content: string;
+        };
+      }>;
       usage: {
-        prompt_tokens: number
-        completion_tokens: number
-        total_tokens: number
-      }
-    }
-  } | null
+        prompt_tokens: number;
+        completion_tokens: number;
+        total_tokens: number;
+      };
+    };
+  } | null;
   error: {
-    code: string
-    message: string
-  } | null
+    code: string;
+    message: string;
+  } | null;
 }
 
 interface OpenAIBatch {
-  id: string
-  object: 'batch'
-  endpoint: string
-  errors: null | { object: string; data: Array<{ code: string; message: string; line: number }> }
-  input_file_id: string
-  completion_window: string
-  status: string
-  output_file_id: string | null
-  error_file_id: string | null
-  created_at: number
-  in_progress_at: number | null
-  expires_at: number | null
-  finalizing_at: number | null
-  completed_at: number | null
-  failed_at: number | null
-  expired_at: number | null
-  cancelling_at: number | null
-  cancelled_at: number | null
+  id: string;
+  object: 'batch';
+  endpoint: string;
+  errors: null | { object: string; data: Array<{ code: string; message: string; line: number }> };
+  input_file_id: string;
+  completion_window: string;
+  status: string;
+  output_file_id: string | null;
+  error_file_id: string | null;
+  created_at: number;
+  in_progress_at: number | null;
+  expires_at: number | null;
+  finalizing_at: number | null;
+  completed_at: number | null;
+  failed_at: number | null;
+  expired_at: number | null;
+  cancelling_at: number | null;
+  cancelled_at: number | null;
   request_counts: {
-    total: number
-    completed: number
-    failed: number
-  }
-  metadata: Record<string, string> | null
+    total: number;
+    completed: number;
+    failed: number;
+  };
+  metadata: Record<string, string> | null;
 }
 
 // ============================================================================
 // OpenAI Client
 // ============================================================================
 
-let openaiApiKey: string | undefined
-let openaiBaseUrl = 'https://api.openai.com/v1'
+let openaiApiKey: string | undefined;
+let openaiBaseUrl = 'https://api.openai.com/v1';
 
 /**
  * Configure the OpenAI client
  */
 export function configureOpenAI(options: { apiKey?: string; baseUrl?: string }): void {
-  if (options.apiKey) openaiApiKey = options.apiKey
-  if (options.baseUrl) openaiBaseUrl = options.baseUrl
+  if (options.apiKey) openaiApiKey = options.apiKey;
+  if (options.baseUrl) openaiBaseUrl = options.baseUrl;
 }
 
 function getApiKey(): string {
-  const key = openaiApiKey || process.env.OPENAI_API_KEY
+  const key = openaiApiKey || process.env.OPENAI_API_KEY;
   if (!key) {
-    throw new Error('OpenAI API key not configured. Set OPENAI_API_KEY or call configureOpenAI()')
+    throw new Error('OpenAI API key not configured. Set OPENAI_API_KEY or call configureOpenAI()');
   }
-  return key
+  return key;
 }
 
-async function openaiRequest<T>(
-  method: 'GET' | 'POST',
-  path: string,
-  body?: unknown
-): Promise<T> {
-  const url = `${openaiBaseUrl}${path}`
+async function openaiRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const url = `${openaiBaseUrl}${path}`;
   const response = await fetch(url, {
     method,
     headers: {
@@ -130,20 +126,20 @@ async function openaiRequest<T>(
       'Content-Type': 'application/json',
     },
     body: body ? JSON.stringify(body) : undefined,
-  })
+  });
 
   if (!response.ok) {
-    const error = await response.text()
-    throw new Error(`OpenAI API error: ${response.status} ${error}`)
+    const error = await response.text();
+    throw new Error(`OpenAI API error: ${response.status} ${error}`);
   }
 
-  return response.json()
+  return response.json();
 }
 
 async function uploadFile(content: string, purpose: string): Promise<{ id: string }> {
-  const formData = new FormData()
-  formData.append('purpose', purpose)
-  formData.append('file', new Blob([content], { type: 'application/jsonl' }), 'batch.jsonl')
+  const formData = new FormData();
+  formData.append('purpose', purpose);
+  formData.append('file', new Blob([content], { type: 'application/jsonl' }), 'batch.jsonl');
 
   const response = await fetch(`${openaiBaseUrl}/files`, {
     method: 'POST',
@@ -151,14 +147,14 @@ async function uploadFile(content: string, purpose: string): Promise<{ id: strin
       Authorization: `Bearer ${getApiKey()}`,
     },
     body: formData,
-  })
+  });
 
   if (!response.ok) {
-    const error = await response.text()
-    throw new Error(`OpenAI file upload error: ${response.status} ${error}`)
+    const error = await response.text();
+    throw new Error(`OpenAI file upload error: ${response.status} ${error}`);
   }
 
-  return response.json()
+  return response.json();
 }
 
 async function downloadFile(fileId: string): Promise<string> {
@@ -166,14 +162,14 @@ async function downloadFile(fileId: string): Promise<string> {
     headers: {
       Authorization: `Bearer ${getApiKey()}`,
     },
-  })
+  });
 
   if (!response.ok) {
-    const error = await response.text()
-    throw new Error(`OpenAI file download error: ${response.status} ${error}`)
+    const error = await response.text();
+    throw new Error(`OpenAI file download error: ${response.status} ${error}`);
   }
 
-  return response.text()
+  return response.text();
 }
 
 // ============================================================================
@@ -190,8 +186,8 @@ function mapStatus(status: string): BatchStatus {
     expired: 'expired',
     cancelling: 'cancelling',
     cancelled: 'cancelled',
-  }
-  return statusMap[status] || 'pending'
+  };
+  return statusMap[status] || 'pending';
 }
 
 // ============================================================================
@@ -200,7 +196,7 @@ function mapStatus(status: string): BatchStatus {
 
 const openaiAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'gpt-4o'
+    const model = options.model || 'gpt-4o';
 
     // Build JSONL content
     const requests: OpenAIBatchRequest[] = items.map((item) => {
@@ -210,18 +206,15 @@ const openaiAdapter: BatchAdapter = {
         url: '/v1/chat/completions',
         body: {
           model,
-          messages: [
-            ...(item.options?.system ? [{ role: 'system', content: item.options.system }] : []),
-            { role: 'user', content: item.prompt },
-          ],
+          messages: [...(item.options?.system ? [{ role: 'system', content: item.options.system }] : []), { role: 'user', content: item.prompt }],
           max_tokens: item.options?.maxTokens,
           temperature: item.options?.temperature,
         },
-      }
+      };
 
       // Add JSON schema if provided
       if (item.schema) {
-        const zodSchema = convertSchema(item.schema)
+        const zodSchema = convertSchema(item.schema);
         // Convert Zod to JSON Schema (simplified - you'd want a proper converter)
         request.body.response_format = {
           type: 'json_schema',
@@ -229,16 +222,16 @@ const openaiAdapter: BatchAdapter = {
             name: 'response',
             schema: zodToJsonSchema(zodSchema),
           },
-        }
+        };
       }
 
-      return request
-    })
+      return request;
+    });
 
-    const jsonlContent = requests.map((r) => JSON.stringify(r)).join('\n')
+    const jsonlContent = requests.map((r) => JSON.stringify(r)).join('\n');
 
     // Upload the input file
-    const inputFile = await uploadFile(jsonlContent, 'batch')
+    const inputFile = await uploadFile(jsonlContent, 'batch');
 
     // Create the batch
     const batch = await openaiRequest<OpenAIBatch>('POST', '/batches', {
@@ -246,7 +239,7 @@ const openaiAdapter: BatchAdapter = {
       endpoint: '/v1/chat/completions',
       completion_window: '24h',
       metadata: options.metadata,
-    })
+    });
 
     const job: BatchJob = {
       id: batch.id,
@@ -259,16 +252,16 @@ const openaiAdapter: BatchAdapter = {
       expiresAt: batch.expires_at ? new Date(batch.expires_at * 1000) : undefined,
       webhookUrl: options.webhookUrl,
       inputFileId: batch.input_file_id,
-    }
+    };
 
     // Create completion promise
-    const completion = this.waitForCompletion(batch.id)
+    const completion = this.waitForCompletion(batch.id);
 
-    return { job, completion }
+    return { job, completion };
   },
 
   async getStatus(batchId: string): Promise<BatchJob> {
-    const batch = await openaiRequest<OpenAIBatch>('GET', `/batches/${batchId}`)
+    const batch = await openaiRequest<OpenAIBatch>('GET', `/batches/${batchId}`);
 
     return {
       id: batch.id,
@@ -284,29 +277,29 @@ const openaiAdapter: BatchAdapter = {
       inputFileId: batch.input_file_id,
       outputFileId: batch.output_file_id || undefined,
       errorFileId: batch.error_file_id || undefined,
-    }
+    };
   },
 
   async cancel(batchId: string): Promise<void> {
-    await openaiRequest('POST', `/batches/${batchId}/cancel`)
+    await openaiRequest('POST', `/batches/${batchId}/cancel`);
   },
 
   async getResults(batchId: string): Promise<BatchResult[]> {
-    const status = await this.getStatus(batchId)
+    const status = await this.getStatus(batchId);
 
     if (status.status !== 'completed' && status.status !== 'failed') {
-      throw new Error(`Batch not complete. Status: ${status.status}`)
+      throw new Error(`Batch not complete. Status: ${status.status}`);
     }
 
-    const results: BatchResult[] = []
+    const results: BatchResult[] = [];
 
     // Download and parse output file
     if (status.outputFileId) {
-      const content = await downloadFile(status.outputFileId)
-      const lines = content.trim().split('\n')
+      const content = await downloadFile(status.outputFileId);
+      const lines = content.trim().split('\n');
 
       for (const line of lines) {
-        const response: OpenAIBatchResponse = JSON.parse(line)
+        const response: OpenAIBatchResponse = JSON.parse(line);
 
         if (response.error) {
           results.push({
@@ -314,15 +307,15 @@ const openaiAdapter: BatchAdapter = {
             customId: response.custom_id,
             status: 'failed',
             error: response.error.message,
-          })
+          });
         } else if (response.response) {
-          const content = response.response.body.choices[0]?.message?.content
-          let result: unknown = content
+          const content = response.response.body.choices[0]?.message?.content;
+          let result: unknown = content;
 
           // Try to parse JSON if it looks like JSON
           if (content?.startsWith('{') || content?.startsWith('[')) {
             try {
-              result = JSON.parse(content)
+              result = JSON.parse(content);
             } catch {
               // Keep as string
             }
@@ -338,46 +331,46 @@ const openaiAdapter: BatchAdapter = {
               completionTokens: response.response.body.usage.completion_tokens,
               totalTokens: response.response.body.usage.total_tokens,
             },
-          })
+          });
         }
       }
     }
 
     // Download and parse error file
     if (status.errorFileId) {
-      const content = await downloadFile(status.errorFileId)
-      const lines = content.trim().split('\n')
+      const content = await downloadFile(status.errorFileId);
+      const lines = content.trim().split('\n');
 
       for (const line of lines) {
-        const response: OpenAIBatchResponse = JSON.parse(line)
+        const response: OpenAIBatchResponse = JSON.parse(line);
         results.push({
           id: response.custom_id,
           customId: response.custom_id,
           status: 'failed',
           error: response.error?.message || 'Unknown error',
-        })
+        });
       }
     }
 
-    return results
+    return results;
   },
 
   async waitForCompletion(batchId: string, pollInterval = 5000): Promise<BatchResult[]> {
     while (true) {
-      const status = await this.getStatus(batchId)
+      const status = await this.getStatus(batchId);
 
       if (status.status === 'completed' || status.status === 'failed') {
-        return this.getResults(batchId)
+        return this.getResults(batchId);
       }
 
       if (status.status === 'cancelled' || status.status === 'expired') {
-        throw new Error(`Batch ${status.status}`)
+        throw new Error(`Batch ${status.status}`);
       }
 
-      await new Promise((resolve) => setTimeout(resolve, pollInterval))
+      await new Promise((resolve) => setTimeout(resolve, pollInterval));
     }
   },
-}
+};
 
 // ============================================================================
 // Helpers
@@ -389,33 +382,33 @@ const openaiAdapter: BatchAdapter = {
  */
 function zodToJsonSchema(zodSchema: unknown): Record<string, unknown> {
   // This is a simplified converter - in production use zod-to-json-schema
-  const schema = zodSchema as { _def?: { typeName?: string; shape?: unknown } }
+  const schema = zodSchema as { _def?: { typeName?: string; shape?: unknown } };
 
   if (!schema._def) {
-    return { type: 'object' }
+    return { type: 'object' };
   }
 
-  const typeName = schema._def.typeName
+  const typeName = schema._def.typeName;
 
   switch (typeName) {
     case 'ZodString':
-      return { type: 'string' }
+      return { type: 'string' };
     case 'ZodNumber':
-      return { type: 'number' }
+      return { type: 'number' };
     case 'ZodBoolean':
-      return { type: 'boolean' }
+      return { type: 'boolean' };
     case 'ZodArray':
-      return { type: 'array', items: zodToJsonSchema((schema._def as any).type) }
+      return { type: 'array', items: zodToJsonSchema((schema._def as any).type) };
     case 'ZodObject': {
-      const shape = (schema._def as any).shape()
-      const properties: Record<string, unknown> = {}
+      const shape = (schema._def as any).shape();
+      const properties: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(shape)) {
-        properties[key] = zodToJsonSchema(value)
+        properties[key] = zodToJsonSchema(value);
       }
-      return { type: 'object', properties, required: Object.keys(properties) }
+      return { type: 'object', properties, required: Object.keys(properties) };
     }
     default:
-      return { type: 'object' }
+      return { type: 'object' };
   }
 }
 
@@ -442,65 +435,65 @@ function zodToJsonSchema(zodSchema: unknown): Record<string, unknown> {
  */
 const openaiFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const model = options.model || 'gpt-4o'
-    const CONCURRENCY = 10 // Higher concurrency for flex tier
+    const model = options.model || 'gpt-4o';
+    const CONCURRENCY = 10; // Higher concurrency for flex tier
 
-    const results: BatchResult[] = []
+    const results: BatchResult[] = [];
 
     // Process items concurrently in batches
     for (let i = 0; i < items.length; i += CONCURRENCY) {
-      const batch = items.slice(i, i + CONCURRENCY)
+      const batch = items.slice(i, i + CONCURRENCY);
 
       const batchResults = await Promise.all(
         batch.map(async (item) => {
           try {
-            return await processOpenAIItem(item, model)
+            return await processOpenAIItem(item, model);
           } catch (error) {
             return {
               id: item.id,
               customId: item.id,
               status: 'failed' as const,
               error: error instanceof Error ? error.message : 'Unknown error',
-            }
+            };
           }
         })
-      )
+      );
 
-      results.push(...batchResults)
+      results.push(...batchResults);
     }
 
-    return results
+    return results;
   },
-}
+};
 
 /**
  * Process a single item via OpenAI Chat Completions API
  */
 async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchResult> {
-  const messages: Array<{ role: string; content: string }> = []
+  const messages: Array<{ role: string; content: string }> = [];
 
   if (item.options?.system) {
-    messages.push({ role: 'system', content: item.options.system })
+    messages.push({ role: 'system', content: item.options.system });
   }
-  messages.push({ role: 'user', content: item.prompt })
+  messages.push({ role: 'user', content: item.prompt });
 
   const body: Record<string, unknown> = {
     model,
     messages,
     max_tokens: item.options?.maxTokens,
     temperature: item.options?.temperature,
-  }
+  };
 
   // Add JSON schema if provided
   if (item.schema) {
-    const zodSchema = convertSchema(item.schema)
+    const zodSchema = convertSchema(item.schema);
     body.response_format = {
       type: 'json_schema',
       json_schema: {
         name: 'response',
         schema: zodToJsonSchema(zodSchema),
       },
-    }
+    };
   }
 
   const response = await fetch(`${openaiBaseUrl}/chat/completions`, {
@@ -510,25 +503,25 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
-  })
+  });
 
   if (!response.ok) {
-    const error = await response.text()
-    throw new Error(`OpenAI API error: ${response.status} ${error}`)
+    const error = await response.text();
+    throw new Error(`OpenAI API error: ${response.status} ${error}`);
   }
 
   const data = (await response.json()) as {
-    choices: Array<{ message: { content: string } }>
-    usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
-  }
+    choices: Array<{ message: { content: string } }>;
+    usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  };
 
-  const content = data.choices[0]?.message?.content
-  let result: unknown = content
+  const content = data.choices[0]?.message?.content;
+  let result: unknown = content;
 
   // Try to parse JSON if schema was provided or content looks like JSON
   if (content && (item.schema || content.startsWith('{') || content.startsWith('['))) {
     try {
-      result = JSON.parse(content)
+      result = JSON.parse(content);
     } catch {
       // Keep as string
     }
@@ -544,14 +537,14 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
       completionTokens: data.usage.completion_tokens,
       totalTokens: data.usage.total_tokens,
     },
-  }
+  };
 }
 
 // ============================================================================
 // Register Adapters
 // ============================================================================
 
-registerBatchAdapter('openai', openaiAdapter)
-registerFlexAdapter('openai', openaiFlexAdapter)
+registerBatchAdapter('openai', openaiAdapter);
+registerFlexAdapter('openai', openaiFlexAdapter);
 
-export { openaiAdapter, openaiFlexAdapter }
+export { openaiAdapter, openaiFlexAdapter };

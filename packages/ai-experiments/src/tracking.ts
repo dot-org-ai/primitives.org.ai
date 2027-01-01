@@ -2,7 +2,7 @@
  * Event tracking for experiments
  */
 
-import type { TrackingEvent, TrackingBackend, TrackingOptions } from './types.js'
+import type { TrackingEvent, TrackingBackend, TrackingOptions } from './types.js';
 
 /**
  * Default tracking configuration
@@ -11,7 +11,7 @@ let trackingConfig: Required<TrackingOptions> = {
   backend: createConsoleBackend(),
   enabled: true,
   metadata: {},
-}
+};
 
 /**
  * Configure tracking
@@ -47,7 +47,7 @@ export function configureTracking(options: TrackingOptions): void {
     backend: options.backend ?? trackingConfig.backend,
     enabled: options.enabled ?? trackingConfig.enabled,
     metadata: options.metadata ?? trackingConfig.metadata,
-  }
+  };
 }
 
 /**
@@ -69,7 +69,7 @@ export function configureTracking(options: TrackingOptions): void {
  */
 export function track(event: TrackingEvent): void {
   if (!trackingConfig.enabled) {
-    return
+    return;
   }
 
   // Merge global metadata
@@ -79,15 +79,15 @@ export function track(event: TrackingEvent): void {
       ...event.data,
       ...trackingConfig.metadata,
     },
-  }
+  };
 
   // Track via backend (handle both sync and async)
-  const result = trackingConfig.backend.track(enrichedEvent)
+  const result = trackingConfig.backend.track(enrichedEvent);
   if (result instanceof Promise) {
     // Don't await - fire and forget
     result.catch((error) => {
-      console.error('Error tracking event:', error)
-    })
+      console.error('Error tracking event:', error);
+    });
   }
 }
 
@@ -108,7 +108,7 @@ export function track(event: TrackingEvent): void {
  */
 export async function flush(): Promise<void> {
   if (trackingConfig.backend.flush) {
-    await trackingConfig.backend.flush()
+    await trackingConfig.backend.flush();
   }
 }
 
@@ -119,23 +119,23 @@ export async function flush(): Promise<void> {
  */
 export function createConsoleBackend(options?: {
   /** Whether to include full event data (default: false) */
-  verbose?: boolean
+  verbose?: boolean;
 }): TrackingBackend {
-  const { verbose = false } = options ?? {}
+  const { verbose = false } = options ?? {};
 
   return {
     track: (event: TrackingEvent) => {
-      const timestamp = event.timestamp.toISOString()
+      const timestamp = event.timestamp.toISOString();
 
       if (verbose) {
-        console.log(`[${timestamp}] ${event.type}`, event.data)
+        console.log(`[${timestamp}] ${event.type}`, event.data);
       } else {
         // Condensed format
-        const key = extractKey(event)
-        console.log(`[${timestamp}] ${event.type} ${key}`)
+        const key = extractKey(event);
+        console.log(`[${timestamp}] ${event.type} ${key}`);
       }
     },
-  }
+  };
 }
 
 /**
@@ -161,20 +161,20 @@ export function createConsoleBackend(options?: {
  * ```
  */
 export function createMemoryBackend(): TrackingBackend & {
-  getEvents: () => TrackingEvent[]
-  clear: () => void
+  getEvents: () => TrackingEvent[];
+  clear: () => void;
 } {
-  const events: TrackingEvent[] = []
+  const events: TrackingEvent[] = [];
 
   return {
     track: (event: TrackingEvent) => {
-      events.push(event)
+      events.push(event);
     },
     getEvents: () => [...events],
     clear: () => {
-      events.length = 0
+      events.length = 0;
     },
-  }
+  };
 }
 
 /**
@@ -202,61 +202,61 @@ export function createMemoryBackend(): TrackingBackend & {
  */
 export function createBatchBackend(options: {
   /** Maximum batch size before auto-flush */
-  batchSize: number
+  batchSize: number;
   /** Interval in ms to auto-flush (default: no auto-flush) */
-  flushInterval?: number
+  flushInterval?: number;
   /** Function to send batched events */
-  send: (events: TrackingEvent[]) => Promise<void>
+  send: (events: TrackingEvent[]) => Promise<void>;
 }): TrackingBackend {
-  const { batchSize, flushInterval, send } = options
-  const batch: TrackingEvent[] = []
-  let flushTimer: NodeJS.Timeout | null = null
+  const { batchSize, flushInterval, send } = options;
+  const batch: TrackingEvent[] = [];
+  let flushTimer: NodeJS.Timeout | null = null;
 
   const flush = async () => {
-    if (batch.length === 0) return
+    if (batch.length === 0) return;
 
-    const eventsToSend = [...batch]
-    batch.length = 0
+    const eventsToSend = [...batch];
+    batch.length = 0;
 
     try {
-      await send(eventsToSend)
+      await send(eventsToSend);
     } catch (error) {
-      console.error('Error sending batch:', error)
+      console.error('Error sending batch:', error);
       // Re-add failed events to batch (simple retry strategy)
-      batch.unshift(...eventsToSend)
+      batch.unshift(...eventsToSend);
     }
-  }
+  };
 
   const scheduleFlush = () => {
     if (flushTimer) {
-      clearTimeout(flushTimer)
+      clearTimeout(flushTimer);
     }
     if (flushInterval) {
       flushTimer = setTimeout(() => {
-        flush().catch(console.error)
-      }, flushInterval)
+        flush().catch(console.error);
+      }, flushInterval);
     }
-  }
+  };
 
   return {
     track: (event: TrackingEvent) => {
-      batch.push(event)
+      batch.push(event);
 
       // Auto-flush if batch is full
       if (batch.length >= batchSize) {
-        flush().catch(console.error)
+        flush().catch(console.error);
       } else {
-        scheduleFlush()
+        scheduleFlush();
       }
     },
     flush: async () => {
       if (flushTimer) {
-        clearTimeout(flushTimer)
-        flushTimer = null
+        clearTimeout(flushTimer);
+        flushTimer = null;
       }
-      await flush()
+      await flush();
     },
-  }
+  };
 }
 
 /**
@@ -277,63 +277,63 @@ export function createBatchBackend(options: {
  */
 export function createFileBackend(options: {
   /** Path to the file */
-  path: string
+  path: string;
 }): TrackingBackend {
   // Note: This requires Node.js fs module
   // Import dynamically to avoid breaking in non-Node environments
-  let fs: typeof import('fs') | null = null
-  let writeStream: ReturnType<typeof import('fs').createWriteStream> | null = null
+  let fs: typeof import('fs') | null = null;
+  let writeStream: ReturnType<typeof import('fs').createWriteStream> | null = null;
 
   const ensureStream = async () => {
     if (!writeStream) {
       try {
-        fs = await import('fs')
-        writeStream = fs.createWriteStream(options.path, { flags: 'a' })
+        fs = await import('fs');
+        writeStream = fs.createWriteStream(options.path, { flags: 'a' });
       } catch (error) {
-        console.error('Failed to create file stream:', error)
-        throw error
+        console.error('Failed to create file stream:', error);
+        throw error;
       }
     }
-    return writeStream
-  }
+    return writeStream;
+  };
 
   return {
     track: async (event: TrackingEvent) => {
       try {
-        const stream = await ensureStream()
-        const line = JSON.stringify(event) + '\n'
-        stream.write(line)
+        const stream = await ensureStream();
+        const line = JSON.stringify(event) + '\n';
+        stream.write(line);
       } catch (error) {
-        console.error('Failed to write event to file:', error)
+        console.error('Failed to write event to file:', error);
       }
     },
     flush: async () => {
       if (writeStream) {
         return new Promise<void>((resolve, reject) => {
           writeStream!.end((error?: Error) => {
-            if (error) reject(error)
-            else resolve()
-          })
-        })
+            if (error) reject(error);
+            else resolve();
+          });
+        });
       }
     },
-  }
+  };
 }
 
 /**
  * Extract a key identifier from event data for logging
  */
 function extractKey(event: TrackingEvent): string {
-  const data = event.data
-  if ('experimentId' in data) return `exp=${data.experimentId}`
-  if ('variantId' in data) return `variant=${data.variantId}`
-  if ('runId' in data) return `run=${data.runId}`
-  return ''
+  const data = event.data;
+  if ('experimentId' in data) return `exp=${data.experimentId}`;
+  if ('variantId' in data) return `variant=${data.variantId}`;
+  if ('runId' in data) return `run=${data.runId}`;
+  return '';
 }
 
 /**
  * Get current tracking configuration
  */
 export function getTrackingConfig(): Readonly<Required<TrackingOptions>> {
-  return { ...trackingConfig }
+  return { ...trackingConfig };
 }

@@ -15,10 +15,10 @@
  */
 
 // Export all types
-export * from './types.js'
+export * from './types.js';
 
 // Export entity definitions (Nouns) as namespace to avoid conflicts with types
-export * as Nouns from './entities/index.js'
+export * as Nouns from './entities/index.js';
 
 // Also export individual entity collections for convenience
 export {
@@ -38,18 +38,18 @@ export {
   AICategories,
   LifecycleEntities,
   LifecycleCategories,
-} from './entities/index.js'
+} from './entities/index.js';
 
 // Export registry
-export { registry } from './registry.js'
+export { registry } from './registry.js';
 
 // Export product constructors
-export { Product, createProduct, registerProduct } from './product.js'
-export { App, Route, State, Auth } from './app.js'
-export { API, Endpoint, APIAuth, RateLimit } from './api.js'
-export { Content, Workflow } from './content.js'
-export { Data, Index, Relationship, Validate } from './data.js'
-export { Dataset } from './dataset.js'
-export { Site, Nav, SEO, Analytics } from './site.js'
-export { MCP, Tool, Resource, Prompt, MCPConfig } from './mcp.js'
-export { SDK, Export, Example } from './sdk.js'
+export { Product, createProduct, registerProduct } from './product.js';
+export { App, Route, State, Auth } from './app.js';
+export { API, Endpoint, APIAuth, RateLimit } from './api.js';
+export { Content, Workflow } from './content.js';
+export { Data, Index, Relationship, Validate } from './data.js';
+export { Dataset } from './dataset.js';
+export { Site, Nav, SEO, Analytics } from './site.js';
+export { MCP, Tool, Resource, Prompt, MCPConfig } from './mcp.js';
+export { SDK, Export, Example } from './sdk.js';

@@ -17,91 +17,91 @@
  * WebSocket message types (Cloudflare AI Gateway protocol)
  */
 export interface UniversalRequest {
-  type: 'universal.create'
+  type: 'universal.create';
   request: {
-    eventId: string
-    provider: string
-    endpoint: string
-    headers?: Record<string, string>
-    query?: Record<string, unknown>
-  }
+    eventId: string;
+    provider: string;
+    endpoint: string;
+    headers?: Record<string, string>;
+    query?: Record<string, unknown>;
+  };
 }
 
 export interface UniversalCreated {
-  type: 'universal.created'
-  eventId: string
+  type: 'universal.created';
+  eventId: string;
   metadata?: {
-    cacheStatus?: string
-    requestId?: string
-  }
+    cacheStatus?: string;
+    requestId?: string;
+  };
   response: {
-    status: number
-    headers?: Record<string, string>
-    body: unknown
-  }
+    status: number;
+    headers?: Record<string, string>;
+    body: unknown;
+  };
 }
 
 export interface UniversalStream {
-  type: 'universal.stream'
-  eventId: string
-  chunk: string | unknown
+  type: 'universal.stream';
+  eventId: string;
+  chunk: string | unknown;
 }
 
 export interface UniversalDone {
-  type: 'universal.done'
-  eventId: string
+  type: 'universal.done';
+  eventId: string;
   metadata?: {
-    cacheStatus?: string
-    requestId?: string
+    cacheStatus?: string;
+    requestId?: string;
     usage?: {
-      promptTokens?: number
-      completionTokens?: number
-      totalTokens?: number
-    }
-  }
+      promptTokens?: number;
+      completionTokens?: number;
+      totalTokens?: number;
+    };
+  };
 }
 
 export interface UniversalError {
-  type: 'universal.error'
-  eventId: string
+  type: 'universal.error';
+  eventId: string;
   error: {
-    message: string
-    code?: string
-  }
+    message: string;
+    code?: string;
+  };
 }
 
-export type GatewayMessage = UniversalCreated | UniversalStream | UniversalDone | UniversalError
+export type GatewayMessage = UniversalCreated | UniversalStream | UniversalDone | UniversalError;
 
 /**
  * Pending request with promise resolvers
  */
 interface PendingRequest {
-  resolve: (response: Response) => void
-  reject: (error: Error) => void
-  streaming: boolean
-  chunks: string[]
-  controller?: ReadableStreamDefaultController<Uint8Array>
+  resolve: (response: Response) => void;
+  reject: (error: Error) => void;
+  streaming: boolean;
+  chunks: string[];
+  controller?: ReadableStreamDefaultController<Uint8Array>;
 }
 
 /**
  * Connection state
  */
-type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'closed'
+type ConnectionState = 'disconnected' | 'connecting' | 'connected' | 'closed';
 
 /**
  * llm.do configuration
  */
 export interface LLMConfig {
   /** llm.do WebSocket URL (default: wss://llm.do/ws) */
-  url?: string
+  url?: string;
   /** Authentication token (DO_TOKEN) */
-  token: string
+  token: string;
   /** Auto-reconnect on disconnect (default: true) */
-  autoReconnect?: boolean
+  autoReconnect?: boolean;
   /** Max reconnect attempts (default: 5) */
-  maxReconnectAttempts?: number
+  maxReconnectAttempts?: number;
   /** Reconnect delay in ms (default: 1000) */
-  reconnectDelay?: number
+  reconnectDelay?: number;
 }
 
 /**
@@ -124,14 +124,14 @@ export interface LLMConfig {
  * ```
  */
 export class LLM {
-  private ws: WebSocket | null = null
-  private state: ConnectionState = 'disconnected'
-  private pendingRequests = new Map<string, PendingRequest>()
-  private connectPromise: Promise<void> | null = null
-  private reconnectAttempts = 0
-  private eventIdCounter = 0
+  private ws: WebSocket | null = null;
+  private state: ConnectionState = 'disconnected';
+  private pendingRequests = new Map<string, PendingRequest>();
+  private connectPromise: Promise<void> | null = null;
+  private reconnectAttempts = 0;
+  private eventIdCounter = 0;
 
-  readonly config: Required<LLMConfig>
+  readonly config: Required<LLMConfig>;
 
   constructor(config: LLMConfig) {
     this.config = {
@@ -139,162 +139,162 @@ export class LLM {
       autoReconnect: true,
       maxReconnectAttempts: 5,
       reconnectDelay: 1000,
-      ...config
-    }
+      ...config,
+    };
   }
 
   /**
    * Get the WebSocket URL
    */
   get wsUrl(): string {
-    return this.config.url
+    return this.config.url;
   }
 
   /**
    * Get current connection state
    */
   get connectionState(): ConnectionState {
-    return this.state
+    return this.state;
   }
 
   /**
    * Check if connected
    */
   get isConnected(): boolean {
-    return this.state === 'connected' && this.ws?.readyState === WebSocket.OPEN
+    return this.state === 'connected' && this.ws?.readyState === WebSocket.OPEN;
   }
 
   /**
    * Connect to llm.do
    */
   async connect(): Promise<void> {
-    if (this.state === 'connected') return
-    if (this.connectPromise) return this.connectPromise
+    if (this.state === 'connected') return;
+    if (this.connectPromise) return this.connectPromise;
 
-    this.connectPromise = this.doConnect()
+    this.connectPromise = this.doConnect();
     try {
-      await this.connectPromise
+      await this.connectPromise;
     } finally {
-      this.connectPromise = null
+      this.connectPromise = null;
     }
   }
 
   private async doConnect(): Promise<void> {
     return new Promise((resolve, reject) => {
-      this.state = 'connecting'
+      this.state = 'connecting';
 
       // Create WebSocket with auth in subprotocol header (browser-compatible)
-      const ws = new WebSocket(this.wsUrl, [`cf-aig-authorization.${this.config.token}`])
+      const ws = new WebSocket(this.wsUrl, [`cf-aig-authorization.${this.config.token}`]);
 
       ws.onopen = () => {
-        this.ws = ws
-        this.state = 'connected'
-        this.reconnectAttempts = 0
-        resolve()
-      }
+        this.ws = ws;
+        this.state = 'connected';
+        this.reconnectAttempts = 0;
+        resolve();
+      };
 
       ws.onerror = (event) => {
-        const error = new Error('WebSocket connection failed')
+        const error = new Error('WebSocket connection failed');
         if (this.state === 'connecting') {
-          reject(error)
+          reject(error);
         }
-      }
+      };
 
       ws.onclose = () => {
-        this.handleDisconnect()
-      }
+        this.handleDisconnect();
+      };
 
       ws.onmessage = (event) => {
-        this.handleMessage(event.data)
-      }
-    })
+        this.handleMessage(event.data);
+      };
+    });
   }
 
   private handleDisconnect(): void {
     // Don't handle if already closed (explicit close() call)
     if (this.state === 'closed') {
-      return
+      return;
     }
 
-    const wasConnected = this.state === 'connected'
-    this.state = 'disconnected'
-    this.ws = null
+    const wasConnected = this.state === 'connected';
+    this.state = 'disconnected';
+    this.ws = null;
 
     // Reject all pending requests
     for (const [eventId, request] of this.pendingRequests) {
-      request.reject(new Error('WebSocket disconnected'))
+      request.reject(new Error('WebSocket disconnected'));
     }
-    this.pendingRequests.clear()
+    this.pendingRequests.clear();
 
     // Auto-reconnect if enabled
     if (wasConnected && this.config.autoReconnect && this.reconnectAttempts < this.config.maxReconnectAttempts) {
-      this.reconnectAttempts++
+      this.reconnectAttempts++;
       setTimeout(() => {
         this.connect().catch(() => {
           // Reconnect failed, will retry
-        })
-      }, this.config.reconnectDelay * this.reconnectAttempts)
+        });
+      }, this.config.reconnectDelay * this.reconnectAttempts);
     }
   }
 
   private handleMessage(data: string): void {
-    let message: GatewayMessage
+    let message: GatewayMessage;
     try {
-      message = JSON.parse(data)
+      message = JSON.parse(data);
     } catch {
-      console.error('Failed to parse gateway message:', data)
-      return
+      console.error('Failed to parse gateway message:', data);
+      return;
     }
 
-    const pending = this.pendingRequests.get(message.eventId)
+    const pending = this.pendingRequests.get(message.eventId);
     if (!pending) {
       // Orphaned message - request may have timed out
-      return
+      return;
     }
 
     switch (message.type) {
       case 'universal.created':
         if (!pending.streaming) {
           // Non-streaming: complete immediately with full response
-          this.pendingRequests.delete(message.eventId)
+          this.pendingRequests.delete(message.eventId);
           const response = new Response(JSON.stringify(message.response.body), {
             status: message.response.status,
-            headers: message.response.headers
-          })
-          pending.resolve(response)
+            headers: message.response.headers,
+          });
+          pending.resolve(response);
         }
-        break
+        break;
 
       case 'universal.stream':
         if (pending.streaming && pending.controller) {
           // Streaming: push chunk to the stream
-          const chunk = typeof message.chunk === 'string' ? message.chunk : JSON.stringify(message.chunk)
-          pending.controller.enqueue(new TextEncoder().encode(chunk))
+          const chunk = typeof message.chunk === 'string' ? message.chunk : JSON.stringify(message.chunk);
+          pending.controller.enqueue(new TextEncoder().encode(chunk));
         } else {
           // Collect chunks for non-streaming mode
-          pending.chunks.push(typeof message.chunk === 'string' ? message.chunk : JSON.stringify(message.chunk))
+          pending.chunks.push(typeof message.chunk === 'string' ? message.chunk : JSON.stringify(message.chunk));
         }
-        break
+        break;
 
       case 'universal.done':
-        this.pendingRequests.delete(message.eventId)
+        this.pendingRequests.delete(message.eventId);
         if (pending.streaming && pending.controller) {
           // Close the stream
-          pending.controller.close()
+          pending.controller.close();
         } else {
           // Complete with collected chunks
-          const body = pending.chunks.join('')
-          pending.resolve(new Response(body, { status: 200 }))
+          const body = pending.chunks.join('');
+          pending.resolve(new Response(body, { status: 200 }));
         }
-        break
+        break;
 
       case 'universal.error':
-        this.pendingRequests.delete(message.eventId)
+        this.pendingRequests.delete(message.eventId);
         if (pending.streaming && pending.controller) {
-          pending.controller.error(new Error(message.error.message))
+          pending.controller.error(new Error(message.error.message));
         }
-        pending.reject(new Error(message.error.message))
-        break
+        pending.reject(new Error(message.error.message));
+        break;
     }
   }
 
@@ -302,32 +302,32 @@ export class LLM {
    * Generate a unique event ID
    */
   private generateEventId(): string {
-    return `evt_${Date.now()}_${++this.eventIdCounter}`
+    return `evt_${Date.now()}_${++this.eventIdCounter}`;
   }
 
   /**
    * Detect provider from URL
    */
   private detectProvider(url: string): string {
-    const urlObj = new URL(url)
-    const host = urlObj.hostname.toLowerCase()
+    const urlObj = new URL(url);
+    const host = urlObj.hostname.toLowerCase();
 
-    if (host.includes('openai.com')) return 'openai'
-    if (host.includes('anthropic.com')) return 'anthropic'
-    if (host.includes('generativelanguage.googleapis.com')) return 'google-ai-studio'
-    if (host.includes('openrouter.ai')) return 'openrouter'
-    if (host.includes('cloudflare.com')) return 'workers-ai'
+    if (host.includes('openai.com')) return 'openai';
+    if (host.includes('anthropic.com')) return 'anthropic';
+    if (host.includes('generativelanguage.googleapis.com')) return 'google-ai-studio';
+    if (host.includes('openrouter.ai')) return 'openrouter';
+    if (host.includes('cloudflare.com')) return 'workers-ai';
 
     // Default to the host as provider
-    return host.split('.')[0] || 'unknown'
+    return host.split('.')[0] || 'unknown';
   }
 
   /**
    * Extract endpoint path from URL
    */
   private extractEndpoint(url: string): string {
-    const urlObj = new URL(url)
-    return urlObj.pathname + urlObj.search
+    const urlObj = new URL(url);
+    return urlObj.pathname + urlObj.search;
   }
 
   /**
@@ -347,51 +347,55 @@ export class LLM {
    */
   async fetch(url: string | URL, init?: RequestInit): Promise<Response> {
     // Ensure connected
-    await this.connect()
+    await this.connect();
 
     if (!this.isConnected) {
-      throw new Error('Not connected to llm.do')
+      throw new Error('Not connected to llm.do');
     }
 
-    const urlString = url.toString()
-    const eventId = this.generateEventId()
-    const provider = this.detectProvider(urlString)
-    const endpoint = this.extractEndpoint(urlString)
+    const urlString = url.toString();
+    const eventId = this.generateEventId();
+    const provider = this.detectProvider(urlString);
+    const endpoint = this.extractEndpoint(urlString);
 
     // Parse headers
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = {};
     if (init?.headers) {
-      const h = init.headers
+      const h = init.headers;
       if (h instanceof Headers) {
-        h.forEach((value, key) => { headers[key] = value })
+        h.forEach((value, key) => {
+          headers[key] = value;
+        });
       } else if (Array.isArray(h)) {
         for (const entry of h) {
           if (entry[0] && entry[1]) {
-            headers[entry[0]] = entry[1]
+            headers[entry[0]] = entry[1];
           }
         }
       } else {
-        Object.assign(headers, h)
+        Object.assign(headers, h);
       }
     }
 
     // Parse body as query payload
-    let query: Record<string, unknown> = {}
+    let query: Record<string, unknown> = {};
     if (init?.body) {
       if (typeof init.body === 'string') {
         try {
-          query = JSON.parse(init.body)
+          query = JSON.parse(init.body);
         } catch {
-          query = { body: init.body }
+          query = { body: init.body };
         }
       } else if (init.body instanceof FormData) {
         // Convert FormData to object
-        init.body.forEach((value, key) => { query[key] = value })
+        init.body.forEach((value, key) => {
+          query[key] = value;
+        });
       }
     }
 
     // Check if this is a streaming request
-    const isStreaming = query.stream === true
+    const isStreaming = query.stream === true;
 
     // Create the WebSocket message
     const message: UniversalRequest = {
@@ -401,45 +405,47 @@ export class LLM {
         provider,
         endpoint,
         headers,
-        query
-      }
-    }
+        query,
+      },
+    };
 
     return new Promise((resolve, reject) => {
       if (isStreaming) {
         // Create a readable stream for streaming responses
-        let controller: ReadableStreamDefaultController<Uint8Array>
+        let controller: ReadableStreamDefaultController<Uint8Array>;
         const stream = new ReadableStream<Uint8Array>({
           start(c) {
-            controller = c
-          }
-        })
+            controller = c;
+          },
+        });
 
         this.pendingRequests.set(eventId, {
           resolve: () => {}, // Not used for streaming
           reject,
           streaming: true,
           chunks: [],
-          controller: controller!
-        })
+          controller: controller!,
+        });
 
         // Return the streaming response immediately
-        resolve(new Response(stream, {
-          status: 200,
-          headers: { 'Content-Type': 'text/event-stream' }
-        }))
+        resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { 'Content-Type': 'text/event-stream' },
+          })
+        );
       } else {
         this.pendingRequests.set(eventId, {
           resolve,
           reject,
           streaming: false,
-          chunks: []
-        })
+          chunks: [],
+        });
       }
 
       // Send the request
-      this.ws!.send(JSON.stringify(message))
-    })
+      this.ws!.send(JSON.stringify(message));
+    });
   }
 
   /**
@@ -449,29 +455,29 @@ export class LLM {
    * in AI SDK provider configurations.
    */
   createFetch(): typeof fetch {
-    return this.fetch.bind(this) as typeof fetch
+    return this.fetch.bind(this) as typeof fetch;
   }
 
   /**
    * Close the WebSocket connection
    */
   close(): void {
-    this.state = 'closed'
+    this.state = 'closed';
     if (this.ws) {
-      this.ws.close()
-      this.ws = null
+      this.ws.close();
+      this.ws = null;
     }
 
     // Reject all pending requests
     for (const [eventId, request] of this.pendingRequests) {
-      request.reject(new Error('Connection closed'))
+      request.reject(new Error('Connection closed'));
     }
-    this.pendingRequests.clear()
+    this.pendingRequests.clear();
   }
 }
 
 // Singleton instance management
-let defaultLLM: LLM | null = null
+let defaultLLM: LLM | null = null;
 
 /**
  * Get or create the default llm.do connection
@@ -489,23 +495,23 @@ let defaultLLM: LLM | null = null
  */
 export function getLLM(config?: LLMConfig): LLM {
   if (config) {
-    return new LLM(config)
+    return new LLM(config);
   }
 
   if (defaultLLM) {
-    return defaultLLM
+    return defaultLLM;
   }
 
   // Get config from environment
-  const url = process.env.LLM_URL || 'wss://llm.do/ws'
-  const token = process.env.DO_TOKEN
+  const url = process.env.LLM_URL || 'wss://llm.do/ws';
+  const token = process.env.DO_TOKEN;
 
   if (!token) {
-    throw new Error('llm.do requires DO_TOKEN environment variable')
+    throw new Error('llm.do requires DO_TOKEN environment variable');
   }
 
-  defaultLLM = new LLM({ url, token })
-  return defaultLLM
+  defaultLLM = new LLM({ url, token });
+  return defaultLLM;
 }
 
 /**
@@ -527,6 +533,6 @@ export function getLLM(config?: LLMConfig): LLM {
  * ```
  */
 export function createLLMFetch(config?: LLMConfig): typeof fetch {
-  const llm = config ? new LLM(config) : getLLM()
-  return llm.createFetch()
+  const llm = config ? new LLM(config) : getLLM();
+  return llm.createFetch();
 }

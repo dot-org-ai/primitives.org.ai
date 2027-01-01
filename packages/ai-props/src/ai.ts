@@ -7,14 +7,9 @@
  * @packageDocumentation
  */
 
-import type { SimpleSchema } from 'ai-functions'
-import type {
-  PropSchema,
-  AIComponentOptions,
-  AIComponent,
-  AIPropsConfig,
-} from './types.js'
-import { generateProps, mergeWithGenerated } from './generate.js'
+import type { SimpleSchema } from 'ai-functions';
+import type { PropSchema, AIComponentOptions, AIComponent, AIPropsConfig } from './types.js';
+import { generateProps, mergeWithGenerated } from './generate.js';
 
 /**
  * Create an AI-powered component wrapper
@@ -42,54 +37,44 @@ import { generateProps, mergeWithGenerated } from './generate.js'
  * const props2 = await UserCard({ name: 'John Doe' })
  * ```
  */
-export function AI<P extends Record<string, unknown>>(
-  options: AIComponentOptions<P>
-): AIComponent<P> {
-  const { schema, defaults = {}, required = [], exclude = [], config = {} } = options
+export function AI<P extends Record<string, unknown>>(options: AIComponentOptions<P>): AIComponent<P> {
+  const { schema, defaults = {}, required = [], exclude = [], config = {} } = options;
 
   // Build filtered schema (exclude specified props)
-  const filteredSchema = filterSchema(schema, exclude as string[])
+  const filteredSchema = filterSchema(schema, exclude as string[]);
 
   /**
    * The AI component function
    */
   const aiComponent = async (partialProps: Partial<P>): Promise<P> => {
     // Merge with defaults
-    const propsWithDefaults = { ...defaults, ...partialProps }
+    const propsWithDefaults = { ...defaults, ...partialProps };
 
     // Check if all required props are provided
-    const missingRequired = (required as string[]).filter(
-      key => propsWithDefaults[key as keyof P] === undefined
-    )
+    const missingRequired = (required as string[]).filter((key) => propsWithDefaults[key as keyof P] === undefined);
     if (missingRequired.length > 0) {
-      throw new Error(
-        `Missing required props: ${missingRequired.join(', ')}`
-      )
+      throw new Error(`Missing required props: ${missingRequired.join(', ')}`);
     }
 
     // Generate missing props
-    const fullProps = await mergeWithGenerated<P>(
-      filteredSchema,
-      propsWithDefaults as Partial<P>,
-      {
-        model: config.model,
-        system: config.system,
-      }
-    )
+    const fullProps = await mergeWithGenerated<P>(filteredSchema, propsWithDefaults as Partial<P>, {
+      model: config.model,
+      system: config.system,
+    });
 
-    return fullProps
-  }
+    return fullProps;
+  };
 
   // Attach metadata
-  aiComponent.schema = schema
-  aiComponent.config = config
+  aiComponent.schema = schema;
+  aiComponent.config = config;
 
   // Attach helper method
   aiComponent.generateProps = async (context?: Partial<P>): Promise<P> => {
-    return aiComponent(context || {})
-  }
+    return aiComponent(context || {});
+  };
 
-  return aiComponent as AIComponent<P>
+  return aiComponent as AIComponent<P>;
 }
 
 /**
@@ -97,16 +82,16 @@ export function AI<P extends Record<string, unknown>>(
  */
 function filterSchema(schema: PropSchema, exclude: string[]): PropSchema {
   if (typeof schema === 'string') {
-    return schema
+    return schema;
   }
 
-  const filtered: Record<string, unknown> = {}
+  const filtered: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(schema)) {
     if (!exclude.includes(key)) {
-      filtered[key] = value
+      filtered[key] = value;
     }
   }
-  return filtered as SimpleSchema
+  return filtered as SimpleSchema;
 }
 
 /**
@@ -127,10 +112,8 @@ function filterSchema(schema: PropSchema, exclude: string[]): PropSchema {
  * })
  * ```
  */
-export function createAIComponent<P extends Record<string, unknown>>(
-  options: AIComponentOptions<P>
-): AIComponent<P> {
-  return AI<P>(options)
+export function createAIComponent<P extends Record<string, unknown>>(options: AIComponentOptions<P>): AIComponent<P> {
+  return AI<P>(options);
 }
 
 /**
@@ -145,10 +128,8 @@ export function createAIComponent<P extends Record<string, unknown>>(
  * })
  * ```
  */
-export function definePropsSchema<T extends Record<string, string | SimpleSchema>>(
-  schema: T
-): T {
-  return schema
+export function definePropsSchema<T extends Record<string, string | SimpleSchema>>(schema: T): T {
+  return schema;
 }
 
 /**
@@ -167,10 +148,8 @@ export function definePropsSchema<T extends Record<string, string | SimpleSchema
  * ])
  * ```
  */
-export function createComponentFactory<P extends Record<string, unknown>>(
-  options: AIComponentOptions<P>
-) {
-  const component = AI<P>(options)
+export function createComponentFactory<P extends Record<string, unknown>>(options: AIComponentOptions<P>) {
+  const component = AI<P>(options);
 
   return {
     component,
@@ -185,20 +164,17 @@ export function createComponentFactory<P extends Record<string, unknown>>(
      * Generate multiple instances
      */
     generateMany: async (contexts: Partial<P>[]): Promise<P[]> => {
-      return Promise.all(contexts.map(ctx => component(ctx)))
+      return Promise.all(contexts.map((ctx) => component(ctx)));
     },
 
     /**
      * Generate with specific overrides
      */
-    generateWith: async (
-      context: Partial<P>,
-      overrides: Partial<P>
-    ): Promise<P> => {
-      const generated = await component(context)
-      return { ...generated, ...overrides }
+    generateWith: async (context: Partial<P>, overrides: Partial<P>): Promise<P> => {
+      const generated = await component(context);
+      return { ...generated, ...overrides };
     },
-  }
+  };
 }
 
 /**
@@ -221,44 +197,39 @@ export function createComponentFactory<P extends Record<string, unknown>>(
  * })
  * ```
  */
-export function composeAIComponents<
-  T extends Record<string, AIComponentOptions<Record<string, unknown>>>
->(
+export function composeAIComponents<T extends Record<string, AIComponentOptions<Record<string, unknown>>>>(
   components: T
 ): AIComponent<{
-  [K in keyof T]: T[K] extends AIComponentOptions<infer P> ? P : never
+  [K in keyof T]: T[K] extends AIComponentOptions<infer P> ? P : never;
 }> {
   type ResultProps = {
-    [K in keyof T]: T[K] extends AIComponentOptions<infer P> ? P : never
-  }
+    [K in keyof T]: T[K] extends AIComponentOptions<infer P> ? P : never;
+  };
 
-  const aiComponent = async (
-    partialProps: Partial<ResultProps>
-  ): Promise<ResultProps> => {
-    const results: Record<string, unknown> = {}
+  const aiComponent = async (partialProps: Partial<ResultProps>): Promise<ResultProps> => {
+    const results: Record<string, unknown> = {};
 
     // Generate each component's props
     await Promise.all(
       Object.entries(components).map(async ([key, options]) => {
-        const component = AI(options as AIComponentOptions<Record<string, unknown>>)
-        const partial = (partialProps as Record<string, unknown>)[key] || {}
-        results[key] = await component(partial as Partial<Record<string, unknown>>)
+        const component = AI(options as AIComponentOptions<Record<string, unknown>>);
+        const partial = (partialProps as Record<string, unknown>)[key] || {};
+        results[key] = await component(partial as Partial<Record<string, unknown>>);
       })
-    )
+    );
 
-    return results as ResultProps
-  }
+    return results as ResultProps;
+  };
 
   // Compose schemas
-  const composedSchema: Record<string, unknown> = {}
+  const composedSchema: Record<string, unknown> = {};
   for (const [key, options] of Object.entries(components)) {
-    composedSchema[key] = options.schema
+    composedSchema[key] = options.schema;
   }
 
-  aiComponent.schema = composedSchema as PropSchema
-  aiComponent.config = {}
-  aiComponent.generateProps = (context?: Partial<ResultProps>) =>
-    aiComponent(context || {})
+  aiComponent.schema = composedSchema as PropSchema;
+  aiComponent.config = {};
+  aiComponent.generateProps = (context?: Partial<ResultProps>) => aiComponent(context || {});
 
-  return aiComponent as AIComponent<ResultProps>
+  return aiComponent as AIComponent<ResultProps>;
 }

@@ -4,13 +4,13 @@
  * Covers MCP server creation and helper functions.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { MCP, Tool, Resource, Prompt, MCPConfig, registry } from '../src/index.js'
+import { describe, it, expect, beforeEach } from 'vitest';
+import { MCP, Tool, Resource, Prompt, MCPConfig, registry } from '../src/index.js';
 
 describe('MCP', () => {
   beforeEach(() => {
-    registry.clear()
-  })
+    registry.clear();
+  });
 
   describe('MCP creation', () => {
     it('creates an MCP with basic config', () => {
@@ -19,12 +19,12 @@ describe('MCP', () => {
         name: 'My MCP Server',
         description: 'Custom MCP server',
         version: '1.0.0',
-      })
+      });
 
-      expect(mcp.id).toBe('my-mcp')
-      expect(mcp.name).toBe('My MCP Server')
-      expect(mcp.type).toBe('mcp')
-    })
+      expect(mcp.id).toBe('my-mcp');
+      expect(mcp.name).toBe('My MCP Server');
+      expect(mcp.type).toBe('mcp');
+    });
 
     it('creates an MCP with transport', () => {
       const mcp = MCP({
@@ -33,10 +33,10 @@ describe('MCP', () => {
         description: 'MCP with stdio',
         version: '1.0.0',
         transport: 'stdio',
-      })
+      });
 
-      expect(mcp.transport).toBe('stdio')
-    })
+      expect(mcp.transport).toBe('stdio');
+    });
 
     it('creates an MCP with tools', () => {
       const mcp = MCP({
@@ -53,11 +53,11 @@ describe('MCP', () => {
             path: 'File path to read',
           }),
         ],
-      })
+      });
 
-      expect(mcp.tools).toHaveLength(2)
-      expect(mcp.tools?.[0]?.name).toBe('searchFiles')
-    })
+      expect(mcp.tools).toHaveLength(2);
+      expect(mcp.tools?.[0]?.name).toBe('searchFiles');
+    });
 
     it('creates an MCP with resources', () => {
       const mcp = MCP({
@@ -65,14 +65,12 @@ describe('MCP', () => {
         name: 'Resource MCP',
         description: 'MCP with resources',
         version: '1.0.0',
-        resources: [
-          Resource('file://', 'Project Files', 'Access to project files'),
-        ],
-      })
+        resources: [Resource('file://', 'Project Files', 'Access to project files')],
+      });
 
-      expect(mcp.resources).toHaveLength(1)
-      expect(mcp.resources?.[0]?.uri).toBe('file://')
-    })
+      expect(mcp.resources).toHaveLength(1);
+      expect(mcp.resources?.[0]?.uri).toBe('file://');
+    });
 
     it('creates an MCP with prompts', () => {
       const mcp = MCP({
@@ -80,14 +78,12 @@ describe('MCP', () => {
         name: 'Prompt MCP',
         description: 'MCP with prompts',
         version: '1.0.0',
-        prompts: [
-          Prompt('codeReview', 'Review code', 'Review the following code:\n\n{{code}}'),
-        ],
-      })
+        prompts: [Prompt('codeReview', 'Review code', 'Review the following code:\n\n{{code}}')],
+      });
 
-      expect(mcp.prompts).toHaveLength(1)
-      expect(mcp.prompts?.[0]?.name).toBe('codeReview')
-    })
+      expect(mcp.prompts).toHaveLength(1);
+      expect(mcp.prompts?.[0]?.name).toBe('codeReview');
+    });
 
     it('creates an MCP with config', () => {
       const mcp = MCP({
@@ -99,10 +95,10 @@ describe('MCP', () => {
           port: 3000,
           host: 'localhost',
         },
-      })
+      });
 
-      expect(mcp.config?.port).toBe(3000)
-    })
+      expect(mcp.config?.port).toBe(3000);
+    });
 
     it('registers MCP automatically', () => {
       MCP({
@@ -110,32 +106,37 @@ describe('MCP', () => {
         name: 'Auto Registered',
         description: 'Automatically registered',
         version: '1.0.0',
-      })
+      });
 
-      expect(registry.get('auto-registered')).toBeDefined()
-    })
-  })
+      expect(registry.get('auto-registered')).toBeDefined();
+    });
+  });
 
   describe('Tool helper', () => {
     it('creates a basic tool', () => {
       const tool = Tool('myTool', 'My tool description', {
         param1: 'First parameter',
         param2: 'Second parameter',
-      })
+      });
 
-      expect(tool.name).toBe('myTool')
-      expect(tool.description).toBe('My tool description')
-      expect(tool.inputSchema).toHaveProperty('param1')
-    })
+      expect(tool.name).toBe('myTool');
+      expect(tool.description).toBe('My tool description');
+      expect(tool.inputSchema).toHaveProperty('param1');
+    });
 
     it('creates a tool with handler', () => {
-      const handler = async (input: unknown) => ({ result: 'done' })
-      const tool = Tool('handlerTool', 'Tool with handler', {
-        input: 'Input value',
-      }, handler)
+      const handler = async (input: unknown) => ({ result: 'done' });
+      const tool = Tool(
+        'handlerTool',
+        'Tool with handler',
+        {
+          input: 'Input value',
+        },
+        handler
+      );
 
-      expect(tool.handler).toBe(handler)
-    })
+      expect(tool.handler).toBe(handler);
+    });
 
     it('creates a tool with complex schema', () => {
       const tool = Tool('complexTool', 'Tool with complex schema', {
@@ -144,77 +145,59 @@ describe('MCP', () => {
           limit: 'Maximum results (number)',
           offset: 'Result offset (number)',
         },
-      })
+      });
 
-      expect(tool.inputSchema?.query).toBe('Search query (required)')
-      expect(tool.inputSchema?.options).toHaveProperty('limit')
-    })
-  })
+      expect(tool.inputSchema?.query).toBe('Search query (required)');
+      expect(tool.inputSchema?.options).toHaveProperty('limit');
+    });
+  });
 
   describe('Resource helper', () => {
     it('creates a basic resource', () => {
-      const resource = Resource(
-        'file://project',
-        'Project Files',
-        'Access to all project files'
-      )
+      const resource = Resource('file://project', 'Project Files', 'Access to all project files');
 
-      expect(resource.uri).toBe('file://project')
-      expect(resource.name).toBe('Project Files')
-      expect(resource.description).toBe('Access to all project files')
-    })
+      expect(resource.uri).toBe('file://project');
+      expect(resource.name).toBe('Project Files');
+      expect(resource.description).toBe('Access to all project files');
+    });
 
     it('creates a resource with mimeType', () => {
-      const resource = Resource(
-        'file://config.json',
-        'Config',
-        'Configuration file',
-        'application/json'
-      )
+      const resource = Resource('file://config.json', 'Config', 'Configuration file', 'application/json');
 
-      expect(resource.mimeType).toBe('application/json')
-    })
-  })
+      expect(resource.mimeType).toBe('application/json');
+    });
+  });
 
   describe('Prompt helper', () => {
     it('creates a basic prompt', () => {
-      const prompt = Prompt(
-        'summarize',
-        'Summarize text',
-        'Summarize the following:\n\n{{text}}'
-      )
+      const prompt = Prompt('summarize', 'Summarize text', 'Summarize the following:\n\n{{text}}');
 
-      expect(prompt.name).toBe('summarize')
-      expect(prompt.description).toBe('Summarize text')
-      expect(prompt.template).toContain('{{text}}')
-    })
+      expect(prompt.name).toBe('summarize');
+      expect(prompt.description).toBe('Summarize text');
+      expect(prompt.template).toContain('{{text}}');
+    });
 
     it('creates a prompt with arguments', () => {
-      const prompt = Prompt(
-        'translate',
-        'Translate text',
-        'Translate {{text}} to {{language}}',
-        {
-          text: 'Text to translate',
-          language: 'Target language',
-        }
-      )
+      const prompt = Prompt('translate', 'Translate text', 'Translate {{text}} to {{language}}', {
+        text: 'Text to translate',
+        language: 'Target language',
+      });
 
-      expect(prompt.arguments).toHaveProperty('text')
-      expect(prompt.arguments).toHaveProperty('language')
-    })
-  })
+      expect(prompt.arguments).toHaveProperty('text');
+      expect(prompt.arguments).toHaveProperty('language');
+    });
+  });
 
   describe('MCPConfig helper', () => {
     it('creates MCP config', () => {
       const config = MCPConfig({
         port: 3000,
         host: 'localhost',
-      })
+      });
 
-      expect(config.port).toBe(3000)
-      expect(config.host).toBe('localhost')
-    })
+      expect(config.port).toBe(3000);
+      expect(config.host).toBe('localhost');
+    });
 
     it('creates MCP config with auth', () => {
       const config = MCPConfig({
@@ -222,9 +205,9 @@ describe('MCP', () => {
           type: 'bearer',
           token: 'secret-token',
         },
-      })
+      });
 
-      expect(config.auth?.type).toBe('bearer')
-    })
-  })
-})
+      expect(config.auth?.type).toBe('bearer');
+    });
+  });
+});

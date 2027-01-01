@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Calendar
@@ -84,34 +84,10 @@ export const Calendar: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'share',
-    'unshare',
-    'subscribe',
-    'unsubscribe',
-    'export',
-    'import',
-    'sync',
-    'setColor',
-    'setTimezone',
-  ],
+  actions: ['create', 'update', 'delete', 'share', 'unshare', 'subscribe', 'unsubscribe', 'export', 'import', 'sync', 'setColor', 'setTimezone'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'shared',
-    'unshared',
-    'subscribed',
-    'unsubscribed',
-    'exported',
-    'imported',
-    'synced',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'shared', 'unshared', 'subscribed', 'unsubscribed', 'exported', 'imported', 'synced'],
+};
 
 /**
  * Event entity
@@ -302,7 +278,7 @@ export const Event: Noun = {
     'started',
     'ended',
   ],
-}
+};
 
 // =============================================================================
 // Task Management
@@ -523,7 +499,7 @@ export const Task: Noun = {
     'commented',
     'archived',
   ],
-}
+};
 
 /**
  * Checklist entity
@@ -614,7 +590,7 @@ export const Checklist: Noun = {
     'completed',
     'duplicated',
   ],
-}
+};
 
 // =============================================================================
 // Note Taking
@@ -803,7 +779,7 @@ export const Note: Noun = {
     'moved',
     'merged',
   ],
-}
+};
 
 /**
  * Notebook entity
@@ -888,36 +864,10 @@ export const Notebook: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'rename',
-    'share',
-    'unshare',
-    'move',
-    'duplicate',
-    'export',
-    'import',
-    'merge',
-    'archive',
-  ],
+  actions: ['create', 'update', 'delete', 'rename', 'share', 'unshare', 'move', 'duplicate', 'export', 'import', 'merge', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'renamed',
-    'shared',
-    'unshared',
-    'moved',
-    'duplicated',
-    'exported',
-    'imported',
-    'merged',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'renamed', 'shared', 'unshared', 'moved', 'duplicated', 'exported', 'imported', 'merged', 'archived'],
+};
 
 // =============================================================================
 // Reminders and Bookmarks
@@ -1046,32 +996,10 @@ export const Reminder: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'complete',
-    'uncomplete',
-    'snooze',
-    'dismiss',
-    'trigger',
-    'reschedule',
-    'duplicate',
-  ],
+  actions: ['create', 'update', 'delete', 'complete', 'uncomplete', 'snooze', 'dismiss', 'trigger', 'reschedule', 'duplicate'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'completed',
-    'uncompleted',
-    'snoozed',
-    'dismissed',
-    'triggered',
-    'rescheduled',
-    'duplicated',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'completed', 'uncompleted', 'snoozed', 'dismissed', 'triggered', 'rescheduled', 'duplicated'],
+};
 
 /**
  * Bookmark entity
@@ -1235,7 +1163,7 @@ export const Bookmark: Noun = {
     'exported',
     'imported',
   ],
-}
+};
 
 // =============================================================================
 // Availability
@@ -1347,31 +1275,10 @@ export const Availability: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'activate',
-    'deactivate',
-    'setDefault',
-    'addOverride',
-    'removeOverride',
-    'blockDate',
-    'unblockDate',
-  ],
+  actions: ['create', 'update', 'delete', 'activate', 'deactivate', 'setDefault', 'addOverride', 'removeOverride', 'blockDate', 'unblockDate'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'activated',
-    'deactivated',
-    'overrideAdded',
-    'overrideRemoved',
-    'dateBlocked',
-    'dateUnblocked',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'activated', 'deactivated', 'overrideAdded', 'overrideRemoved', 'dateBlocked', 'dateUnblocked'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1397,7 +1304,7 @@ export const ProductivityEntities = {
   // Reminders and Bookmarks
   Reminder,
   Bookmark,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1408,4 +1315,4 @@ export const ProductivityCategories = {
   notes: ['Note', 'Notebook'],
   reminders: ['Reminder'],
   bookmarks: ['Bookmark'],
-} as const
+} as const;

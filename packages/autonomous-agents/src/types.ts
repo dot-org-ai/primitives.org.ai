@@ -5,49 +5,49 @@
  * within a company boundary using the digital-workers interface.
  */
 
-import type { AIFunctionDefinition, AIGenerateOptions, SimpleSchema } from 'ai-functions'
+import type { AIFunctionDefinition, AIGenerateOptions, SimpleSchema } from 'ai-functions';
 
 // Re-export for use in other files
-export type { AIFunctionDefinition }
+export type { AIFunctionDefinition };
 
 /**
  * Agent execution mode determines how the agent processes tasks
  */
-export type AgentMode = 'autonomous' | 'supervised' | 'manual'
+export type AgentMode = 'autonomous' | 'supervised' | 'manual';
 
 /**
  * Agent status during execution
  */
-export type AgentStatus = 'idle' | 'thinking' | 'acting' | 'waiting' | 'completed' | 'error'
+export type AgentStatus = 'idle' | 'thinking' | 'acting' | 'waiting' | 'completed' | 'error';
 
 /**
  * Priority levels for tasks and decisions
  */
-export type Priority = 'low' | 'medium' | 'high' | 'urgent'
+export type Priority = 'low' | 'medium' | 'high' | 'urgent';
 
 /**
  * Decision approval status
  */
-export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired'
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired';
 
 /**
  * Role definition for an agent or human worker
  */
 export interface Role {
   /** Unique role identifier */
-  id: string
+  id: string;
   /** Role name (e.g., "Product Manager", "Software Engineer") */
-  name: string
+  name: string;
   /** Role description and responsibilities */
-  description: string
+  description: string;
   /** Skills and capabilities required for this role */
-  skills: string[]
+  skills: string[];
   /** Permissions and access levels */
-  permissions?: string[]
+  permissions?: string[];
   /** Tools available to this role */
-  tools?: AIFunctionDefinition[]
+  tools?: AIFunctionDefinition[];
   /** Expected outputs from this role */
-  outputs?: string[]
+  outputs?: string[];
 }
 
 /**
@@ -55,19 +55,19 @@ export interface Role {
  */
 export interface Team {
   /** Unique team identifier */
-  id: string
+  id: string;
   /** Team name */
-  name: string
+  name: string;
   /** Team description and purpose */
-  description?: string
+  description?: string;
   /** Team members (agents and humans) */
-  members: TeamMember[]
+  members: TeamMember[];
   /** Team goals */
-  goals?: Goal[]
+  goals?: Goal[];
   /** Shared context for the team */
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>;
   /** Communication channels */
-  channels?: CommunicationChannel[]
+  channels?: CommunicationChannel[];
 }
 
 /**
@@ -75,17 +75,17 @@ export interface Team {
  */
 export interface TeamMember {
   /** Member ID (agent or human) */
-  id: string
+  id: string;
   /** Member name */
-  name: string
+  name: string;
   /** Member role on the team */
-  role: Role
+  role: Role;
   /** Member type */
-  type: 'agent' | 'human'
+  type: 'agent' | 'human';
   /** Member status */
-  status?: 'active' | 'inactive' | 'away'
+  status?: 'active' | 'inactive' | 'away';
   /** Member availability */
-  availability?: 'available' | 'busy' | 'offline'
+  availability?: 'available' | 'busy' | 'offline';
 }
 
 /**
@@ -93,11 +93,11 @@ export interface TeamMember {
  */
 export interface CommunicationChannel {
   /** Channel identifier */
-  id: string
+  id: string;
   /** Channel type */
-  type: 'slack' | 'email' | 'web' | 'sms' | 'custom'
+  type: 'slack' | 'email' | 'web' | 'sms' | 'custom';
   /** Channel configuration */
-  config: Record<string, unknown>
+  config: Record<string, unknown>;
 }
 
 /**
@@ -105,23 +105,23 @@ export interface CommunicationChannel {
  */
 export interface Goal {
   /** Unique goal identifier */
-  id: string
+  id: string;
   /** Goal description */
-  description: string
+  description: string;
   /** Target outcome or metric */
-  target: string | number
+  target: string | number;
   /** Current progress */
-  progress?: string | number
+  progress?: string | number;
   /** Goal deadline */
-  deadline?: Date
+  deadline?: Date;
   /** Goal priority */
-  priority?: Priority
+  priority?: Priority;
   /** Goal status */
-  status?: 'active' | 'completed' | 'blocked' | 'cancelled'
+  status?: 'active' | 'completed' | 'blocked' | 'cancelled';
   /** Sub-goals */
-  subgoals?: Goal[]
+  subgoals?: Goal[];
   /** Success criteria */
-  successCriteria?: string[]
+  successCriteria?: string[];
 }
 
 /**
@@ -129,33 +129,33 @@ export interface Goal {
  */
 export interface AgentConfig {
   /** Agent name */
-  name: string
+  name: string;
   /** Agent description and purpose */
-  description?: string
+  description?: string;
   /** Agent role */
-  role: Role
+  role: Role;
   /** Agent execution mode */
-  mode?: AgentMode
+  mode?: AgentMode;
   /** Agent goals */
-  goals?: Goal[]
+  goals?: Goal[];
   /** Agent tools (functions) */
-  tools?: AIFunctionDefinition[]
+  tools?: AIFunctionDefinition[];
   /** Agent memory/context */
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>;
   /** Model to use for agent reasoning */
-  model?: string
+  model?: string;
   /** System prompt for the agent */
-  system?: string
+  system?: string;
   /** Maximum iterations per task */
-  maxIterations?: number
+  maxIterations?: number;
   /** Temperature for AI generation */
-  temperature?: number
+  temperature?: number;
   /** Team the agent belongs to */
-  team?: Team
+  team?: Team;
   /** Approval requirements */
-  requiresApproval?: boolean
+  requiresApproval?: boolean;
   /** Human supervisor (for supervised mode) */
-  supervisor?: string
+  supervisor?: string;
 }
 
 /**
@@ -163,44 +163,44 @@ export interface AgentConfig {
  */
 export interface Agent {
   /** Agent configuration */
-  config: AgentConfig
+  config: AgentConfig;
   /** Agent current status */
-  status: AgentStatus
+  status: AgentStatus;
   /** Agent state/memory */
-  state: Record<string, unknown>
+  state: Record<string, unknown>;
 
   /** Execute a task */
-  do: <TResult = unknown>(task: string, context?: unknown) => Promise<TResult>
+  do: <TResult = unknown>(task: string, context?: unknown) => Promise<TResult>;
 
   /** Ask a question */
-  ask: <TResult = unknown>(question: string, context?: unknown) => Promise<TResult>
+  ask: <TResult = unknown>(question: string, context?: unknown) => Promise<TResult>;
 
   /** Make a decision */
-  decide: <T extends string>(options: T[], context?: string) => Promise<T>
+  decide: <T extends string>(options: T[], context?: string) => Promise<T>;
 
   /** Request approval */
-  approve: <TResult = unknown>(request: ApprovalRequest) => Promise<ApprovalResult<TResult>>
+  approve: <TResult = unknown>(request: ApprovalRequest) => Promise<ApprovalResult<TResult>>;
 
   /** Generate content */
-  generate: (options: AIGenerateOptions) => Promise<unknown>
+  generate: (options: AIGenerateOptions) => Promise<unknown>;
 
   /** Type checking/validation */
-  is: (value: unknown, type: string | SimpleSchema) => Promise<boolean>
+  is: (value: unknown, type: string | SimpleSchema) => Promise<boolean>;
 
   /** Send notification */
-  notify: (message: string, channel?: string) => Promise<void>
+  notify: (message: string, channel?: string) => Promise<void>;
 
   /** Update agent state */
-  setState: (key: string, value: unknown) => void
+  setState: (key: string, value: unknown) => void;
 
   /** Get agent state */
-  getState: <T = unknown>(key: string) => T | undefined
+  getState: <T = unknown>(key: string) => T | undefined;
 
   /** Get agent history */
-  getHistory: () => AgentHistoryEntry[]
+  getHistory: () => AgentHistoryEntry[];
 
   /** Reset agent state */
-  reset: () => void
+  reset: () => void;
 }
 
 /**
@@ -208,21 +208,21 @@ export interface Agent {
  */
 export interface ApprovalRequest {
   /** Request title/summary */
-  title: string
+  title: string;
   /** Detailed description */
-  description: string
+  description: string;
   /** Data to be approved */
-  data: unknown
+  data: unknown;
   /** Priority level */
-  priority?: Priority
+  priority?: Priority;
   /** Approver (user ID, email, or role) */
-  approver?: string
+  approver?: string;
   /** Timeout in milliseconds */
-  timeout?: number
+  timeout?: number;
   /** Channel for approval request */
-  channel?: 'slack' | 'email' | 'web' | 'sms' | 'custom'
+  channel?: 'slack' | 'email' | 'web' | 'sms' | 'custom';
   /** Expected response schema */
-  responseSchema?: SimpleSchema
+  responseSchema?: SimpleSchema;
 }
 
 /**
@@ -230,15 +230,15 @@ export interface ApprovalRequest {
  */
 export interface ApprovalResult<T = unknown> {
   /** Approval status */
-  status: ApprovalStatus
+  status: ApprovalStatus;
   /** Response data */
-  response?: T
+  response?: T;
   /** Who approved/rejected */
-  approver?: string
+  approver?: string;
   /** When the decision was made */
-  timestamp?: Date
+  timestamp?: Date;
   /** Optional notes */
-  notes?: string
+  notes?: string;
 }
 
 /**
@@ -246,19 +246,19 @@ export interface ApprovalResult<T = unknown> {
  */
 export interface AgentHistoryEntry {
   /** Timestamp */
-  timestamp: Date
+  timestamp: Date;
   /** Action type */
-  type: 'task' | 'question' | 'decision' | 'approval' | 'notification' | 'error'
+  type: 'task' | 'question' | 'decision' | 'approval' | 'notification' | 'error';
   /** Action description */
-  action: string
+  action: string;
   /** Input data */
-  input?: unknown
+  input?: unknown;
   /** Output result */
-  output?: unknown
+  output?: unknown;
   /** Error if any */
-  error?: string
+  error?: string;
   /** Duration in milliseconds */
-  duration?: number
+  duration?: number;
 }
 
 /**
@@ -266,23 +266,23 @@ export interface AgentHistoryEntry {
  */
 export interface KPI {
   /** KPI identifier */
-  id: string
+  id: string;
   /** KPI name */
-  name: string
+  name: string;
   /** KPI description */
-  description?: string
+  description?: string;
   /** Current value */
-  value: number | string
+  value: number | string;
   /** Target value */
-  target?: number | string
+  target?: number | string;
   /** Unit of measurement */
-  unit?: string
+  unit?: string;
   /** Measurement frequency */
-  frequency?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+  frequency?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
   /** Trend direction */
-  trend?: 'up' | 'down' | 'stable'
+  trend?: 'up' | 'down' | 'stable';
   /** Historical data */
-  history?: Array<{ timestamp: Date; value: number | string }>
+  history?: Array<{ timestamp: Date; value: number | string }>;
 }
 
 /**
@@ -290,21 +290,21 @@ export interface KPI {
  */
 export interface OKR {
   /** OKR identifier */
-  id: string
+  id: string;
   /** Objective statement */
-  objective: string
+  objective: string;
   /** Objective description */
-  description?: string
+  description?: string;
   /** Key results */
-  keyResults: KeyResult[]
+  keyResults: KeyResult[];
   /** Time period */
-  period?: string
+  period?: string;
   /** Owner (agent, team, or person) */
-  owner?: string
+  owner?: string;
   /** Status */
-  status?: 'active' | 'completed' | 'at-risk' | 'cancelled'
+  status?: 'active' | 'completed' | 'at-risk' | 'cancelled';
   /** Overall progress (0-100) */
-  progress?: number
+  progress?: number;
 }
 
 /**
@@ -312,19 +312,19 @@ export interface OKR {
  */
 export interface KeyResult {
   /** Key result identifier */
-  id: string
+  id: string;
   /** Key result description */
-  description: string
+  description: string;
   /** Current value */
-  current: number | string
+  current: number | string;
   /** Target value */
-  target: number | string
+  target: number | string;
   /** Unit of measurement */
-  unit?: string
+  unit?: string;
   /** Progress (0-100) */
-  progress?: number
+  progress?: number;
   /** Status */
-  status?: 'on-track' | 'at-risk' | 'off-track' | 'completed'
+  status?: 'on-track' | 'at-risk' | 'off-track' | 'completed';
 }
 
 /**
@@ -332,11 +332,11 @@ export interface KeyResult {
  */
 export interface GoalsConfig {
   /** Goals list */
-  goals: Goal[]
+  goals: Goal[];
   /** Strategy or context */
-  strategy?: string
+  strategy?: string;
   /** Time horizon */
-  timeHorizon?: string
+  timeHorizon?: string;
 }
 
 /**
@@ -344,13 +344,13 @@ export interface GoalsConfig {
  */
 export interface NotificationOptions {
   /** Message to send */
-  message: string
+  message: string;
   /** Notification channel */
-  channel?: 'slack' | 'email' | 'web' | 'sms' | 'custom'
+  channel?: 'slack' | 'email' | 'web' | 'sms' | 'custom';
   /** Recipients */
-  recipients?: string[]
+  recipients?: string[];
   /** Priority */
-  priority?: Priority
+  priority?: Priority;
   /** Additional data */
-  data?: Record<string, unknown>
+  data?: Record<string, unknown>;
 }

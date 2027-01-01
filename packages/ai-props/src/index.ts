@@ -8,16 +8,10 @@
  */
 
 // Export types
-export * from './types.js'
+export * from './types.js';
 
 // Export core functionality
-export {
-  AI,
-  createAIComponent,
-  definePropsSchema,
-  createComponentFactory,
-  composeAIComponents,
-} from './ai.js'
+export { AI, createAIComponent, definePropsSchema, createComponentFactory, composeAIComponents } from './ai.js';
 
 // Export generation functions
 export {
@@ -29,18 +23,10 @@ export {
   configureAIProps,
   getConfig,
   resetConfig,
-} from './generate.js'
+} from './generate.js';
 
 // Export cache utilities
-export {
-  MemoryPropsCache,
-  LRUPropsCache,
-  createCacheKey,
-  getDefaultCache,
-  configureCache,
-  clearCache,
-  DEFAULT_CACHE_TTL,
-} from './cache.js'
+export { MemoryPropsCache, LRUPropsCache, createCacheKey, getDefaultCache, configureCache, clearCache, DEFAULT_CACHE_TTL } from './cache.js';
 
 // Export HOC and enhancers
 export {
@@ -50,7 +36,7 @@ export {
   createConditionalGenerator,
   createBatchGenerator,
   type WithAIPropsOptions,
-} from './hoc.js'
+} from './hoc.js';
 
 // Export validation utilities
 export {
@@ -63,4 +49,4 @@ export {
   mergeWithDefaults,
   createValidator,
   assertValidProps,
-} from './validate.js'
+} from './validate.js';

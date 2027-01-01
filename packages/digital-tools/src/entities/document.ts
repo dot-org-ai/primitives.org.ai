@@ -11,7 +11,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Document
@@ -412,7 +412,7 @@ export const Document: Noun = {
     'synced',
     'viewed',
   ],
-}
+};
 
 // =============================================================================
 // DocumentVersion
@@ -536,31 +536,10 @@ export const DocumentVersion: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'view',
-    'compare',
-    'restore',
-    'download',
-    'delete',
-    'pin',
-    'unpin',
-    'label',
-    'addNote',
-  ],
+  actions: ['create', 'view', 'compare', 'restore', 'download', 'delete', 'pin', 'unpin', 'label', 'addNote'],
 
-  events: [
-    'created',
-    'viewed',
-    'compared',
-    'restored',
-    'downloaded',
-    'deleted',
-    'pinned',
-    'unpinned',
-    'labeled',
-  ],
-}
+  events: ['created', 'viewed', 'compared', 'restored', 'downloaded', 'deleted', 'pinned', 'unpinned', 'labeled'],
+};
 
 // =============================================================================
 // DocumentComment
@@ -706,33 +685,10 @@ export const DocumentComment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'reply',
-    'resolve',
-    'reopen',
-    'accept',
-    'reject',
-    'mention',
-    'attach',
-    'react',
-  ],
+  actions: ['create', 'edit', 'delete', 'reply', 'resolve', 'reopen', 'accept', 'reject', 'mention', 'attach', 'react'],
 
-  events: [
-    'created',
-    'edited',
-    'deleted',
-    'replied',
-    'resolved',
-    'reopened',
-    'accepted',
-    'rejected',
-    'mentioned',
-    'reacted',
-  ],
-}
+  events: ['created', 'edited', 'deleted', 'replied', 'resolved', 'reopened', 'accepted', 'rejected', 'mentioned', 'reacted'],
+};
 
 // =============================================================================
 // DocumentCollaborator
@@ -906,7 +862,7 @@ export const DocumentCollaborator: Noun = {
     'edited',
     'commented',
   ],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -920,11 +876,11 @@ export const DocumentEntities = {
   DocumentVersion,
   DocumentComment,
   DocumentCollaborator,
-}
+};
 
 /**
  * Entity categories for organization
  */
 export const DocumentCategories = {
   documents: ['Document', 'DocumentVersion', 'DocumentComment', 'DocumentCollaborator'],
-} as const
+} as const;

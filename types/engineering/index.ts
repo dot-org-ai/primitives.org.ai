@@ -12,16 +12,7 @@
  * @module engineering
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Sprint - Agile Sprint Management
@@ -30,11 +21,7 @@ import type {
 /**
  * Sprint status.
  */
-export type SprintStatus =
-  | 'planned'
-  | 'active'
-  | 'completed'
-  | 'cancelled'
+export type SprintStatus = 'planned' | 'active' | 'completed' | 'cancelled';
 
 /**
  * Sprint representing an agile iteration.
@@ -62,95 +49,95 @@ export type SprintStatus =
  */
 export interface Sprint {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Sprint name/number */
-  name: string
+  name: string;
 
   /** Sprint goal */
-  goal?: string
+  goal?: string;
 
   /** Sprint status */
-  status: SprintStatus
+  status: SprintStatus;
 
   /** Start date */
-  startDate: Date
+  startDate: Date;
 
   /** End date */
-  endDate: Date
+  endDate: Date;
 
   /** Planned capacity (story points or hours) */
-  plannedCapacity: number
+  plannedCapacity: number;
 
   /** Actual capacity after adjustments */
-  actualCapacity?: number
+  actualCapacity?: number;
 
   /** Completed velocity */
-  velocity?: number
+  velocity?: number;
 
   /** Committed story points */
-  committedPoints?: number
+  committedPoints?: number;
 
   /** Completed story points */
-  completedPoints?: number
+  completedPoints?: number;
 
   /** Carried over points from previous sprint */
-  carryoverPoints?: number
+  carryoverPoints?: number;
 
   /** Team ID */
-  teamId?: string
+  teamId?: string;
 
   /** Team members assigned */
-  teamMembers?: string[]
+  teamMembers?: string[];
 
   /** Sprint board columns */
   columns?: Array<{
-    name: string
-    order: number
-    wipLimit?: number
-  }>
+    name: string;
+    order: number;
+    wipLimit?: number;
+  }>;
 
   /** Retrospective notes */
   retrospective?: {
-    wentWell?: string[]
-    needsImprovement?: string[]
+    wentWell?: string[];
+    needsImprovement?: string[];
     actionItems?: Array<{
-      description: string
-      assignee?: string
-      completed: boolean
-    }>
-    conductedAt?: Date
-  }
+      description: string;
+      assignee?: string;
+      completed: boolean;
+    }>;
+    conductedAt?: Date;
+  };
 
   /** Daily standups */
   standups?: Array<{
-    date: Date
-    attendees: string[]
-    blockers?: string[]
-    notes?: string
-  }>
+    date: Date;
+    attendees: string[];
+    blockers?: string[];
+    notes?: string;
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SprintInput = Input<Sprint>
-export type SprintOutput = Output<Sprint>
+export type SprintInput = Input<Sprint>;
+export type SprintOutput = Output<Sprint>;
 
 // =============================================================================
 // Release - Version/Release Management
@@ -169,19 +156,12 @@ export type ReleaseStatus =
   | 'deploying'
   | 'released'
   | 'rolled_back'
-  | 'cancelled'
+  | 'cancelled';
 
 /**
  * Release type.
  */
-export type ReleaseType =
-  | 'major'
-  | 'minor'
-  | 'patch'
-  | 'hotfix'
-  | 'rc'
-  | 'beta'
-  | 'alpha'
+export type ReleaseType = 'major' | 'minor' | 'patch' | 'hotfix' | 'rc' | 'beta' | 'alpha';
 
 /**
  * Release representing a software version.
@@ -206,107 +186,107 @@ export type ReleaseType =
  */
 export interface Release {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Version string */
-  version: string
+  version: string;
 
   /** Release name */
-  name?: string
+  name?: string;
 
   /** Release type */
-  type: ReleaseType
+  type: ReleaseType;
 
   /** Release status */
-  status: ReleaseStatus
+  status: ReleaseStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Target release date */
-  targetDate?: Date
+  targetDate?: Date;
 
   /** Code freeze date */
-  codeFreezeDate?: Date
+  codeFreezeDate?: Date;
 
   /** Actual release date */
-  releasedDate?: Date
+  releasedDate?: Date;
 
   /** Release branch */
-  branch?: string
+  branch?: string;
 
   /** Git tag */
-  tag?: string
+  tag?: string;
 
   /** Commit SHA */
-  commitSha?: string
+  commitSha?: string;
 
   /** Previous release version */
-  previousVersion?: string
+  previousVersion?: string;
 
   /** Features included */
-  features?: string[]
+  features?: string[];
 
   /** Bugs fixed */
-  bugFixes?: string[]
+  bugFixes?: string[];
 
   /** Breaking changes */
-  breakingChanges?: string[]
+  breakingChanges?: string[];
 
   /** Known issues */
-  knownIssues?: string[]
+  knownIssues?: string[];
 
   /** Migration steps */
-  migrationSteps?: string[]
+  migrationSteps?: string[];
 
   /** Release notes (markdown) */
-  releaseNotes?: string
+  releaseNotes?: string;
 
   /** Changelog URL */
-  changelogUrl?: string
+  changelogUrl?: string;
 
   /** Documentation URL */
-  documentationUrl?: string
+  documentationUrl?: string;
 
   /** Environments deployed to */
   deployedEnvironments?: Array<{
-    environmentId: string
-    deployedAt: Date
-    status: 'success' | 'failed' | 'rolled_back'
-  }>
+    environmentId: string;
+    deployedAt: Date;
+    status: 'success' | 'failed' | 'rolled_back';
+  }>;
 
   /** Approvals */
   approvals?: Array<{
-    stage: string
-    approver: string
-    approvedAt: Date
-    notes?: string
-  }>
+    stage: string;
+    approver: string;
+    approvedAt: Date;
+    notes?: string;
+  }>;
 
   /** Release owner */
-  ownerId?: string
+  ownerId?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReleaseInput = Input<Release>
-export type ReleaseOutput = Output<Release>
+export type ReleaseInput = Input<Release>;
+export type ReleaseOutput = Output<Release>;
 
 // =============================================================================
 // Environment - Deployment Environment
@@ -315,26 +295,12 @@ export type ReleaseOutput = Output<Release>
 /**
  * Environment type.
  */
-export type EnvironmentType =
-  | 'development'
-  | 'testing'
-  | 'staging'
-  | 'uat'
-  | 'preview'
-  | 'production'
-  | 'dr'
-  | 'custom'
+export type EnvironmentType = 'development' | 'testing' | 'staging' | 'uat' | 'preview' | 'production' | 'dr' | 'custom';
 
 /**
  * Environment status.
  */
-export type EnvironmentStatus =
-  | 'active'
-  | 'provisioning'
-  | 'updating'
-  | 'degraded'
-  | 'down'
-  | 'decommissioned'
+export type EnvironmentStatus = 'active' | 'provisioning' | 'updating' | 'degraded' | 'down' | 'decommissioned';
 
 /**
  * Environment representing a deployment target.
@@ -360,128 +326,128 @@ export type EnvironmentStatus =
  */
 export interface Environment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Environment name */
-  name: string
+  name: string;
 
   /** Environment type */
-  type: EnvironmentType
+  type: EnvironmentType;
 
   /** Environment status */
-  status: EnvironmentStatus
+  status: EnvironmentStatus;
 
   /** Base URL */
-  url?: string
+  url?: string;
 
   /** API URL */
-  apiUrl?: string
+  apiUrl?: string;
 
   /** Cloud region */
-  region?: string
+  region?: string;
 
   /** Cloud provider */
-  provider?: 'aws' | 'gcp' | 'azure' | 'vercel' | 'netlify' | 'cloudflare' | 'other'
+  provider?: 'aws' | 'gcp' | 'azure' | 'vercel' | 'netlify' | 'cloudflare' | 'other';
 
   /** Environment tier (affects resources) */
-  tier?: 'development' | 'staging' | 'production'
+  tier?: 'development' | 'staging' | 'production';
 
   /** Requires approval for deployments */
-  requiresApproval: boolean
+  requiresApproval: boolean;
 
   /** Approved deployers */
-  approvedDeployers?: string[]
+  approvedDeployers?: string[];
 
   /** Auto-deploy branch */
-  autoDeployBranch?: string
+  autoDeployBranch?: string;
 
   /** Current deployed version */
-  currentVersion?: string
+  currentVersion?: string;
 
   /** Current deployment ID */
-  currentDeploymentId?: string
+  currentDeploymentId?: string;
 
   /** Last deployment date */
-  lastDeployedAt?: Date
+  lastDeployedAt?: Date;
 
   /** Environment variables (non-sensitive) */
-  variables?: Record<string, string>
+  variables?: Record<string, string>;
 
   /** Secret references */
   secrets?: Array<{
-    name: string
-    source: string
-    lastRotated?: Date
-  }>
+    name: string;
+    source: string;
+    lastRotated?: Date;
+  }>;
 
   /** Infrastructure configuration */
   infrastructure?: {
     compute?: {
-      type: string
-      instances?: number
-      cpu?: string
-      memory?: string
-    }
+      type: string;
+      instances?: number;
+      cpu?: string;
+      memory?: string;
+    };
     database?: {
-      type: string
-      size?: string
-      replicas?: number
-    }
+      type: string;
+      size?: string;
+      replicas?: number;
+    };
     cache?: {
-      type: string
-      size?: string
-    }
-    cdn?: boolean
-  }
+      type: string;
+      size?: string;
+    };
+    cdn?: boolean;
+  };
 
   /** Health check configuration */
   healthCheck?: {
-    endpoint: string
-    intervalSeconds: number
-    timeoutSeconds: number
-    healthyThreshold: number
-    unhealthyThreshold: number
-  }
+    endpoint: string;
+    intervalSeconds: number;
+    timeoutSeconds: number;
+    healthyThreshold: number;
+    unhealthyThreshold: number;
+  };
 
   /** Data handling rules */
   dataHandling?: {
-    piiMasking: boolean
-    dataRetentionDays?: number
-    anonymization: boolean
-  }
+    piiMasking: boolean;
+    dataRetentionDays?: number;
+    anonymization: boolean;
+  };
 
   /** Maintenance windows */
   maintenanceWindows?: Array<{
-    dayOfWeek: number
-    startHour: number
-    durationHours: number
-    timezone: string
-  }>
+    dayOfWeek: number;
+    startHour: number;
+    durationHours: number;
+    timezone: string;
+  }>;
 
   /** Protected environment (prevents accidental deletion) */
-  protected: boolean
+  protected: boolean;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EnvironmentInput = Input<Environment>
-export type EnvironmentOutput = Output<Environment>
+export type EnvironmentInput = Input<Environment>;
+export type EnvironmentOutput = Output<Environment>;
 
 // =============================================================================
 // FeatureFlag - Feature Toggle Management
@@ -490,19 +456,12 @@ export type EnvironmentOutput = Output<Environment>
 /**
  * Feature flag status.
  */
-export type FeatureFlagStatus =
-  | 'active'
-  | 'inactive'
-  | 'archived'
+export type FeatureFlagStatus = 'active' | 'inactive' | 'archived';
 
 /**
  * Feature flag type.
  */
-export type FeatureFlagType =
-  | 'boolean'
-  | 'percentage'
-  | 'targeting'
-  | 'multivariate'
+export type FeatureFlagType = 'boolean' | 'percentage' | 'targeting' | 'multivariate';
 
 /**
  * FeatureFlag for controlling feature rollouts.
@@ -528,124 +487,124 @@ export type FeatureFlagType =
  */
 export interface FeatureFlag {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Flag key (used in code) */
-  key: string
+  key: string;
 
   /** Display name */
-  name: string
+  name: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Flag type */
-  type: FeatureFlagType
+  type: FeatureFlagType;
 
   /** Flag status */
-  status: FeatureFlagStatus
+  status: FeatureFlagStatus;
 
   /** Globally enabled */
-  enabled: boolean
+  enabled: boolean;
 
   /** Rollout percentage (for percentage type) */
-  rolloutPercentage?: number
+  rolloutPercentage?: number;
 
   /** Default value */
-  defaultValue: boolean | string | number
+  defaultValue: boolean | string | number;
 
   /** Variants (for multivariate) */
   variants?: Array<{
-    key: string
-    name: string
-    value: boolean | string | number
-    weight?: number
-  }>
+    key: string;
+    name: string;
+    value: boolean | string | number;
+    weight?: number;
+  }>;
 
   /** Targeting rules */
   targeting?: {
     rules: Array<{
-      id: string
-      name?: string
+      id: string;
+      name?: string;
       conditions: Array<{
-        attribute: string
-        operator: 'equals' | 'not_equals' | 'contains' | 'in' | 'not_in' | 'greater_than' | 'less_than'
-        value: unknown
-      }>
-      variation: string | boolean | number
-      percentage?: number
-    }>
-    defaultVariation: string | boolean | number
-  }
+        attribute: string;
+        operator: 'equals' | 'not_equals' | 'contains' | 'in' | 'not_in' | 'greater_than' | 'less_than';
+        value: unknown;
+      }>;
+      variation: string | boolean | number;
+      percentage?: number;
+    }>;
+    defaultVariation: string | boolean | number;
+  };
 
   /** Environment-specific settings */
   environments?: Record<
     string,
     {
-      enabled: boolean
-      rolloutPercentage?: number
-      targeting?: FeatureFlag['targeting']
+      enabled: boolean;
+      rolloutPercentage?: number;
+      targeting?: FeatureFlag['targeting'];
     }
-  >
+  >;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Related feature ID */
-  featureId?: string
+  featureId?: string;
 
   /** Related experiment ID */
-  experimentId?: string
+  experimentId?: string;
 
   /** Owner */
-  ownerId?: string
+  ownerId?: string;
 
   /** Stale flag detection */
   staleDetection?: {
-    lastEvaluatedAt?: Date
-    evaluationCount?: number
-    markedStaleAt?: Date
-  }
+    lastEvaluatedAt?: Date;
+    evaluationCount?: number;
+    markedStaleAt?: Date;
+  };
 
   /** Scheduled changes */
   scheduledChanges?: Array<{
-    scheduledFor: Date
-    change: 'enable' | 'disable' | 'archive' | 'update_percentage'
-    value?: unknown
-    executed: boolean
-    executedAt?: Date
-  }>
+    scheduledFor: Date;
+    change: 'enable' | 'disable' | 'archive' | 'update_percentage';
+    value?: unknown;
+    executed: boolean;
+    executedAt?: Date;
+  }>;
 
   /** Audit log */
   changelog?: Array<{
-    changedAt: Date
-    changedBy: string
-    change: string
-    previousValue?: unknown
-    newValue?: unknown
-  }>
+    changedAt: Date;
+    changedBy: string;
+    change: string;
+    previousValue?: unknown;
+    newValue?: unknown;
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FeatureFlagInput = Input<FeatureFlag>
-export type FeatureFlagOutput = Output<FeatureFlag>
+export type FeatureFlagInput = Input<FeatureFlag>;
+export type FeatureFlagOutput = Output<FeatureFlag>;
 
 // =============================================================================
 // Deployment - Deployment Execution
@@ -664,17 +623,12 @@ export type DeploymentStatus =
   | 'failed'
   | 'cancelled'
   | 'rolling_back'
-  | 'rolled_back'
+  | 'rolled_back';
 
 /**
  * Deployment strategy.
  */
-export type DeploymentStrategy =
-  | 'rolling'
-  | 'blue_green'
-  | 'canary'
-  | 'recreate'
-  | 'feature_flag'
+export type DeploymentStrategy = 'rolling' | 'blue_green' | 'canary' | 'recreate' | 'feature_flag';
 
 /**
  * Deployment representing a deployment execution.
@@ -701,146 +655,146 @@ export type DeploymentStrategy =
  */
 export interface Deployment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Environment ID */
-  environmentId: string
+  environmentId: string;
 
   /** Release ID */
-  releaseId?: string
+  releaseId?: string;
 
   /** Version being deployed */
-  version: string
+  version: string;
 
   /** Deployment status */
-  status: DeploymentStatus
+  status: DeploymentStatus;
 
   /** Deployment strategy */
-  strategy: DeploymentStrategy
+  strategy: DeploymentStrategy;
 
   /** Git branch */
-  branch?: string
+  branch?: string;
 
   /** Git commit SHA */
-  commitSha?: string
+  commitSha?: string;
 
   /** Commit message */
-  commitMessage?: string
+  commitMessage?: string;
 
   /** Triggered by */
-  trigger: 'manual' | 'push' | 'merge' | 'schedule' | 'api' | 'rollback'
+  trigger: 'manual' | 'push' | 'merge' | 'schedule' | 'api' | 'rollback';
 
   /** User who initiated deployment */
-  deployedBy: string
+  deployedBy: string;
 
   /** Started timestamp */
-  startedAt?: Date
+  startedAt?: Date;
 
   /** Completed timestamp */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Duration in seconds */
-  durationSeconds?: number
+  durationSeconds?: number;
 
   /** Canary/rollout configuration */
   rollout?: {
-    percentage: number
-    incrementPercentage?: number
-    incrementIntervalMinutes?: number
-    pausedAt?: number
-    targetPercentage: number
-  }
+    percentage: number;
+    incrementPercentage?: number;
+    incrementIntervalMinutes?: number;
+    pausedAt?: number;
+    targetPercentage: number;
+  };
 
   /** Build information */
   build?: {
-    id: string
-    duration?: number
-    logs?: string
+    id: string;
+    duration?: number;
+    logs?: string;
     artifacts?: Array<{
-      name: string
-      url: string
-      size: number
-    }>
-  }
+      name: string;
+      url: string;
+      size: number;
+    }>;
+  };
 
   /** Deployment steps */
   steps?: Array<{
-    name: string
-    status: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
-    startedAt?: Date
-    completedAt?: Date
-    logs?: string
-    error?: string
-  }>
+    name: string;
+    status: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
+    startedAt?: Date;
+    completedAt?: Date;
+    logs?: string;
+    error?: string;
+  }>;
 
   /** Health checks */
   healthChecks?: Array<{
-    name: string
-    status: 'pending' | 'healthy' | 'unhealthy'
-    checkedAt?: Date
+    name: string;
+    status: 'pending' | 'healthy' | 'unhealthy';
+    checkedAt?: Date;
     response?: {
-      statusCode: number
-      latencyMs: number
-    }
-  }>
+      statusCode: number;
+      latencyMs: number;
+    };
+  }>;
 
   /** Previous deployment (for rollback reference) */
-  previousDeploymentId?: string
+  previousDeploymentId?: string;
 
   /** Rollback information */
   rollback?: {
-    triggeredAt: Date
-    triggeredBy: string
-    reason: string
-    targetDeploymentId: string
-  }
+    triggeredAt: Date;
+    triggeredBy: string;
+    reason: string;
+    targetDeploymentId: string;
+  };
 
   /** Approvals */
   approvals?: Array<{
-    stage: string
-    required: boolean
-    approver?: string
-    approvedAt?: Date
-    status: 'pending' | 'approved' | 'rejected'
-    notes?: string
-  }>
+    stage: string;
+    required: boolean;
+    approver?: string;
+    approvedAt?: Date;
+    status: 'pending' | 'approved' | 'rejected';
+    notes?: string;
+  }>;
 
   /** Error information */
   error?: {
-    message: string
-    code?: string
-    step?: string
-    logs?: string
-  }
+    message: string;
+    code?: string;
+    step?: string;
+    logs?: string;
+  };
 
   /** Notifications sent */
   notifications?: Array<{
-    channel: 'slack' | 'email' | 'pagerduty' | 'webhook'
-    sentAt: Date
-    status: 'sent' | 'failed'
-  }>
+    channel: 'slack' | 'email' | 'pagerduty' | 'webhook';
+    sentAt: Date;
+    status: 'sent' | 'failed';
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DeploymentInput = Input<Deployment>
-export type DeploymentOutput = Output<Deployment>
+export type DeploymentInput = Input<Deployment>;
+export type DeploymentOutput = Output<Deployment>;
 
 // =============================================================================
 // Incident - Production Incident Management
@@ -850,24 +804,16 @@ export type DeploymentOutput = Output<Deployment>
  * Incident severity.
  */
 export type IncidentSeverity =
-  | 'sev1'  // Critical - major outage
-  | 'sev2'  // High - significant degradation
-  | 'sev3'  // Medium - partial degradation
-  | 'sev4'  // Low - minor issue
-  | 'sev5'  // Informational
+  | 'sev1' // Critical - major outage
+  | 'sev2' // High - significant degradation
+  | 'sev3' // Medium - partial degradation
+  | 'sev4' // Low - minor issue
+  | 'sev5'; // Informational
 
 /**
  * Incident status.
  */
-export type IncidentStatus =
-  | 'detected'
-  | 'investigating'
-  | 'identified'
-  | 'mitigating'
-  | 'monitoring'
-  | 'resolved'
-  | 'postmortem'
-  | 'closed'
+export type IncidentStatus = 'detected' | 'investigating' | 'identified' | 'mitigating' | 'monitoring' | 'resolved' | 'postmortem' | 'closed';
 
 /**
  * Incident representing a production issue.
@@ -895,164 +841,164 @@ export type IncidentStatus =
  */
 export interface Incident {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Incident title */
-  title: string
+  title: string;
 
   /** Severity level */
-  severity: IncidentSeverity
+  severity: IncidentSeverity;
 
   /** Current status */
-  status: IncidentStatus
+  status: IncidentStatus;
 
   /** Summary of what happened */
-  summary?: string
+  summary?: string;
 
   /** Detailed description */
-  description?: string
+  description?: string;
 
   /** Impact description */
-  impact?: string
+  impact?: string;
 
   /** Customer-facing status */
-  customerImpact?: 'none' | 'minor' | 'partial' | 'major' | 'critical'
+  customerImpact?: 'none' | 'minor' | 'partial' | 'major' | 'critical';
 
   /** Affected services/systems */
-  affectedSystems?: string[]
+  affectedSystems?: string[];
 
   /** Affected environments */
-  affectedEnvironments?: string[]
+  affectedEnvironments?: string[];
 
   /** Detection method */
-  detectionMethod?: 'monitoring' | 'alert' | 'customer_report' | 'internal_report' | 'automated'
+  detectionMethod?: 'monitoring' | 'alert' | 'customer_report' | 'internal_report' | 'automated';
 
   /** Related alert IDs */
-  alertIds?: string[]
+  alertIds?: string[];
 
   /** Detection timestamp */
-  detectedAt: Date
+  detectedAt: Date;
 
   /** Acknowledgment timestamp */
-  acknowledgedAt?: Date
+  acknowledgedAt?: Date;
 
   /** Identified timestamp (root cause found) */
-  identifiedAt?: Date
+  identifiedAt?: Date;
 
   /** Mitigation started timestamp */
-  mitigationStartedAt?: Date
+  mitigationStartedAt?: Date;
 
   /** Resolved timestamp */
-  resolvedAt?: Date
+  resolvedAt?: Date;
 
   /** Time to acknowledge (seconds) */
-  timeToAcknowledge?: number
+  timeToAcknowledge?: number;
 
   /** Time to resolve (seconds) */
-  timeToResolve?: number
+  timeToResolve?: number;
 
   /** Incident commander */
-  commanderId?: string
+  commanderId?: string;
 
   /** Communications lead */
-  communicationsLeadId?: string
+  communicationsLeadId?: string;
 
   /** Team members involved */
   responders?: Array<{
-    userId: string
-    role: 'commander' | 'communications' | 'technical' | 'observer'
-    joinedAt: Date
-    leftAt?: Date
-  }>
+    userId: string;
+    role: 'commander' | 'communications' | 'technical' | 'observer';
+    joinedAt: Date;
+    leftAt?: Date;
+  }>;
 
   /** Timeline of events */
   timeline?: Array<{
-    timestamp: Date
-    type: 'status_change' | 'action' | 'communication' | 'note'
-    description: string
-    author?: string
-  }>
+    timestamp: Date;
+    type: 'status_change' | 'action' | 'communication' | 'note';
+    description: string;
+    author?: string;
+  }>;
 
   /** Root cause (once identified) */
-  rootCause?: string
+  rootCause?: string;
 
   /** Resolution description */
-  resolution?: string
+  resolution?: string;
 
   /** Mitigation steps taken */
-  mitigationSteps?: string[]
+  mitigationSteps?: string[];
 
   /** Related deployments */
-  relatedDeploymentIds?: string[]
+  relatedDeploymentIds?: string[];
 
   /** Related commits */
-  relatedCommits?: string[]
+  relatedCommits?: string[];
 
   /** Communication channels */
   communicationChannels?: {
-    slackChannel?: string
-    warRoom?: string
-    statusPageUrl?: string
-  }
+    slackChannel?: string;
+    warRoom?: string;
+    statusPageUrl?: string;
+  };
 
   /** Status page updates */
   statusPageUpdates?: Array<{
-    timestamp: Date
-    status: 'investigating' | 'identified' | 'monitoring' | 'resolved'
-    message: string
-  }>
+    timestamp: Date;
+    status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+    message: string;
+  }>;
 
   /** Customer communications sent */
   customerCommunications?: Array<{
-    sentAt: Date
-    channel: 'email' | 'in_app' | 'status_page' | 'social'
-    subject?: string
-    message: string
-  }>
+    sentAt: Date;
+    channel: 'email' | 'in_app' | 'status_page' | 'social';
+    subject?: string;
+    message: string;
+  }>;
 
   /** Postmortem */
   postmortem?: {
-    status: 'pending' | 'draft' | 'published'
-    documentUrl?: string
-    conductedAt?: Date
-    attendees?: string[]
-    findings?: string[]
+    status: 'pending' | 'draft' | 'published';
+    documentUrl?: string;
+    conductedAt?: Date;
+    attendees?: string[];
+    findings?: string[];
     actionItems?: Array<{
-      id: string
-      description: string
-      assignee?: string
-      dueDate?: Date
-      status: 'open' | 'in_progress' | 'completed'
-      ticketId?: string
-    }>
-    lessonsLearned?: string[]
-    preventionMeasures?: string[]
-  }
+      id: string;
+      description: string;
+      assignee?: string;
+      dueDate?: Date;
+      status: 'open' | 'in_progress' | 'completed';
+      ticketId?: string;
+    }>;
+    lessonsLearned?: string[];
+    preventionMeasures?: string[];
+  };
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type IncidentInput = Input<Incident>
-export type IncidentOutput = Output<Incident>
+export type IncidentInput = Input<Incident>;
+export type IncidentOutput = Output<Incident>;
 
 // =============================================================================
 // Actions
@@ -1063,23 +1009,20 @@ export type IncidentOutput = Output<Incident>
  */
 export interface SprintActions extends CRUDResource<Sprint, SprintInput> {
   /** List sprints by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Sprint>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Sprint>>;
   /** Get active sprint */
-  getActive: Action<{ projectId: string }, Sprint | null>
+  getActive: Action<{ projectId: string }, Sprint | null>;
   /** Start a sprint */
-  start: Action<{ id: string }, Sprint>
+  start: Action<{ id: string }, Sprint>;
   /** Complete a sprint */
-  complete: Action<{ id: string; velocity?: number }, Sprint>
+  complete: Action<{ id: string; velocity?: number }, Sprint>;
   /** Add retrospective */
-  addRetrospective: Action<
-    { id: string; retrospective: Sprint['retrospective'] },
-    Sprint
-  >
+  addRetrospective: Action<{ id: string; retrospective: Sprint['retrospective'] }, Sprint>;
   /** Calculate velocity */
   calculateVelocity: Action<
     { projectId: string; sprintCount?: number },
     { averageVelocity: number; sprints: Array<{ id: string; velocity: number }> }
-  >
+  >;
 }
 
 /**
@@ -1087,19 +1030,19 @@ export interface SprintActions extends CRUDResource<Sprint, SprintInput> {
  */
 export interface ReleaseActions extends CRUDResource<Release, ReleaseInput> {
   /** List releases by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Release>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Release>>;
   /** Get latest release */
-  getLatest: Action<{ projectId: string }, Release | null>
+  getLatest: Action<{ projectId: string }, Release | null>;
   /** Start code freeze */
-  startCodeFreeze: Action<{ id: string }, Release>
+  startCodeFreeze: Action<{ id: string }, Release>;
   /** Publish release */
-  publish: Action<{ id: string; releaseNotes?: string }, Release>
+  publish: Action<{ id: string; releaseNotes?: string }, Release>;
   /** Roll back release */
-  rollback: Action<{ id: string; reason: string }, Release>
+  rollback: Action<{ id: string; reason: string }, Release>;
   /** Add approval */
-  approve: Action<{ id: string; stage: string; notes?: string }, Release>
+  approve: Action<{ id: string; stage: string; notes?: string }, Release>;
   /** Generate changelog */
-  generateChangelog: Action<{ id: string }, { changelog: string }>
+  generateChangelog: Action<{ id: string }, { changelog: string }>;
 }
 
 /**
@@ -1107,15 +1050,15 @@ export interface ReleaseActions extends CRUDResource<Release, ReleaseInput> {
  */
 export interface EnvironmentActions extends CRUDResource<Environment, EnvironmentInput> {
   /** List environments by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Environment>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Environment>>;
   /** Get environment status */
-  getStatus: Action<{ id: string }, { status: EnvironmentStatus; health: 'healthy' | 'degraded' | 'down' }>
+  getStatus: Action<{ id: string }, { status: EnvironmentStatus; health: 'healthy' | 'degraded' | 'down' }>;
   /** Update variables */
-  updateVariables: Action<{ id: string; variables: Record<string, string> }, Environment>
+  updateVariables: Action<{ id: string; variables: Record<string, string> }, Environment>;
   /** Rotate secrets */
-  rotateSecrets: Action<{ id: string; secrets: string[] }, Environment>
+  rotateSecrets: Action<{ id: string; secrets: string[] }, Environment>;
   /** Promote from another environment */
-  promote: Action<{ id: string; fromEnvironmentId: string }, Deployment>
+  promote: Action<{ id: string; fromEnvironmentId: string }, Deployment>;
 }
 
 /**
@@ -1123,28 +1066,19 @@ export interface EnvironmentActions extends CRUDResource<Environment, Environmen
  */
 export interface FeatureFlagActions extends CRUDResource<FeatureFlag, FeatureFlagInput> {
   /** List flags by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<FeatureFlag>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<FeatureFlag>>;
   /** Toggle flag */
-  toggle: Action<{ id: string; enabled: boolean }, FeatureFlag>
+  toggle: Action<{ id: string; enabled: boolean }, FeatureFlag>;
   /** Update rollout percentage */
-  updateRollout: Action<{ id: string; percentage: number }, FeatureFlag>
+  updateRollout: Action<{ id: string; percentage: number }, FeatureFlag>;
   /** Add targeting rule */
-  addTargetingRule: Action<
-    { id: string; rule: NonNullable<FeatureFlag['targeting']>['rules'][0] },
-    FeatureFlag
-  >
+  addTargetingRule: Action<{ id: string; rule: NonNullable<FeatureFlag['targeting']>['rules'][0] }, FeatureFlag>;
   /** Schedule change */
-  scheduleChange: Action<
-    { id: string; scheduledFor: Date; change: 'enable' | 'disable'; value?: unknown },
-    FeatureFlag
-  >
+  scheduleChange: Action<{ id: string; scheduledFor: Date; change: 'enable' | 'disable'; value?: unknown }, FeatureFlag>;
   /** Evaluate flag for user */
-  evaluate: Action<
-    { key: string; userId: string; attributes?: Record<string, unknown> },
-    { value: boolean | string | number; variation?: string }
-  >
+  evaluate: Action<{ key: string; userId: string; attributes?: Record<string, unknown> }, { value: boolean | string | number; variation?: string }>;
   /** Get stale flags */
-  getStaleFlags: Action<{ projectId: string; days: number }, FeatureFlag[]>
+  getStaleFlags: Action<{ projectId: string; days: number }, FeatureFlag[]>;
 }
 
 /**
@@ -1152,28 +1086,25 @@ export interface FeatureFlagActions extends CRUDResource<FeatureFlag, FeatureFla
  */
 export interface DeploymentActions extends CRUDResource<Deployment, DeploymentInput> {
   /** List deployments by environment */
-  listByEnvironment: Action<{ environmentId: string } & ListParams, PaginatedResult<Deployment>>
+  listByEnvironment: Action<{ environmentId: string } & ListParams, PaginatedResult<Deployment>>;
   /** List deployments by release */
-  listByRelease: Action<{ releaseId: string } & ListParams, PaginatedResult<Deployment>>
+  listByRelease: Action<{ releaseId: string } & ListParams, PaginatedResult<Deployment>>;
   /** Deploy */
-  deploy: Action<
-    { environmentId: string; version: string; releaseId?: string; strategy?: DeploymentStrategy },
-    Deployment
-  >
+  deploy: Action<{ environmentId: string; version: string; releaseId?: string; strategy?: DeploymentStrategy }, Deployment>;
   /** Approve deployment */
-  approve: Action<{ id: string; stage: string; notes?: string }, Deployment>
+  approve: Action<{ id: string; stage: string; notes?: string }, Deployment>;
   /** Cancel deployment */
-  cancel: Action<{ id: string; reason: string }, Deployment>
+  cancel: Action<{ id: string; reason: string }, Deployment>;
   /** Rollback */
-  rollback: Action<{ id: string; targetDeploymentId?: string; reason: string }, Deployment>
+  rollback: Action<{ id: string; targetDeploymentId?: string; reason: string }, Deployment>;
   /** Update rollout */
-  updateRollout: Action<{ id: string; percentage: number }, Deployment>
+  updateRollout: Action<{ id: string; percentage: number }, Deployment>;
   /** Pause rollout */
-  pauseRollout: Action<{ id: string }, Deployment>
+  pauseRollout: Action<{ id: string }, Deployment>;
   /** Resume rollout */
-  resumeRollout: Action<{ id: string }, Deployment>
+  resumeRollout: Action<{ id: string }, Deployment>;
   /** Get deployment logs */
-  getLogs: Action<{ id: string; step?: string }, { logs: string }>
+  getLogs: Action<{ id: string; step?: string }, { logs: string }>;
 }
 
 /**
@@ -1181,39 +1112,33 @@ export interface DeploymentActions extends CRUDResource<Deployment, DeploymentIn
  */
 export interface IncidentActions extends CRUDResource<Incident, IncidentInput> {
   /** List incidents by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Incident>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Incident>>;
   /** List active incidents */
-  listActive: Action<{ projectId?: string } & ListParams, PaginatedResult<Incident>>
+  listActive: Action<{ projectId?: string } & ListParams, PaginatedResult<Incident>>;
   /** Acknowledge incident */
-  acknowledge: Action<{ id: string }, Incident>
+  acknowledge: Action<{ id: string }, Incident>;
   /** Update status */
-  updateStatus: Action<{ id: string; status: IncidentStatus; notes?: string }, Incident>
+  updateStatus: Action<{ id: string; status: IncidentStatus; notes?: string }, Incident>;
   /** Escalate */
-  escalate: Action<{ id: string; severity: IncidentSeverity; reason: string }, Incident>
+  escalate: Action<{ id: string; severity: IncidentSeverity; reason: string }, Incident>;
   /** Add timeline event */
-  addTimelineEvent: Action<
-    { id: string; type: string; description: string },
-    Incident
-  >
+  addTimelineEvent: Action<{ id: string; type: string; description: string }, Incident>;
   /** Resolve incident */
-  resolve: Action<{ id: string; resolution: string; rootCause?: string }, Incident>
+  resolve: Action<{ id: string; resolution: string; rootCause?: string }, Incident>;
   /** Create postmortem */
-  createPostmortem: Action<{ id: string }, Incident>
+  createPostmortem: Action<{ id: string }, Incident>;
   /** Add action item */
-  addActionItem: Action<
-    { id: string; description: string; assignee?: string; dueDate?: Date },
-    Incident
-  >
+  addActionItem: Action<{ id: string; description: string; assignee?: string; dueDate?: Date }, Incident>;
   /** Get incident metrics */
   getMetrics: Action<
     { projectId: string; startDate: Date; endDate: Date },
     {
-      totalIncidents: number
-      bySeverity: Record<IncidentSeverity, number>
-      mttr: number
-      mtta: number
+      totalIncidents: number;
+      bySeverity: Record<IncidentSeverity, number>;
+      mttr: number;
+      mtta: number;
     }
-  >
+  >;
 }
 
 // =============================================================================
@@ -1221,50 +1146,50 @@ export interface IncidentActions extends CRUDResource<Incident, IncidentInput> {
 // =============================================================================
 
 export interface SprintEvents {
-  created: BaseEvent<'sprint.created', Sprint>
-  started: BaseEvent<'sprint.started', Sprint>
-  completed: BaseEvent<'sprint.completed', Sprint>
-  cancelled: BaseEvent<'sprint.cancelled', Sprint>
+  created: BaseEvent<'sprint.created', Sprint>;
+  started: BaseEvent<'sprint.started', Sprint>;
+  completed: BaseEvent<'sprint.completed', Sprint>;
+  cancelled: BaseEvent<'sprint.cancelled', Sprint>;
 }
 
 export interface ReleaseEvents {
-  created: BaseEvent<'release.created', Release>
-  code_freeze: BaseEvent<'release.code_freeze', Release>
-  published: BaseEvent<'release.published', Release>
-  rolled_back: BaseEvent<'release.rolled_back', Release>
+  created: BaseEvent<'release.created', Release>;
+  code_freeze: BaseEvent<'release.code_freeze', Release>;
+  published: BaseEvent<'release.published', Release>;
+  rolled_back: BaseEvent<'release.rolled_back', Release>;
 }
 
 export interface EnvironmentEvents {
-  created: BaseEvent<'environment.created', Environment>
-  updated: BaseEvent<'environment.updated', { before: Environment; after: Environment }>
-  status_changed: BaseEvent<'environment.status_changed', { environment: Environment; previousStatus: EnvironmentStatus }>
-  deployed: BaseEvent<'environment.deployed', { environment: Environment; deployment: Deployment }>
+  created: BaseEvent<'environment.created', Environment>;
+  updated: BaseEvent<'environment.updated', { before: Environment; after: Environment }>;
+  status_changed: BaseEvent<'environment.status_changed', { environment: Environment; previousStatus: EnvironmentStatus }>;
+  deployed: BaseEvent<'environment.deployed', { environment: Environment; deployment: Deployment }>;
 }
 
 export interface FeatureFlagEvents {
-  created: BaseEvent<'feature_flag.created', FeatureFlag>
-  toggled: BaseEvent<'feature_flag.toggled', { flag: FeatureFlag; enabled: boolean }>
-  rollout_updated: BaseEvent<'feature_flag.rollout_updated', { flag: FeatureFlag; percentage: number }>
-  archived: BaseEvent<'feature_flag.archived', FeatureFlag>
-  stale: BaseEvent<'feature_flag.stale', FeatureFlag>
+  created: BaseEvent<'feature_flag.created', FeatureFlag>;
+  toggled: BaseEvent<'feature_flag.toggled', { flag: FeatureFlag; enabled: boolean }>;
+  rollout_updated: BaseEvent<'feature_flag.rollout_updated', { flag: FeatureFlag; percentage: number }>;
+  archived: BaseEvent<'feature_flag.archived', FeatureFlag>;
+  stale: BaseEvent<'feature_flag.stale', FeatureFlag>;
 }
 
 export interface DeploymentEvents {
-  created: BaseEvent<'deployment.created', Deployment>
-  started: BaseEvent<'deployment.started', Deployment>
-  succeeded: BaseEvent<'deployment.succeeded', Deployment>
-  failed: BaseEvent<'deployment.failed', { deployment: Deployment; error: string }>
-  rolled_back: BaseEvent<'deployment.rolled_back', Deployment>
-  approval_required: BaseEvent<'deployment.approval_required', { deployment: Deployment; stage: string }>
+  created: BaseEvent<'deployment.created', Deployment>;
+  started: BaseEvent<'deployment.started', Deployment>;
+  succeeded: BaseEvent<'deployment.succeeded', Deployment>;
+  failed: BaseEvent<'deployment.failed', { deployment: Deployment; error: string }>;
+  rolled_back: BaseEvent<'deployment.rolled_back', Deployment>;
+  approval_required: BaseEvent<'deployment.approval_required', { deployment: Deployment; stage: string }>;
 }
 
 export interface IncidentEvents {
-  created: BaseEvent<'incident.created', Incident>
-  acknowledged: BaseEvent<'incident.acknowledged', Incident>
-  status_changed: BaseEvent<'incident.status_changed', { incident: Incident; previousStatus: IncidentStatus }>
-  escalated: BaseEvent<'incident.escalated', { incident: Incident; previousSeverity: IncidentSeverity }>
-  resolved: BaseEvent<'incident.resolved', Incident>
-  postmortem_created: BaseEvent<'incident.postmortem_created', Incident>
+  created: BaseEvent<'incident.created', Incident>;
+  acknowledged: BaseEvent<'incident.acknowledged', Incident>;
+  status_changed: BaseEvent<'incident.status_changed', { incident: Incident; previousStatus: IncidentStatus }>;
+  escalated: BaseEvent<'incident.escalated', { incident: Incident; previousSeverity: IncidentSeverity }>;
+  resolved: BaseEvent<'incident.resolved', Incident>;
+  postmortem_created: BaseEvent<'incident.postmortem_created', Incident>;
 }
 
 // =============================================================================
@@ -1272,45 +1197,27 @@ export interface IncidentEvents {
 // =============================================================================
 
 export interface SprintResource extends SprintActions {
-  on: <E extends keyof SprintEvents>(
-    event: E,
-    handler: EventHandler<SprintEvents[E]>
-  ) => () => void
+  on: <E extends keyof SprintEvents>(event: E, handler: EventHandler<SprintEvents[E]>) => () => void;
 }
 
 export interface ReleaseResource extends ReleaseActions {
-  on: <E extends keyof ReleaseEvents>(
-    event: E,
-    handler: EventHandler<ReleaseEvents[E]>
-  ) => () => void
+  on: <E extends keyof ReleaseEvents>(event: E, handler: EventHandler<ReleaseEvents[E]>) => () => void;
 }
 
 export interface EnvironmentResource extends EnvironmentActions {
-  on: <E extends keyof EnvironmentEvents>(
-    event: E,
-    handler: EventHandler<EnvironmentEvents[E]>
-  ) => () => void
+  on: <E extends keyof EnvironmentEvents>(event: E, handler: EventHandler<EnvironmentEvents[E]>) => () => void;
 }
 
 export interface FeatureFlagResource extends FeatureFlagActions {
-  on: <E extends keyof FeatureFlagEvents>(
-    event: E,
-    handler: EventHandler<FeatureFlagEvents[E]>
-  ) => () => void
+  on: <E extends keyof FeatureFlagEvents>(event: E, handler: EventHandler<FeatureFlagEvents[E]>) => () => void;
 }
 
 export interface DeploymentResource extends DeploymentActions {
-  on: <E extends keyof DeploymentEvents>(
-    event: E,
-    handler: EventHandler<DeploymentEvents[E]>
-  ) => () => void
+  on: <E extends keyof DeploymentEvents>(event: E, handler: EventHandler<DeploymentEvents[E]>) => () => void;
 }
 
 export interface IncidentResource extends IncidentActions {
-  on: <E extends keyof IncidentEvents>(
-    event: E,
-    handler: EventHandler<IncidentEvents[E]>
-  ) => () => void
+  on: <E extends keyof IncidentEvents>(event: E, handler: EventHandler<IncidentEvents[E]>) => () => void;
 }
 
 // =============================================================================
@@ -1321,10 +1228,10 @@ export interface IncidentResource extends IncidentActions {
  * Engineering module proxy for RPC access.
  */
 export interface EngineeringProxy {
-  sprints: SprintResource
-  releases: ReleaseResource
-  environments: EnvironmentResource
-  featureFlags: FeatureFlagResource
-  deployments: DeploymentResource
-  incidents: IncidentResource
+  sprints: SprintResource;
+  releases: ReleaseResource;
+  environments: EnvironmentResource;
+  featureFlags: FeatureFlagResource;
+  deployments: DeploymentResource;
+  incidents: IncidentResource;
 }

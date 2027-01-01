@@ -7,9 +7,9 @@
  * Uses Cloudflare Workers RPC (WorkerEntrypoint, RpcTarget) for communication.
  */
 
-import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
-import { Assertion, expect, should, assert } from './assertions.js'
-import { TestRunner, createRunner } from './runner.js'
+import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers';
+import { Assertion, expect, should, assert } from './assertions.js';
+import { TestRunner, createRunner } from './runner.js';
 
 /**
  * Core test service - extends RpcTarget so it can be passed over RPC
@@ -18,71 +18,71 @@ import { TestRunner, createRunner } from './runner.js'
  * and test runner (describe, it, test, hooks)
  */
 export class TestServiceCore extends RpcTarget {
-  protected runner: TestRunner
+  protected runner: TestRunner;
 
   constructor() {
-    super()
-    this.runner = createRunner()
+    super();
+    this.runner = createRunner();
   }
 
   expect(value: unknown, message?: string): Assertion {
-    return expect(value, message)
+    return expect(value, message);
   }
 
   should(value: unknown): Assertion {
-    return should(value)
+    return should(value);
   }
 
   get assert() {
-    return assert
+    return assert;
   }
 
   describe(name: string, fn: () => void): void {
-    this.runner.describe(name, fn)
+    this.runner.describe(name, fn);
   }
 
   it(name: string, fn: () => void | Promise<void>): void {
-    this.runner.it(name, fn)
+    this.runner.it(name, fn);
   }
 
   test(name: string, fn: () => void | Promise<void>): void {
-    this.runner.test(name, fn)
+    this.runner.test(name, fn);
   }
 
   skip(name: string, fn?: () => void | Promise<void>): void {
-    this.runner.skip(name, fn)
+    this.runner.skip(name, fn);
   }
 
   only(name: string, fn: () => void | Promise<void>): void {
-    this.runner.only(name, fn)
+    this.runner.only(name, fn);
   }
 
   beforeEach(fn: () => void | Promise<void>): void {
-    this.runner.beforeEach(fn)
+    this.runner.beforeEach(fn);
   }
 
   afterEach(fn: () => void | Promise<void>): void {
-    this.runner.afterEach(fn)
+    this.runner.afterEach(fn);
   }
 
   beforeAll(fn: () => void | Promise<void>): void {
-    this.runner.beforeAll(fn)
+    this.runner.beforeAll(fn);
   }
 
   afterAll(fn: () => void | Promise<void>): void {
-    this.runner.afterAll(fn)
+    this.runner.afterAll(fn);
   }
 
   async run() {
-    return this.runner.run()
+    return this.runner.run();
   }
 
   reset(): void {
-    this.runner.reset()
+    this.runner.reset();
   }
 
   createRunner(): TestRunner {
-    return createRunner()
+    return createRunner();
   }
 }
 
@@ -101,12 +101,12 @@ export class TestService extends WorkerEntrypoint {
    * This avoids boilerplate delegation and allows using `test` method name
    */
   connect(): TestServiceCore {
-    return new TestServiceCore()
+    return new TestServiceCore();
   }
 }
 
 // Export as default for WorkerEntrypoint pattern
-export default TestService
+export default TestService;
 
 // Export aliases
-export { TestService as TestWorker }
+export { TestService as TestWorker };

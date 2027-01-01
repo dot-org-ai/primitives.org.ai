@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // SignatureDocument
@@ -238,7 +238,7 @@ export const SignatureDocument: Noun = {
     'reminderSent',
     'archived',
   ],
-}
+};
 
 // =============================================================================
 // SignatureRequest
@@ -371,30 +371,10 @@ export const SignatureRequest: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'resend',
-    'remind',
-    'view',
-    'sign',
-    'decline',
-    'reassign',
-    'cancel',
-    'withdraw',
-  ],
+  actions: ['send', 'resend', 'remind', 'view', 'sign', 'decline', 'reassign', 'cancel', 'withdraw'],
 
-  events: [
-    'sent',
-    'resent',
-    'reminded',
-    'viewed',
-    'signed',
-    'declined',
-    'reassigned',
-    'cancelled',
-    'withdrawn',
-  ],
-}
+  events: ['sent', 'resent', 'reminded', 'viewed', 'signed', 'declined', 'reassigned', 'cancelled', 'withdrawn'],
+};
 
 // =============================================================================
 // Signer
@@ -503,28 +483,10 @@ export const Signer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'sendInvitation',
-    'resendInvitation',
-    'verify',
-    'updateRole',
-    'updateAuthMethod',
-  ],
+  actions: ['create', 'edit', 'delete', 'sendInvitation', 'resendInvitation', 'verify', 'updateRole', 'updateAuthMethod'],
 
-  events: [
-    'created',
-    'edited',
-    'deleted',
-    'invitationSent',
-    'invitationResent',
-    'verified',
-    'roleUpdated',
-    'authMethodUpdated',
-  ],
-}
+  events: ['created', 'edited', 'deleted', 'invitationSent', 'invitationResent', 'verified', 'roleUpdated', 'authMethodUpdated'],
+};
 
 // =============================================================================
 // SignatureField
@@ -546,20 +508,7 @@ export const SignatureField: Noun = {
     type: {
       type: 'string',
       description: 'Field type: signature, initials, date, text, checkbox, radio, dropdown, image',
-      examples: [
-        'signature',
-        'initials',
-        'date',
-        'text',
-        'textarea',
-        'checkbox',
-        'radio',
-        'dropdown',
-        'image',
-        'email',
-        'phone',
-        'number',
-      ],
+      examples: ['signature', 'initials', 'date', 'text', 'textarea', 'checkbox', 'radio', 'dropdown', 'image', 'email', 'phone', 'number'],
     },
 
     // Position
@@ -700,31 +649,10 @@ export const SignatureField: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'move',
-    'resize',
-    'duplicate',
-    'setValue',
-    'clearValue',
-    'validate',
-  ],
+  actions: ['create', 'edit', 'delete', 'move', 'resize', 'duplicate', 'setValue', 'clearValue', 'validate'],
 
-  events: [
-    'created',
-    'edited',
-    'deleted',
-    'moved',
-    'resized',
-    'duplicated',
-    'valueSet',
-    'valueCleared',
-    'completed',
-    'validated',
-  ],
-}
+  events: ['created', 'edited', 'deleted', 'moved', 'resized', 'duplicated', 'valueSet', 'valueCleared', 'completed', 'validated'],
+};
 
 // =============================================================================
 // Signature
@@ -851,22 +779,10 @@ export const Signature: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'validate',
-    'verify',
-    'export',
-    'delete',
-  ],
+  actions: ['create', 'validate', 'verify', 'export', 'delete'],
 
-  events: [
-    'created',
-    'validated',
-    'verified',
-    'exported',
-    'deleted',
-  ],
-}
+  events: ['created', 'validated', 'verified', 'exported', 'deleted'],
+};
 
 // =============================================================================
 // SignatureTemplate
@@ -1035,7 +951,7 @@ export const SignatureTemplate: Noun = {
     'imported',
     'versionCreated',
   ],
-}
+};
 
 // =============================================================================
 // AuditTrail
@@ -1163,18 +1079,10 @@ export const AuditTrail: Noun = {
     },
   },
 
-  actions: [
-    'view',
-    'export',
-    'verify',
-  ],
+  actions: ['view', 'export', 'verify'],
 
-  events: [
-    'created',
-    'exported',
-    'verified',
-  ],
-}
+  events: ['created', 'exported', 'verified'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1191,7 +1099,7 @@ export const SignatureEntities = {
   Signature,
   SignatureTemplate,
   AuditTrail,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1201,4 +1109,4 @@ export const SignatureCategories = {
   workflow: ['SignatureRequest', 'Signer'],
   fields: ['SignatureField', 'Signature'],
   compliance: ['AuditTrail'],
-} as const
+} as const;

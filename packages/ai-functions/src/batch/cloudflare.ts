@@ -21,104 +21,95 @@ import {
   type BatchResult,
   type BatchSubmitResult,
   type BatchStatus,
-} from '../batch-queue.js'
-import { schema as convertSchema } from '../schema.js'
+} from '../batch-queue.js';
+import { schema as convertSchema } from '../schema.js';
 
 // ============================================================================
 // Types
 // ============================================================================
 
 interface CloudflareBatchRequest {
-  id: string
-  provider: string
-  endpoint: string
-  headers: Record<string, string>
+  id: string;
+  provider: string;
+  endpoint: string;
+  headers: Record<string, string>;
   query: {
-    model: string
-    messages: Array<{ role: string; content: string }>
-    response_format?: { type: 'json_object' }
-    max_tokens?: number
-    temperature?: number
-  }
+    model: string;
+    messages: Array<{ role: string; content: string }>;
+    response_format?: { type: 'json_object' };
+    max_tokens?: number;
+    temperature?: number;
+  };
 }
 
 interface CloudflareBatchResponse {
-  id: string
-  success: boolean
+  id: string;
+  success: boolean;
   result?: {
-    response: string
+    response: string;
     usage?: {
-      prompt_tokens: number
-      completion_tokens: number
-      total_tokens: number
-    }
-  }
+      prompt_tokens: number;
+      completion_tokens: number;
+      total_tokens: number;
+    };
+  };
   error?: {
-    message: string
-    code?: string
-  }
+    message: string;
+    code?: string;
+  };
 }
 
 interface CloudflareBatchJob {
-  id: string
-  status: 'pending' | 'processing' | 'completed' | 'failed'
-  created_at: string
-  completed_at?: string
-  request_count: number
-  completed_count: number
-  failed_count: number
-  results_url?: string
+  id: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  created_at: string;
+  completed_at?: string;
+  request_count: number;
+  completed_count: number;
+  failed_count: number;
+  results_url?: string;
 }
 
 // ============================================================================
 // Cloudflare Client Configuration
 // ============================================================================
 
-let accountId: string | undefined
-let gatewayId: string | undefined
-let apiToken: string | undefined
-let baseUrl = 'https://api.cloudflare.com/client/v4'
+let accountId: string | undefined;
+let gatewayId: string | undefined;
+let apiToken: string | undefined;
+let baseUrl = 'https://api.cloudflare.com/client/v4';
 
 /**
  * Configure the Cloudflare client
  */
-export function configureCloudflare(options: {
-  accountId?: string
-  gatewayId?: string
-  apiToken?: string
-  baseUrl?: string
-}): void {
-  if (options.accountId) accountId = options.accountId
-  if (options.gatewayId) gatewayId = options.gatewayId
-  if (options.apiToken) apiToken = options.apiToken
-  if (options.baseUrl) baseUrl = options.baseUrl
+export function configureCloudflare(options: { accountId?: string; gatewayId?: string; apiToken?: string; baseUrl?: string }): void {
+  if (options.accountId) accountId = options.accountId;
+  if (options.gatewayId) gatewayId = options.gatewayId;
+  if (options.apiToken) apiToken = options.apiToken;
+  if (options.baseUrl) baseUrl = options.baseUrl;
 }
 
 function getConfig(): { accountId: string; gatewayId: string; apiToken: string } {
-  const accId = accountId || process.env.CLOUDFLARE_ACCOUNT_ID
-  const gwId = gatewayId || process.env.CLOUDFLARE_AI_GATEWAY_ID || process.env.AI_GATEWAY_ID
-  const token = apiToken || process.env.CLOUDFLARE_API_TOKEN
+  const accId = accountId || process.env.CLOUDFLARE_ACCOUNT_ID;
+  const gwId = gatewayId || process.env.CLOUDFLARE_AI_GATEWAY_ID || process.env.AI_GATEWAY_ID;
+  const token = apiToken || process.env.CLOUDFLARE_API_TOKEN;
 
   if (!accId) {
-    throw new Error('Cloudflare account ID not configured. Set CLOUDFLARE_ACCOUNT_ID or call configureCloudflare()')
+    throw new Error('Cloudflare account ID not configured. Set CLOUDFLARE_ACCOUNT_ID or call configureCloudflare()');
   }
   if (!gwId) {
-    throw new Error('Cloudflare AI Gateway ID not configured. Set CLOUDFLARE_AI_GATEWAY_ID or call configureCloudflare()')
+    throw new Error('Cloudflare AI Gateway ID not configured. Set CLOUDFLARE_AI_GATEWAY_ID or call configureCloudflare()');
   }
   if (!token) {
-    throw new Error('Cloudflare API token not configured. Set CLOUDFLARE_API_TOKEN or call configureCloudflare()')
+    throw new Error('Cloudflare API token not configured. Set CLOUDFLARE_API_TOKEN or call configureCloudflare()');
   }
 
-  return { accountId: accId, gatewayId: gwId, apiToken: token }
+  return { accountId: accId, gatewayId: gwId, apiToken: token };
 }
 
-async function cloudflareRequest<T>(
-  method: 'GET' | 'POST',
-  path: string,
-  body?: unknown
-): Promise<T> {
-  const config = getConfig()
-  const url = `${baseUrl}${path}`
+async function cloudflareRequest<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const config = getConfig();
+  const url = `${baseUrl}${path}`;
 
   const response = await fetch(url, {
     method,
@@ -127,35 +118,38 @@ async function cloudflareRequest<T>(
       'Content-Type': 'application/json',
     },
     body: body ? JSON.stringify(body) : undefined,
-  })
+  });
 
   if (!response.ok) {
-    const error = await response.text()
-    throw new Error(`Cloudflare API error: ${response.status} ${error}`)
+    const error = await response.text();
+    throw new Error(`Cloudflare API error: ${response.status} ${error}`);
   }
 
-  const data = await response.json() as { success: boolean; result: T; errors?: unknown[] }
+  const data = (await response.json()) as { success: boolean; result: T; errors?: unknown[] };
   if (!data.success) {
-    throw new Error(`Cloudflare API error: ${JSON.stringify(data.errors)}`)
+    throw new Error(`Cloudflare API error: ${JSON.stringify(data.errors)}`);
   }
 
-  return data.result
+  return data.result;
 }
 
 // ============================================================================
 // In-memory job storage (for polling)
 // ============================================================================
 
-const pendingJobs = new Map<string, {
-  items: BatchItem[]
-  options: BatchQueueOptions
-  results: BatchResult[]
-  status: BatchStatus
-  createdAt: Date
-  completedAt?: Date
-}>()
+const pendingJobs = new Map<
+  string,
+  {
+    items: BatchItem[];
+    options: BatchQueueOptions;
+    results: BatchResult[];
+    status: BatchStatus;
+    createdAt: Date;
+    completedAt?: Date;
+  }
+>();
 
-let jobCounter = 0
+let jobCounter = 0;
 
 // ============================================================================
 // Cloudflare Batch Adapter
@@ -174,9 +168,9 @@ let jobCounter = 0
  */
 const cloudflareAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const config = getConfig()
-    const jobId = `cf_batch_${++jobCounter}_${Date.now()}`
-    const model = options.model || 'mistral/mistral-7b-instruct-v0.1'
+    const config = getConfig();
+    const jobId = `cf_batch_${++jobCounter}_${Date.now()}`;
+    const model = options.model || 'mistral/mistral-7b-instruct-v0.1';
 
     // Store job state
     pendingJobs.set(jobId, {
@@ -185,10 +179,10 @@ const cloudflareAdapter: BatchAdapter = {
       results: [],
       status: 'pending',
       createdAt: new Date(),
-    })
+    });
 
     // Process requests concurrently (Cloudflare handles rate limiting)
-    const completion = processCloudflareRequests(jobId, items, config, model, options)
+    const completion = processCloudflareRequests(jobId, items, config, model, options);
 
     const job: BatchJob = {
       id: jobId,
@@ -199,19 +193,19 @@ const cloudflareAdapter: BatchAdapter = {
       failedItems: 0,
       createdAt: new Date(),
       webhookUrl: options.webhookUrl,
-    }
+    };
 
-    return { job, completion }
+    return { job, completion };
   },
 
   async getStatus(batchId: string): Promise<BatchJob> {
-    const job = pendingJobs.get(batchId)
+    const job = pendingJobs.get(batchId);
     if (!job) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
 
-    const completedItems = job.results.filter((r) => r.status === 'completed').length
-    const failedItems = job.results.filter((r) => r.status === 'failed').length
+    const completedItems = job.results.filter((r) => r.status === 'completed').length;
+    const failedItems = job.results.filter((r) => r.status === 'failed').length;
 
     return {
       id: batchId,
@@ -222,37 +216,37 @@ const cloudflareAdapter: BatchAdapter = {
       failedItems,
       createdAt: job.createdAt,
       completedAt: job.completedAt,
-    }
+    };
   },
 
   async cancel(batchId: string): Promise<void> {
-    const job = pendingJobs.get(batchId)
+    const job = pendingJobs.get(batchId);
     if (job) {
-      job.status = 'cancelled'
+      job.status = 'cancelled';
     }
   },
 
   async getResults(batchId: string): Promise<BatchResult[]> {
-    const job = pendingJobs.get(batchId)
+    const job = pendingJobs.get(batchId);
     if (!job) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
-    return job.results
+    return job.results;
   },
 
   async waitForCompletion(batchId: string, pollInterval = 1000): Promise<BatchResult[]> {
-    const job = pendingJobs.get(batchId)
+    const job = pendingJobs.get(batchId);
     if (!job) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
 
     while (job.status !== 'completed' && job.status !== 'failed' && job.status !== 'cancelled') {
-      await new Promise((resolve) => setTimeout(resolve, pollInterval))
+      await new Promise((resolve) => setTimeout(resolve, pollInterval));
     }
 
-    return job.results
+    return job.results;
   },
-}
+};
 
 // ============================================================================
 // Processing
@@ -265,44 +259,44 @@ async function processCloudflareRequests(
   model: string,
   options: BatchQueueOptions
 ): Promise<BatchResult[]> {
-  const job = pendingJobs.get(jobId)
+  const job = pendingJobs.get(jobId);
   if (!job) {
-    throw new Error(`Job not found: ${jobId}`)
+    throw new Error(`Job not found: ${jobId}`);
   }
 
-  job.status = 'in_progress'
+  job.status = 'in_progress';
 
   // Process all requests concurrently with concurrency limit
-  const CONCURRENCY = 10
-  const results: BatchResult[] = []
+  const CONCURRENCY = 10;
+  const results: BatchResult[] = [];
 
   for (let i = 0; i < items.length; i += CONCURRENCY) {
-    const batch = items.slice(i, i + CONCURRENCY)
+    const batch = items.slice(i, i + CONCURRENCY);
 
     const batchResults = await Promise.all(
       batch.map(async (item) => {
         try {
-          const result = await processCloudflareItem(item, config, model)
-          return result
+          const result = await processCloudflareItem(item, config, model);
+          return result;
         } catch (error) {
           return {
             id: item.id,
             customId: item.id,
             status: 'failed' as const,
             error: error instanceof Error ? error.message : 'Unknown error',
-          }
+          };
         }
       })
-    )
+    );
 
-    results.push(...batchResults)
-    job.results = results
+    results.push(...batchResults);
+    job.results = results;
   }
 
-  job.status = results.every((r) => r.status === 'completed') ? 'completed' : 'failed'
-  job.completedAt = new Date()
+  job.status = results.every((r) => r.status === 'completed') ? 'completed' : 'failed';
+  job.completedAt = new Date();
 
-  return results
+  return results;
 }
 
 async function processCloudflareItem(
@@ -311,44 +305,41 @@ async function processCloudflareItem(
   model: string
 ): Promise<BatchResult> {
   // Route through AI Gateway
-  const gatewayUrl = `https://gateway.ai.cloudflare.com/v1/${config.accountId}/${config.gatewayId}`
+  const gatewayUrl = `https://gateway.ai.cloudflare.com/v1/${config.accountId}/${config.gatewayId}`;
 
   // Determine provider from model
-  let provider = 'workers-ai'
-  let endpoint = ''
+  let provider = 'workers-ai';
+  let endpoint = '';
 
   if (model.startsWith('openai/') || model.startsWith('gpt-')) {
-    provider = 'openai'
-    endpoint = '/chat/completions'
+    provider = 'openai';
+    endpoint = '/chat/completions';
   } else if (model.startsWith('anthropic/') || model.startsWith('claude-')) {
-    provider = 'anthropic'
-    endpoint = '/messages'
+    provider = 'anthropic';
+    endpoint = '/messages';
   } else if (model.startsWith('@cf/') || model.startsWith('workers-ai/')) {
-    provider = 'workers-ai'
-    endpoint = `/ai/run/${model.replace('workers-ai/', '').replace('@cf/', '')}`
+    provider = 'workers-ai';
+    endpoint = `/ai/run/${model.replace('workers-ai/', '').replace('@cf/', '')}`;
   } else {
     // Default to OpenAI-compatible
-    provider = 'openai'
-    endpoint = '/chat/completions'
+    provider = 'openai';
+    endpoint = '/chat/completions';
   }
 
-  const url = `${gatewayUrl}/${provider}${endpoint}`
+  const url = `${gatewayUrl}/${provider}${endpoint}`;
 
-  const messages = [
-    ...(item.options?.system ? [{ role: 'system', content: item.options.system }] : []),
-    { role: 'user', content: item.prompt },
-  ]
+  const messages = [...(item.options?.system ? [{ role: 'system', content: item.options.system }] : []), { role: 'user', content: item.prompt }];
 
   const body: Record<string, unknown> = {
     model: model.replace(`${provider}/`, ''),
     messages,
     max_tokens: item.options?.maxTokens || 4096,
     temperature: item.options?.temperature,
-  }
+  };
 
   // Add JSON mode if schema is provided
   if (item.schema) {
-    body.response_format = { type: 'json_object' }
+    body.response_format = { type: 'json_object' };
   }
 
   const response = await fetch(url, {
@@ -358,40 +349,40 @@ async function processCloudflareItem(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
-  })
+  });
 
   if (!response.ok) {
-    const error = await response.text()
-    throw new Error(`Cloudflare Gateway error: ${response.status} ${error}`)
+    const error = await response.text();
+    throw new Error(`Cloudflare Gateway error: ${response.status} ${error}`);
   }
 
-  const data = await response.json() as {
-    choices?: Array<{ message: { content: string } }>
-    content?: Array<{ text: string }>
-    response?: string
-    usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
-  }
+  const data = (await response.json()) as {
+    choices?: Array<{ message: { content: string } }>;
+    content?: Array<{ text: string }>;
+    response?: string;
+    usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
+  };
 
   // Extract content based on response format
-  let content: string | undefined
+  let content: string | undefined;
 
   if (data.choices?.[0]?.message?.content) {
     // OpenAI format
-    content = data.choices[0].message.content
+    content = data.choices[0].message.content;
   } else if (data.content?.[0]?.text) {
     // Anthropic format
-    content = data.content[0].text
+    content = data.content[0].text;
   } else if (data.response) {
     // Workers AI format
-    content = data.response
+    content = data.response;
   }
 
-  let result: unknown = content
+  let result: unknown = content;
 
   // Try to parse JSON if schema was provided
   if (item.schema && content) {
     try {
-      result = JSON.parse(content)
+      result = JSON.parse(content);
     } catch {
       // Keep as string
     }
@@ -409,13 +400,13 @@ async function processCloudflareItem(
           totalTokens: data.usage.total_tokens,
         }
       : undefined,
-  }
+  };
 }
 
 // ============================================================================
 // Register Adapter
 // ============================================================================
 
-registerBatchAdapter('cloudflare', cloudflareAdapter)
+registerBatchAdapter('cloudflare', cloudflareAdapter);
 
-export { cloudflareAdapter }
+export { cloudflareAdapter };

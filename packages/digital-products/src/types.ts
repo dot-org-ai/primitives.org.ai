@@ -2,45 +2,45 @@
  * Core types for digital products
  */
 
-import type { SimpleSchema } from 'ai-functions'
+import type { SimpleSchema } from 'ai-functions';
 
 /**
  * Base digital product definition
  */
 export interface DigitalProduct {
   /** Unique identifier for this product */
-  id: string
+  id: string;
   /** Human-readable name */
-  name: string
+  name: string;
   /** Description of what this product does */
-  description: string
+  description: string;
   /** Version string (e.g., "1.0.0") */
-  version: string
+  version: string;
   /** Product metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
   /** Tags for categorization */
-  tags?: string[]
+  tags?: string[];
   /** Product status */
-  status?: 'draft' | 'active' | 'deprecated'
+  status?: 'draft' | 'active' | 'deprecated';
 }
 
 /**
  * Application definition - interactive user-facing software
  */
 export interface AppDefinition extends DigitalProduct {
-  type: 'app'
+  type: 'app';
   /** UI framework/runtime */
-  framework?: 'react' | 'vue' | 'svelte' | 'solid' | 'ink' | 'custom'
+  framework?: 'react' | 'vue' | 'svelte' | 'solid' | 'ink' | 'custom';
   /** Application routes/pages */
-  routes?: RouteDefinition[]
+  routes?: RouteDefinition[];
   /** Application configuration */
-  config?: AppConfig
+  config?: AppConfig;
   /** State management */
-  state?: StateDefinition
+  state?: StateDefinition;
   /** Authentication configuration */
-  auth?: AuthConfig
+  auth?: AuthConfig;
   /** Deployment targets */
-  deployments?: DeploymentTarget[]
+  deployments?: DeploymentTarget[];
 }
 
 /**
@@ -48,13 +48,13 @@ export interface AppDefinition extends DigitalProduct {
  */
 export interface RouteDefinition {
   /** Route path (e.g., "/", "/about", "/users/:id") */
-  path: string
+  path: string;
   /** Component or page to render */
-  component: string
+  component: string;
   /** Route metadata */
-  meta?: Record<string, unknown>
+  meta?: Record<string, unknown>;
   /** Child routes */
-  children?: RouteDefinition[]
+  children?: RouteDefinition[];
 }
 
 /**
@@ -62,13 +62,13 @@ export interface RouteDefinition {
  */
 export interface AppConfig {
   /** App title */
-  title?: string
+  title?: string;
   /** Theme configuration */
-  theme?: Record<string, unknown>
+  theme?: Record<string, unknown>;
   /** Environment variables */
-  env?: Record<string, string>
+  env?: Record<string, string>;
   /** Feature flags */
-  features?: Record<string, boolean>
+  features?: Record<string, boolean>;
 }
 
 /**
@@ -76,14 +76,14 @@ export interface AppConfig {
  */
 export interface StateDefinition {
   /** State management library */
-  library?: 'react-context' | 'zustand' | 'redux' | 'mobx' | 'jotai' | 'custom'
+  library?: 'react-context' | 'zustand' | 'redux' | 'mobx' | 'jotai' | 'custom';
   /** Initial state schema */
-  schema?: SimpleSchema
+  schema?: SimpleSchema;
   /** State persistence */
   persistence?: {
-    type: 'local' | 'session' | 'database'
-    key?: string
-  }
+    type: 'local' | 'session' | 'database';
+    key?: string;
+  };
 }
 
 /**
@@ -91,32 +91,32 @@ export interface StateDefinition {
  */
 export interface AuthConfig {
   /** Auth provider */
-  provider?: 'clerk' | 'auth0' | 'firebase' | 'supabase' | 'custom'
+  provider?: 'clerk' | 'auth0' | 'firebase' | 'supabase' | 'custom';
   /** Required roles */
-  roles?: string[]
+  roles?: string[];
   /** Protected routes */
-  protectedRoutes?: string[]
+  protectedRoutes?: string[];
 }
 
 /**
  * API definition - programmatic interface
  */
 export interface APIDefinition extends DigitalProduct {
-  type: 'api'
+  type: 'api';
   /** API style */
-  style?: 'rest' | 'graphql' | 'rpc' | 'grpc' | 'websocket'
+  style?: 'rest' | 'graphql' | 'rpc' | 'grpc' | 'websocket';
   /** Base URL or endpoint pattern */
-  baseUrl?: string
+  baseUrl?: string;
   /** API endpoints */
-  endpoints?: EndpointDefinition[]
+  endpoints?: EndpointDefinition[];
   /** Authentication method */
-  auth?: APIAuthConfig
+  auth?: APIAuthConfig;
   /** Rate limiting */
-  rateLimit?: RateLimitConfig
+  rateLimit?: RateLimitConfig;
   /** API documentation URL */
-  docsUrl?: string
+  docsUrl?: string;
   /** OpenAPI/Swagger spec */
-  openapi?: Record<string, unknown>
+  openapi?: Record<string, unknown>;
 }
 
 /**
@@ -124,25 +124,25 @@ export interface APIDefinition extends DigitalProduct {
  */
 export interface EndpointDefinition {
   /** HTTP method */
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS' | 'HEAD'
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'OPTIONS' | 'HEAD';
   /** Endpoint path */
-  path: string
+  path: string;
   /** Description of what this endpoint does */
-  description: string
+  description: string;
   /** Request schema */
-  request?: SimpleSchema
+  request?: SimpleSchema;
   /** Response schema */
-  response?: SimpleSchema
+  response?: SimpleSchema;
   /** Query parameters */
-  query?: SimpleSchema
+  query?: SimpleSchema;
   /** Path parameters */
-  params?: Record<string, string>
+  params?: Record<string, string>;
   /** Headers */
-  headers?: Record<string, string>
+  headers?: Record<string, string>;
   /** Authentication required */
-  auth?: boolean
+  auth?: boolean;
   /** Rate limit override */
-  rateLimit?: RateLimitConfig
+  rateLimit?: RateLimitConfig;
 }
 
 /**
@@ -150,15 +150,15 @@ export interface EndpointDefinition {
  */
 export interface APIAuthConfig {
   /** Auth type */
-  type: 'apikey' | 'bearer' | 'basic' | 'oauth2' | 'custom'
+  type: 'apikey' | 'bearer' | 'basic' | 'oauth2' | 'custom';
   /** Header name for API key/token */
-  header?: string
+  header?: string;
   /** OAuth2 configuration */
   oauth2?: {
-    authUrl: string
-    tokenUrl: string
-    scopes: string[]
-  }
+    authUrl: string;
+    tokenUrl: string;
+    scopes: string[];
+  };
 }
 
 /**
@@ -166,30 +166,30 @@ export interface APIAuthConfig {
  */
 export interface RateLimitConfig {
   /** Requests per time window */
-  requests: number
+  requests: number;
   /** Time window in seconds */
-  window: number
+  window: number;
   /** What to do when limit exceeded */
-  onExceeded?: 'reject' | 'queue' | 'custom'
+  onExceeded?: 'reject' | 'queue' | 'custom';
 }
 
 /**
  * Content definition - text/media content
  */
 export interface ContentDefinition extends DigitalProduct {
-  type: 'content'
+  type: 'content';
   /** Content format */
-  format?: 'markdown' | 'mdx' | 'html' | 'json' | 'yaml' | 'text'
+  format?: 'markdown' | 'mdx' | 'html' | 'json' | 'yaml' | 'text';
   /** Content source */
-  source?: string
+  source?: string;
   /** Content schema (for structured content) */
-  schema?: SimpleSchema
+  schema?: SimpleSchema;
   /** Frontmatter schema */
-  frontmatter?: SimpleSchema
+  frontmatter?: SimpleSchema;
   /** Content categories/taxonomy */
-  categories?: string[]
+  categories?: string[];
   /** Publishing workflow */
-  workflow?: WorkflowDefinition
+  workflow?: WorkflowDefinition;
 }
 
 /**
@@ -197,30 +197,30 @@ export interface ContentDefinition extends DigitalProduct {
  */
 export interface WorkflowDefinition {
   /** Workflow states */
-  states: string[]
+  states: string[];
   /** Initial state */
-  initialState: string
+  initialState: string;
   /** Allowed transitions */
-  transitions: { from: string; to: string; action: string }[]
+  transitions: { from: string; to: string; action: string }[];
   /** Approval requirements */
-  approvals?: { state: string; roles: string[] }[]
+  approvals?: { state: string; roles: string[] }[];
 }
 
 /**
  * Data definition - structured data/database
  */
 export interface DataDefinition extends DigitalProduct {
-  type: 'data'
+  type: 'data';
   /** Data schema */
-  schema: SimpleSchema
+  schema: SimpleSchema;
   /** Database provider */
-  provider?: 'postgres' | 'mysql' | 'sqlite' | 'mongo' | 'clickhouse' | 'fs'
+  provider?: 'postgres' | 'mysql' | 'sqlite' | 'mongo' | 'clickhouse' | 'fs';
   /** Indexes */
-  indexes?: IndexDefinition[]
+  indexes?: IndexDefinition[];
   /** Relationships */
-  relationships?: RelationshipDefinition[]
+  relationships?: RelationshipDefinition[];
   /** Validation rules */
-  validation?: ValidationRule[]
+  validation?: ValidationRule[];
 }
 
 /**
@@ -228,13 +228,13 @@ export interface DataDefinition extends DigitalProduct {
  */
 export interface IndexDefinition {
   /** Index name */
-  name: string
+  name: string;
   /** Fields to index */
-  fields: string[]
+  fields: string[];
   /** Index type */
-  type?: 'btree' | 'hash' | 'gin' | 'gist' | 'vector'
+  type?: 'btree' | 'hash' | 'gin' | 'gist' | 'vector';
   /** Unique constraint */
-  unique?: boolean
+  unique?: boolean;
 }
 
 /**
@@ -242,13 +242,13 @@ export interface IndexDefinition {
  */
 export interface RelationshipDefinition {
   /** Relationship type */
-  type: 'one-to-one' | 'one-to-many' | 'many-to-many'
+  type: 'one-to-one' | 'one-to-many' | 'many-to-many';
   /** Source field */
-  from: string
+  from: string;
   /** Target entity */
-  to: string
+  to: string;
   /** Target field */
-  field: string
+  field: string;
 }
 
 /**
@@ -256,51 +256,51 @@ export interface RelationshipDefinition {
  */
 export interface ValidationRule {
   /** Field to validate */
-  field: string
+  field: string;
   /** Rule type */
-  rule: 'required' | 'unique' | 'email' | 'url' | 'min' | 'max' | 'regex' | 'custom'
+  rule: 'required' | 'unique' | 'email' | 'url' | 'min' | 'max' | 'regex' | 'custom';
   /** Rule parameters */
-  params?: unknown
+  params?: unknown;
   /** Error message */
-  message?: string
+  message?: string;
 }
 
 /**
  * Dataset definition - curated data collection
  */
 export interface DatasetDefinition extends DigitalProduct {
-  type: 'dataset'
+  type: 'dataset';
   /** Data format */
-  format?: 'json' | 'csv' | 'parquet' | 'arrow' | 'avro'
+  format?: 'json' | 'csv' | 'parquet' | 'arrow' | 'avro';
   /** Dataset schema */
-  schema: SimpleSchema
+  schema: SimpleSchema;
   /** Data source */
-  source?: string
+  source?: string;
   /** Number of records */
-  size?: number
+  size?: number;
   /** License */
-  license?: string
+  license?: string;
   /** Update frequency */
-  updateFrequency?: 'realtime' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'static'
+  updateFrequency?: 'realtime' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'static';
 }
 
 /**
  * Site definition - website/documentation
  */
 export interface SiteDefinition extends DigitalProduct {
-  type: 'site'
+  type: 'site';
   /** Site generator */
-  generator?: 'next' | 'fumadocs' | 'docusaurus' | 'vitepress' | 'astro' | 'custom'
+  generator?: 'next' | 'fumadocs' | 'docusaurus' | 'vitepress' | 'astro' | 'custom';
   /** Site structure */
-  structure?: SiteStructure
+  structure?: SiteStructure;
   /** Navigation */
-  navigation?: NavigationDefinition[]
+  navigation?: NavigationDefinition[];
   /** SEO configuration */
-  seo?: SEOConfig
+  seo?: SEOConfig;
   /** Analytics */
-  analytics?: AnalyticsConfig
+  analytics?: AnalyticsConfig;
   /** Deployment */
-  deployment?: DeploymentTarget
+  deployment?: DeploymentTarget;
 }
 
 /**
@@ -308,13 +308,13 @@ export interface SiteDefinition extends DigitalProduct {
  */
 export interface SiteStructure {
   /** Homepage */
-  home?: string
+  home?: string;
   /** Documentation pages */
-  docs?: string[]
+  docs?: string[];
   /** Blog posts */
-  blog?: string[]
+  blog?: string[];
   /** Custom pages */
-  pages?: { path: string; source: string }[]
+  pages?: { path: string; source: string }[];
 }
 
 /**
@@ -322,15 +322,15 @@ export interface SiteStructure {
  */
 export interface NavigationDefinition {
   /** Label */
-  label: string
+  label: string;
   /** URL or path */
-  href: string
+  href: string;
   /** Icon */
-  icon?: string
+  icon?: string;
   /** Child items */
-  children?: NavigationDefinition[]
+  children?: NavigationDefinition[];
   /** External link */
-  external?: boolean
+  external?: boolean;
 }
 
 /**
@@ -338,15 +338,15 @@ export interface NavigationDefinition {
  */
 export interface SEOConfig {
   /** Site title template */
-  titleTemplate?: string
+  titleTemplate?: string;
   /** Default description */
-  description?: string
+  description?: string;
   /** Keywords */
-  keywords?: string[]
+  keywords?: string[];
   /** Open Graph image */
-  ogImage?: string
+  ogImage?: string;
   /** Twitter card type */
-  twitterCard?: 'summary' | 'summary_large_image' | 'app' | 'player'
+  twitterCard?: 'summary' | 'summary_large_image' | 'app' | 'player';
 }
 
 /**
@@ -354,28 +354,28 @@ export interface SEOConfig {
  */
 export interface AnalyticsConfig {
   /** Analytics provider */
-  provider: 'google' | 'plausible' | 'fathom' | 'custom'
+  provider: 'google' | 'plausible' | 'fathom' | 'custom';
   /** Tracking ID */
-  id: string
+  id: string;
   /** Additional config */
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>;
 }
 
 /**
  * MCP (Model Context Protocol) server definition
  */
 export interface MCPDefinition extends DigitalProduct {
-  type: 'mcp'
+  type: 'mcp';
   /** Transport type */
-  transport: 'stdio' | 'http' | 'websocket'
+  transport: 'stdio' | 'http' | 'websocket';
   /** Tools provided by this MCP server */
-  tools?: MCPTool[]
+  tools?: MCPTool[];
   /** Resources provided */
-  resources?: MCPResource[]
+  resources?: MCPResource[];
   /** Prompts provided */
-  prompts?: MCPPrompt[]
+  prompts?: MCPPrompt[];
   /** Server configuration */
-  config?: MCPConfig
+  config?: MCPConfig;
 }
 
 /**
@@ -383,13 +383,13 @@ export interface MCPDefinition extends DigitalProduct {
  */
 export interface MCPTool {
   /** Tool name */
-  name: string
+  name: string;
   /** Description for AI */
-  description: string
+  description: string;
   /** Input schema */
-  inputSchema: SimpleSchema
+  inputSchema: SimpleSchema;
   /** Handler implementation */
-  handler?: (input: unknown) => Promise<unknown>
+  handler?: (input: unknown) => Promise<unknown>;
 }
 
 /**
@@ -397,13 +397,13 @@ export interface MCPTool {
  */
 export interface MCPResource {
   /** Resource URI */
-  uri: string
+  uri: string;
   /** Resource name */
-  name: string
+  name: string;
   /** Description */
-  description: string
+  description: string;
   /** MIME type */
-  mimeType?: string
+  mimeType?: string;
 }
 
 /**
@@ -411,13 +411,13 @@ export interface MCPResource {
  */
 export interface MCPPrompt {
   /** Prompt name */
-  name: string
+  name: string;
   /** Description */
-  description: string
+  description: string;
   /** Prompt template */
-  template: string
+  template: string;
   /** Arguments schema */
-  arguments?: SimpleSchema
+  arguments?: SimpleSchema;
 }
 
 /**
@@ -425,33 +425,33 @@ export interface MCPPrompt {
  */
 export interface MCPConfig {
   /** Port (for HTTP/WebSocket) */
-  port?: number
+  port?: number;
   /** Host */
-  host?: string
+  host?: string;
   /** Authentication */
   auth?: {
-    type: 'bearer' | 'apikey'
-    token?: string
-  }
+    type: 'bearer' | 'apikey';
+    token?: string;
+  };
 }
 
 /**
  * SDK (Software Development Kit) definition
  */
 export interface SDKDefinition extends DigitalProduct {
-  type: 'sdk'
+  type: 'sdk';
   /** Target language/platform */
-  language: 'typescript' | 'javascript' | 'python' | 'go' | 'rust' | 'java' | 'csharp'
+  language: 'typescript' | 'javascript' | 'python' | 'go' | 'rust' | 'java' | 'csharp';
   /** API it wraps */
-  api?: string
+  api?: string;
   /** Exported functions/classes */
-  exports?: SDKExport[]
+  exports?: SDKExport[];
   /** Installation instructions */
-  install?: string
+  install?: string;
   /** Documentation */
-  docs?: string
+  docs?: string;
   /** Examples */
-  examples?: SDKExample[]
+  examples?: SDKExample[];
 }
 
 /**
@@ -459,17 +459,17 @@ export interface SDKDefinition extends DigitalProduct {
  */
 export interface SDKExport {
   /** Export name */
-  name: string
+  name: string;
   /** Export type */
-  type: 'function' | 'class' | 'constant' | 'type'
+  type: 'function' | 'class' | 'constant' | 'type';
   /** Description */
-  description: string
+  description: string;
   /** Parameters (for functions) */
-  parameters?: SimpleSchema
+  parameters?: SimpleSchema;
   /** Return type */
-  returns?: SimpleSchema
+  returns?: SimpleSchema;
   /** Class methods (for classes) */
-  methods?: SDKExport[]
+  methods?: SDKExport[];
 }
 
 /**
@@ -477,13 +477,13 @@ export interface SDKExport {
  */
 export interface SDKExample {
   /** Example title */
-  title: string
+  title: string;
   /** Description */
-  description: string
+  description: string;
   /** Code sample */
-  code: string
+  code: string;
   /** Expected output */
-  output?: string
+  output?: string;
 }
 
 /**
@@ -491,17 +491,17 @@ export interface SDKExample {
  */
 export interface DeploymentTarget {
   /** Platform */
-  platform: 'vercel' | 'netlify' | 'cloudflare' | 'aws' | 'gcp' | 'azure' | 'custom'
+  platform: 'vercel' | 'netlify' | 'cloudflare' | 'aws' | 'gcp' | 'azure' | 'custom';
   /** Environment */
-  environment?: 'production' | 'staging' | 'preview' | 'development'
+  environment?: 'production' | 'staging' | 'preview' | 'development';
   /** URL */
-  url?: string
+  url?: string;
   /** Build command */
-  buildCommand?: string
+  buildCommand?: string;
   /** Output directory */
-  outputDir?: string
+  outputDir?: string;
   /** Environment variables */
-  env?: Record<string, string>
+  env?: Record<string, string>;
 }
 
 /**
@@ -515,28 +515,28 @@ export type ProductDefinition =
   | DatasetDefinition
   | SiteDefinition
   | MCPDefinition
-  | SDKDefinition
+  | SDKDefinition;
 
 /**
  * Product builder - chainable API for creating products
  */
 export interface ProductBuilder<T extends ProductDefinition> {
   /** Set product ID */
-  id(id: string): ProductBuilder<T>
+  id(id: string): ProductBuilder<T>;
   /** Set product name */
-  name(name: string): ProductBuilder<T>
+  name(name: string): ProductBuilder<T>;
   /** Set description */
-  description(description: string): ProductBuilder<T>
+  description(description: string): ProductBuilder<T>;
   /** Set version */
-  version(version: string): ProductBuilder<T>
+  version(version: string): ProductBuilder<T>;
   /** Set metadata */
-  metadata(metadata: Record<string, unknown>): ProductBuilder<T>
+  metadata(metadata: Record<string, unknown>): ProductBuilder<T>;
   /** Add tags */
-  tags(...tags: string[]): ProductBuilder<T>
+  tags(...tags: string[]): ProductBuilder<T>;
   /** Set status */
-  status(status: 'draft' | 'active' | 'deprecated'): ProductBuilder<T>
+  status(status: 'draft' | 'active' | 'deprecated'): ProductBuilder<T>;
   /** Build the product definition */
-  build(): T
+  build(): T;
 }
 
 /**
@@ -544,15 +544,15 @@ export interface ProductBuilder<T extends ProductDefinition> {
  */
 export interface ProductRegistry {
   /** Register a product */
-  register(product: ProductDefinition): void
+  register(product: ProductDefinition): void;
   /** Get a product by ID */
-  get(id: string): ProductDefinition | undefined
+  get(id: string): ProductDefinition | undefined;
   /** List all products */
-  list(): ProductDefinition[]
+  list(): ProductDefinition[];
   /** List products by type */
-  listByType<T extends ProductDefinition['type']>(type: T): Extract<ProductDefinition, { type: T }>[]
+  listByType<T extends ProductDefinition['type']>(type: T): Extract<ProductDefinition, { type: T }>[];
   /** Remove a product */
-  remove(id: string): boolean
+  remove(id: string): boolean;
   /** Clear all products */
-  clear(): void
+  clear(): void;
 }

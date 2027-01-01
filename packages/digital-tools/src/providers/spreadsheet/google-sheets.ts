@@ -22,11 +22,11 @@ import type {
   AppendResult,
   ImportOptions,
   PaginatedResult,
-} from '../types.js'
-import { defineProvider } from '../registry.js'
+} from '../types.js';
+import { defineProvider } from '../registry.js';
 
-const SHEETS_API_URL = 'https://sheets.googleapis.com/v4/spreadsheets'
-const DRIVE_API_URL = 'https://www.googleapis.com/drive/v3/files'
+const SHEETS_API_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
+const DRIVE_API_URL = 'https://www.googleapis.com/drive/v3/files';
 
 /**
  * Google Sheets provider info
@@ -40,21 +40,16 @@ export const googleSheetsInfo: ProviderInfo = {
   docsUrl: 'https://developers.google.com/sheets/api',
   requiredConfig: ['accessToken'],
   optionalConfig: ['refreshToken', 'clientId', 'clientSecret'],
-}
+};
 
 /**
  * Create Google Sheets provider
  */
 export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetProvider {
-  let accessToken: string
+  let accessToken: string;
 
-  async function sheetsApi(
-    path: string,
-    method: string = 'GET',
-    body?: unknown,
-    baseUrl: string = SHEETS_API_URL
-  ): Promise<any> {
-    const url = path.startsWith('http') ? path : `${baseUrl}${path}`
+  async function sheetsApi(path: string, method: string = 'GET', body?: unknown, baseUrl: string = SHEETS_API_URL): Promise<any> {
+    const url = path.startsWith('http') ? path : `${baseUrl}${path}`;
 
     const response = await fetch(url, {
       method,
@@ -63,44 +58,44 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
         Authorization: `Bearer ${accessToken}`,
       },
       body: body ? JSON.stringify(body) : undefined,
-    })
+    });
 
     if (!response.ok) {
-      const error = await response.json().catch(() => ({}))
-      throw new Error((error as any)?.error?.message || `HTTP ${response.status}`)
+      const error = await response.json().catch(() => ({}));
+      throw new Error((error as any)?.error?.message || `HTTP ${response.status}`);
     }
 
-    return response.json()
+    return response.json();
   }
 
   return {
     info: googleSheetsInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      accessToken = cfg.accessToken as string
+      accessToken = cfg.accessToken as string;
       if (!accessToken) {
-        throw new Error('Google Sheets access token is required')
+        throw new Error('Google Sheets access token is required');
       }
     },
 
     async healthCheck(): Promise<ProviderHealth> {
-      const start = Date.now()
+      const start = Date.now();
       try {
         // Test with a minimal API call
-        await sheetsApi('', 'GET', undefined, 'https://www.googleapis.com/oauth2/v1/tokeninfo')
+        await sheetsApi('', 'GET', undefined, 'https://www.googleapis.com/oauth2/v1/tokeninfo');
         return {
           healthy: true,
           latencyMs: Date.now() - start,
           message: 'Connected',
           checkedAt: new Date(),
-        }
+        };
       } catch (error) {
         return {
           healthy: false,
           latencyMs: Date.now() - start,
           message: error instanceof Error ? error.message : 'Unknown error',
           checkedAt: new Date(),
-        }
+        };
       }
     },
 
@@ -109,7 +104,7 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     },
 
     async create(name: string, options?: CreateSpreadsheetOptions): Promise<SpreadsheetData> {
-      const sheets = options?.sheets || [{ name: 'Sheet1' }]
+      const sheets = options?.sheets || [{ name: 'Sheet1' }];
 
       const body = {
         properties: {
@@ -123,19 +118,19 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
             index,
           },
         })),
-      }
+      };
 
-      const data = await sheetsApi('', 'POST', body)
+      const data = await sheetsApi('', 'POST', body);
 
-      return mapSpreadsheet(data)
+      return mapSpreadsheet(data);
     },
 
     async get(spreadsheetId: string): Promise<SpreadsheetData | null> {
       try {
-        const data = await sheetsApi(`/${spreadsheetId}?includeGridData=false`)
-        return mapSpreadsheet(data)
+        const data = await sheetsApi(`/${spreadsheetId}?includeGridData=false`);
+        return mapSpreadsheet(data);
       } catch {
-        return null
+        return null;
       }
     },
 
@@ -144,60 +139,62 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
         q: `mimeType='application/vnd.google-apps.spreadsheet'${options?.query ? ` and name contains '${options.query}'` : ''}`,
         pageSize: (options?.limit || 100).toString(),
         fields: 'files(id,name,createdTime,modifiedTime),nextPageToken',
-      })
+      });
 
       if (options?.cursor) {
-        params.append('pageToken', options.cursor)
+        params.append('pageToken', options.cursor);
       }
 
-      const data = await sheetsApi(`?${params.toString()}`, 'GET', undefined, DRIVE_API_URL)
+      const data = await sheetsApi(`?${params.toString()}`, 'GET', undefined, DRIVE_API_URL);
 
       return {
-        items: data.files?.map((f: any) => ({
-          id: f.id,
-          name: f.name,
-          sheets: [], // Would need separate API call to get sheets
-          createdAt: f.createdTime ? new Date(f.createdTime) : undefined,
-          modifiedAt: f.modifiedTime ? new Date(f.modifiedTime) : undefined,
-          url: `https://docs.google.com/spreadsheets/d/${f.id}`,
-        })) || [],
+        items:
+          data.files?.map((f: any) => ({
+            id: f.id,
+            name: f.name,
+            sheets: [], // Would need separate API call to get sheets
+            createdAt: f.createdTime ? new Date(f.createdTime) : undefined,
+            modifiedAt: f.modifiedTime ? new Date(f.modifiedTime) : undefined,
+            url: `https://docs.google.com/spreadsheets/d/${f.id}`,
+          })) || [],
         hasMore: !!data.nextPageToken,
         nextCursor: data.nextPageToken,
-      }
+      };
     },
 
     async delete(spreadsheetId: string): Promise<boolean> {
       try {
-        await sheetsApi(`/${spreadsheetId}`, 'DELETE', undefined, DRIVE_API_URL)
-        return true
+        await sheetsApi(`/${spreadsheetId}`, 'DELETE', undefined, DRIVE_API_URL);
+        return true;
       } catch {
-        return false
+        return false;
       }
     },
 
     async getSheet(spreadsheetId: string, sheetId: string | number): Promise<SheetData | null> {
       try {
-        const spreadsheet = await sheetsApi(`/${spreadsheetId}?includeGridData=true`)
+        const spreadsheet = await sheetsApi(`/${spreadsheetId}?includeGridData=true`);
 
-        const sheet = typeof sheetId === 'number'
-          ? spreadsheet.sheets.find((s: any) => s.properties.sheetId === sheetId)
-          : spreadsheet.sheets.find((s: any) => s.properties.title === sheetId)
+        const sheet =
+          typeof sheetId === 'number'
+            ? spreadsheet.sheets.find((s: any) => s.properties.sheetId === sheetId)
+            : spreadsheet.sheets.find((s: any) => s.properties.title === sheetId);
 
-        if (!sheet) return null
+        if (!sheet) return null;
 
         // Extract data from grid
-        const gridData = sheet.data?.[0]
-        const data: CellValue[][] = []
+        const gridData = sheet.data?.[0];
+        const data: CellValue[][] = [];
 
         if (gridData?.rowData) {
           for (const row of gridData.rowData) {
-            const rowValues: CellValue[] = []
+            const rowValues: CellValue[] = [];
             if (row.values) {
               for (const cell of row.values) {
-                rowValues.push(extractCellValue(cell))
+                rowValues.push(extractCellValue(cell));
               }
             }
-            data.push(rowValues)
+            data.push(rowValues);
           }
         }
 
@@ -210,9 +207,9 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
           data,
           frozenRows: sheet.properties.gridProperties?.frozenRowCount,
           frozenColumns: sheet.properties.gridProperties?.frozenColumnCount,
-        }
+        };
       } catch {
-        return null
+        return null;
       }
     },
 
@@ -232,31 +229,31 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
             },
           },
         ],
-      }
+      };
 
-      const data = await sheetsApi(`/${spreadsheetId}:batchUpdate`, 'POST', body)
+      const data = await sheetsApi(`/${spreadsheetId}:batchUpdate`, 'POST', body);
 
-      const reply = data.replies[0].addSheet
+      const reply = data.replies[0].addSheet;
       return {
         id: reply.properties.sheetId.toString(),
         name: reply.properties.title,
         index: reply.properties.index,
         rowCount: reply.properties.gridProperties?.rowCount || 0,
         columnCount: reply.properties.gridProperties?.columnCount || 0,
-      }
+      };
     },
 
     async deleteSheet(spreadsheetId: string, sheetId: string | number): Promise<boolean> {
       try {
         // If sheetId is a string (name), we need to look up the actual sheet ID
-        let actualSheetId = typeof sheetId === 'number' ? sheetId : parseInt(sheetId, 10)
+        let actualSheetId = typeof sheetId === 'number' ? sheetId : parseInt(sheetId, 10);
 
         if (isNaN(actualSheetId)) {
           // Look up by name
-          const spreadsheet = await sheetsApi(`/${spreadsheetId}`)
-          const sheet = spreadsheet.sheets.find((s: any) => s.properties.title === sheetId)
-          if (!sheet) return false
-          actualSheetId = sheet.properties.sheetId
+          const spreadsheet = await sheetsApi(`/${spreadsheetId}`);
+          const sheet = spreadsheet.sheets.find((s: any) => s.properties.title === sheetId);
+          if (!sheet) return false;
+          actualSheetId = sheet.properties.sheetId;
         }
 
         const body = {
@@ -267,24 +264,24 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
               },
             },
           ],
-        }
+        };
 
-        await sheetsApi(`/${spreadsheetId}:batchUpdate`, 'POST', body)
-        return true
+        await sheetsApi(`/${spreadsheetId}:batchUpdate`, 'POST', body);
+        return true;
       } catch {
-        return false
+        return false;
       }
     },
 
     async renameSheet(spreadsheetId: string, sheetId: string | number, name: string): Promise<boolean> {
       try {
-        let actualSheetId = typeof sheetId === 'number' ? sheetId : parseInt(sheetId, 10)
+        let actualSheetId = typeof sheetId === 'number' ? sheetId : parseInt(sheetId, 10);
 
         if (isNaN(actualSheetId)) {
-          const spreadsheet = await sheetsApi(`/${spreadsheetId}`)
-          const sheet = spreadsheet.sheets.find((s: any) => s.properties.title === sheetId)
-          if (!sheet) return false
-          actualSheetId = sheet.properties.sheetId
+          const spreadsheet = await sheetsApi(`/${spreadsheetId}`);
+          const sheet = spreadsheet.sheets.find((s: any) => s.properties.title === sheetId);
+          if (!sheet) return false;
+          actualSheetId = sheet.properties.sheetId;
         }
 
         const body = {
@@ -299,103 +296,92 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
               },
             },
           ],
-        }
+        };
 
-        await sheetsApi(`/${spreadsheetId}:batchUpdate`, 'POST', body)
-        return true
+        await sheetsApi(`/${spreadsheetId}:batchUpdate`, 'POST', body);
+        return true;
       } catch {
-        return false
+        return false;
       }
     },
 
     async readRange(spreadsheetId: string, range: string): Promise<CellValue[][]> {
-      const data = await sheetsApi(
-        `/${spreadsheetId}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`
-      )
+      const data = await sheetsApi(`/${spreadsheetId}/values/${encodeURIComponent(range)}?valueRenderOption=UNFORMATTED_VALUE`);
 
-      return data.values || []
+      return data.values || [];
     },
 
     async writeRange(spreadsheetId: string, range: string, values: CellValue[][]): Promise<UpdateResult> {
       const body = {
         values,
-      }
+      };
 
-      const data = await sheetsApi(
-        `/${spreadsheetId}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`,
-        'PUT',
-        body
-      )
+      const data = await sheetsApi(`/${spreadsheetId}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`, 'PUT', body);
 
       return {
         updatedRange: data.updatedRange,
         updatedRows: data.updatedRows || 0,
         updatedColumns: data.updatedColumns || 0,
         updatedCells: data.updatedCells || 0,
-      }
+      };
     },
 
     async appendRows(spreadsheetId: string, range: string, values: CellValue[][]): Promise<AppendResult> {
       const body = {
         values,
-      }
+      };
 
       const data = await sheetsApi(
         `/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
         'POST',
         body
-      )
+      );
 
       return {
         spreadsheetId: data.spreadsheetId,
         updatedRange: data.updates?.updatedRange || range,
         updatedRows: data.updates?.updatedRows || values.length,
-      }
+      };
     },
 
     async clearRange(spreadsheetId: string, range: string): Promise<boolean> {
       try {
-        await sheetsApi(`/${spreadsheetId}/values/${encodeURIComponent(range)}:clear`, 'POST', {})
-        return true
+        await sheetsApi(`/${spreadsheetId}/values/${encodeURIComponent(range)}:clear`, 'POST', {});
+        return true;
       } catch {
-        return false
+        return false;
       }
     },
 
     async batchRead(spreadsheetId: string, ranges: string[]): Promise<Map<string, CellValue[][]>> {
-      const params = ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join('&')
-      const data = await sheetsApi(
-        `/${spreadsheetId}/values:batchGet?${params}&valueRenderOption=UNFORMATTED_VALUE`
-      )
+      const params = ranges.map((r) => `ranges=${encodeURIComponent(r)}`).join('&');
+      const data = await sheetsApi(`/${spreadsheetId}/values:batchGet?${params}&valueRenderOption=UNFORMATTED_VALUE`);
 
-      const result = new Map<string, CellValue[][]>()
+      const result = new Map<string, CellValue[][]>();
       data.valueRanges?.forEach((vr: any) => {
-        result.set(vr.range, vr.values || [])
-      })
+        result.set(vr.range, vr.values || []);
+      });
 
-      return result
+      return result;
     },
 
-    async batchWrite(
-      spreadsheetId: string,
-      data: Array<{ range: string; values: CellValue[][] }>
-    ): Promise<UpdateResult> {
+    async batchWrite(spreadsheetId: string, data: Array<{ range: string; values: CellValue[][] }>): Promise<UpdateResult> {
       const body = {
         valueInputOption: 'USER_ENTERED',
         data: data.map((d) => ({
           range: d.range,
           values: d.values,
         })),
-      }
+      };
 
-      const response = await sheetsApi(`/${spreadsheetId}/values:batchUpdate`, 'POST', body)
+      const response = await sheetsApi(`/${spreadsheetId}/values:batchUpdate`, 'POST', body);
 
       return {
         updatedRange: 'batch',
         updatedRows: response.totalUpdatedRows || 0,
         updatedColumns: response.totalUpdatedColumns || 0,
         updatedCells: response.totalUpdatedCells || 0,
-      }
+      };
     },
 
     async export(spreadsheetId: string, format: 'xlsx' | 'csv' | 'pdf'): Promise<Buffer> {
@@ -403,62 +389,58 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
         xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         csv: 'text/csv',
         pdf: 'application/pdf',
-      }
+      };
 
-      const response = await fetch(
-        `${DRIVE_API_URL}/${spreadsheetId}/export?mimeType=${encodeURIComponent(mimeTypes[format]!)}`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      )
+      const response = await fetch(`${DRIVE_API_URL}/${spreadsheetId}/export?mimeType=${encodeURIComponent(mimeTypes[format]!)}`, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
 
       if (!response.ok) {
-        throw new Error(`Export failed: HTTP ${response.status}`)
+        throw new Error(`Export failed: HTTP ${response.status}`);
       }
 
-      const arrayBuffer = await response.arrayBuffer()
-      return Buffer.from(arrayBuffer)
+      const arrayBuffer = await response.arrayBuffer();
+      return Buffer.from(arrayBuffer);
     },
-  }
+  };
 }
 
 function mapSpreadsheet(data: any): SpreadsheetData {
   return {
     id: data.spreadsheetId,
     name: data.properties.title,
-    sheets: data.sheets?.map((s: any) => ({
-      id: s.properties.sheetId.toString(),
-      name: s.properties.title,
-      index: s.properties.index,
-      rowCount: s.properties.gridProperties?.rowCount,
-      columnCount: s.properties.gridProperties?.columnCount,
-    })) || [],
+    sheets:
+      data.sheets?.map((s: any) => ({
+        id: s.properties.sheetId.toString(),
+        name: s.properties.title,
+        index: s.properties.index,
+        rowCount: s.properties.gridProperties?.rowCount,
+        columnCount: s.properties.gridProperties?.columnCount,
+      })) || [],
     createdAt: undefined, // Not available from Sheets API
     modifiedAt: undefined,
     url: data.spreadsheetUrl,
-  }
+  };
 }
 
 function extractCellValue(cell: any): CellValue {
-  if (!cell) return null
+  if (!cell) return null;
 
-  const ev = cell.effectiveValue
-  if (!ev) return null
+  const ev = cell.effectiveValue;
+  if (!ev) return null;
 
-  if ('numberValue' in ev) return ev.numberValue
-  if ('stringValue' in ev) return ev.stringValue
-  if ('boolValue' in ev) return ev.boolValue
-  if ('formulaValue' in ev) return ev.formulaValue
-  if ('errorValue' in ev) return `#ERROR: ${ev.errorValue.message}`
+  if ('numberValue' in ev) return ev.numberValue;
+  if ('stringValue' in ev) return ev.stringValue;
+  if ('boolValue' in ev) return ev.boolValue;
+  if ('formulaValue' in ev) return ev.formulaValue;
+  if ('errorValue' in ev) return `#ERROR: ${ev.errorValue.message}`;
 
-  return null
+  return null;
 }
 
 /**
  * Google Sheets provider definition
  */
-export const googleSheetsProvider = defineProvider(googleSheetsInfo, async (config) =>
-  createGoogleSheetsProvider(config)
-)
+export const googleSheetsProvider = defineProvider(googleSheetsInfo, async (config) => createGoogleSheetsProvider(config));

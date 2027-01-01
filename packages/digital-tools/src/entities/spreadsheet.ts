@@ -11,7 +11,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Spreadsheet
@@ -384,7 +384,7 @@ export const Spreadsheet: Noun = {
     'synced',
     'viewed',
   ],
-}
+};
 
 // =============================================================================
 // Sheet
@@ -632,7 +632,7 @@ export const Sheet: Noun = {
     'cellsUnmerged',
     'formatted',
   ],
-}
+};
 
 // =============================================================================
 // Cell
@@ -858,7 +858,7 @@ export const Cell: Noun = {
     'copied',
     'pasted',
   ],
-}
+};
 
 // =============================================================================
 // Range
@@ -1011,7 +1011,7 @@ export const Range: Noun = {
     'named',
     'unnamed',
   ],
-}
+};
 
 // =============================================================================
 // Chart
@@ -1043,21 +1043,7 @@ export const Chart: Noun = {
     type: {
       type: 'string',
       description: 'Chart type',
-      examples: [
-        'line',
-        'bar',
-        'column',
-        'pie',
-        'scatter',
-        'area',
-        'combo',
-        'histogram',
-        'waterfall',
-        'candlestick',
-        'treemap',
-        'gauge',
-        'radar',
-      ],
+      examples: ['line', 'bar', 'column', 'pie', 'scatter', 'area', 'combo', 'histogram', 'waterfall', 'candlestick', 'treemap', 'gauge', 'radar'],
     },
     subtype: {
       type: 'string',
@@ -1237,7 +1223,7 @@ export const Chart: Noun = {
     'seriesAdded',
     'seriesRemoved',
   ],
-}
+};
 
 // =============================================================================
 // PivotTable
@@ -1408,7 +1394,7 @@ export const PivotTable: Noun = {
     'calculatedFieldRemoved',
     'exported',
   ],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1424,11 +1410,11 @@ export const SpreadsheetEntities = {
   Range,
   Chart,
   PivotTable,
-}
+};
 
 /**
  * Entity categories for organization
  */
 export const SpreadsheetCategories = {
   spreadsheets: ['Spreadsheet', 'Sheet', 'Cell', 'Range', 'Chart', 'PivotTable'],
-} as const
+} as const;

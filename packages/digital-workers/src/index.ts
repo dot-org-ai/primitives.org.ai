@@ -51,7 +51,7 @@
  */
 
 // Export all types
-export type * from './types.js'
+export type * from './types.js';
 
 // Export workflow integration
 export {
@@ -66,34 +66,26 @@ export {
   ask as askAction,
   approve as approveAction,
   decide as decideAction,
-} from './actions.js'
+} from './actions.js';
 
 // Export core functions
-export { Role } from './role.js'
-export { Team } from './team.js'
-export { Goals } from './goals.js'
-export { approve } from './approve.js'
-export { ask } from './ask.js'
-export { do } from './do.js'
-export { decide } from './decide.js'
-export { generate } from './generate.js'
-export { is } from './is.js'
-export { notify } from './notify.js'
-export { kpis, okrs } from './kpis.js'
+export { Role } from './role.js';
+export { Team } from './team.js';
+export { Goals } from './goals.js';
+export { approve } from './approve.js';
+export { ask } from './ask.js';
+export { do } from './do.js';
+export { decide } from './decide.js';
+export { generate } from './generate.js';
+export { is } from './is.js';
+export { notify } from './notify.js';
+export { kpis, okrs } from './kpis.js';
 
 // Export verb definitions
-export { WorkerVerbs } from './types.js'
+export { WorkerVerbs } from './types.js';
 
 // Export transport bridge (connects to digital-tools)
-export type {
-  Transport,
-  TransportConfig,
-  MessagePayload,
-  MessageAction,
-  DeliveryResult,
-  Address,
-  TransportHandler,
-} from './transports.js'
+export type { Transport, TransportConfig, MessagePayload, MessageAction, DeliveryResult, Address, TransportHandler } from './transports.js';
 
 export {
   channelToTransport,
@@ -115,4 +107,4 @@ export {
   fromDigitalToolsMessage,
   MessageTypeMapping,
   CallTypeMapping,
-} from './transports.js'
+} from './transports.js';

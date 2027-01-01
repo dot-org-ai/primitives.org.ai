@@ -29,253 +29,118 @@
 // Business (Core business entities)
 // =============================================================================
 
-export {
-  Business,
-  Vision,
-  Value,
-  BusinessEntities,
-  BusinessCategories,
-} from './business.js'
+export { Business, Vision, Value, BusinessEntities, BusinessCategories } from './business.js';
 
 // =============================================================================
 // Organization (Org structure)
 // =============================================================================
 
-export {
-  Organization,
-  Department,
-  Team,
-  Position,
-  Role,
-  Worker,
-  OrganizationEntities,
-  OrganizationCategories,
-} from './organization.js'
+export { Organization, Department, Team, Position, Role, Worker, OrganizationEntities, OrganizationCategories } from './organization.js';
 
 // =============================================================================
 // Goals (Goal tracking)
 // =============================================================================
 
-export {
-  Goal,
-  OKR,
-  KeyResult,
-  KPI,
-  Metric,
-  Initiative,
-  GoalEntities,
-  GoalCategories,
-} from './goals.js'
+export { Goal, OKR, KeyResult, KPI, Metric, Initiative, GoalEntities, GoalCategories } from './goals.js';
 
 // =============================================================================
 // Offerings (Products & Services)
 // =============================================================================
 
-export {
-  Product,
-  Service,
-  Feature,
-  PricingPlan,
-  RoadmapItem,
-  OfferingEntities,
-  OfferingCategories,
-} from './offerings.js'
+export { Product, Service, Feature, PricingPlan, RoadmapItem, OfferingEntities, OfferingCategories } from './offerings.js';
 
 // =============================================================================
 // Operations (Processes & Workflows)
 // =============================================================================
 
-export {
-  Process,
-  ProcessStep,
-  Workflow,
-  WorkflowAction,
-  WorkflowRun,
-  Policy,
-  OperationsEntities,
-  OperationsCategories,
-} from './operations.js'
+export { Process, ProcessStep, Workflow, WorkflowAction, WorkflowRun, Policy, OperationsEntities, OperationsCategories } from './operations.js';
 
 // =============================================================================
 // Financials (Financial entities)
 // =============================================================================
 
-export {
-  Budget,
-  Revenue,
-  Expense,
-  Investment,
-  FinancialPeriod,
-  Forecast,
-  FinancialEntities,
-  FinancialCategories,
-} from './financials.js'
+export { Budget, Revenue, Expense, Investment, FinancialPeriod, Forecast, FinancialEntities, FinancialCategories } from './financials.js';
 
 // =============================================================================
 // Customers (Customer management)
 // =============================================================================
 
-export {
-  Customer,
-  Account,
-  Contact,
-  Segment,
-  Persona,
-  Interaction,
-  CustomerEntities,
-} from './customers.js'
+export { Customer, Account, Contact, Segment, Persona, Interaction, CustomerEntities } from './customers.js';
 
 // =============================================================================
 // Sales (Sales & revenue)
 // =============================================================================
 
-export {
-  Deal,
-  Pipeline,
-  Stage,
-  Contract,
-  Subscription,
-  Quote,
-  Order,
-  Invoice,
-  SalesEntities,
-} from './sales.js'
+export { Deal, Pipeline, Stage, Contract, Subscription, Quote, Order, Invoice, SalesEntities } from './sales.js';
 
 // =============================================================================
 // Marketing (Marketing & demand gen)
 // =============================================================================
 
-export {
-  Campaign,
-  Lead,
-  Audience,
-  Content,
-  Funnel,
-  FunnelStage,
-  MarketingEvent,
-  MarketingEntities,
-} from './marketing.js'
+export { Campaign, Lead, Audience, Content, Funnel, FunnelStage, MarketingEvent, MarketingEntities } from './marketing.js';
 
 // =============================================================================
 // Partnerships (Partners & vendors)
 // =============================================================================
 
-export {
-  Partner,
-  Vendor,
-  Affiliate,
-  Partnership,
-  Integration,
-  Reseller,
-  PartnershipEntities,
-} from './partnerships.js'
+export { Partner, Vendor, Affiliate, Partnership, Integration, Reseller, PartnershipEntities } from './partnerships.js';
 
 // =============================================================================
 // Legal (Legal & compliance)
 // =============================================================================
 
-export {
-  Agreement,
-  License,
-  IntellectualProperty,
-  Compliance,
-  LegalPolicy,
-  Trademark,
-  LegalEntities,
-} from './legal.js'
+export { Agreement, License, IntellectualProperty, Compliance, LegalPolicy, Trademark, LegalEntities } from './legal.js';
 
 // =============================================================================
 // Risk (Risk management)
 // =============================================================================
 
-export {
-  Risk,
-  Mitigation,
-  Incident,
-  Control,
-  Assessment,
-  Issue,
-  RiskEntities,
-} from './risk.js'
+export { Risk, Mitigation, Incident, Control, Assessment, Issue, RiskEntities } from './risk.js';
 
 // =============================================================================
 // Projects (Project management)
 // =============================================================================
 
-export {
-  Project,
-  Task,
-  Milestone,
-  Sprint,
-  Deliverable,
-  Epic,
-  Story,
-  Resource,
-  ProjectEntities,
-} from './projects.js'
+export { Project, Task, Milestone, Sprint, Deliverable, Epic, Story, Resource, ProjectEntities } from './projects.js';
 
 // =============================================================================
 // Communication (Communication & collaboration)
 // =============================================================================
 
-export {
-  Meeting,
-  Decision,
-  ActionItem,
-  Announcement,
-  Feedback,
-  Discussion,
-  CommunicationEntities,
-} from './communication.js'
+export { Meeting, Decision, ActionItem, Announcement, Feedback, Discussion, CommunicationEntities } from './communication.js';
 
 // =============================================================================
 // Assets (Assets & inventory)
 // =============================================================================
 
-export {
-  Asset,
-  Inventory,
-  Equipment,
-  Facility,
-  Software,
-  DataAsset,
-  AssetEntities,
-} from './assets.js'
+export { Asset, Inventory, Equipment, Facility, Software, DataAsset, AssetEntities } from './assets.js';
 
 // =============================================================================
 // Market (Market intelligence)
 // =============================================================================
 
-export {
-  Market,
-  Competitor,
-  Trend,
-  Opportunity,
-  SWOT,
-  Industry,
-  MarketEntities,
-} from './market.js'
+export { Market, Competitor, Trend, Opportunity, SWOT, Industry, MarketEntities } from './market.js';
 
 // =============================================================================
 // All Entities Collection
 // =============================================================================
 
-import { BusinessEntities } from './business.js'
-import { OrganizationEntities } from './organization.js'
-import { GoalEntities } from './goals.js'
-import { OfferingEntities } from './offerings.js'
-import { OperationsEntities } from './operations.js'
-import { FinancialEntities } from './financials.js'
-import { CustomerEntities } from './customers.js'
-import { SalesEntities } from './sales.js'
-import { MarketingEntities } from './marketing.js'
-import { PartnershipEntities } from './partnerships.js'
-import { LegalEntities } from './legal.js'
-import { RiskEntities } from './risk.js'
-import { ProjectEntities } from './projects.js'
-import { CommunicationEntities } from './communication.js'
-import { AssetEntities } from './assets.js'
-import { MarketEntities } from './market.js'
+import { BusinessEntities } from './business.js';
+import { OrganizationEntities } from './organization.js';
+import { GoalEntities } from './goals.js';
+import { OfferingEntities } from './offerings.js';
+import { OperationsEntities } from './operations.js';
+import { FinancialEntities } from './financials.js';
+import { CustomerEntities } from './customers.js';
+import { SalesEntities } from './sales.js';
+import { MarketingEntities } from './marketing.js';
+import { PartnershipEntities } from './partnerships.js';
+import { LegalEntities } from './legal.js';
+import { RiskEntities } from './risk.js';
+import { ProjectEntities } from './projects.js';
+import { CommunicationEntities } from './communication.js';
+import { AssetEntities } from './assets.js';
+import { MarketEntities } from './market.js';
 
 /**
  * All business entities organized by category
@@ -297,7 +162,7 @@ export const AllBusinessEntities = {
   communication: CommunicationEntities,
   assets: AssetEntities,
   market: MarketEntities,
-} as const
+} as const;
 
 /**
  * All entity category names
@@ -319,9 +184,9 @@ export const BusinessEntityCategories = [
   'communication',
   'assets',
   'market',
-] as const
+] as const;
 
-export type BusinessEntityCategory = (typeof BusinessEntityCategories)[number]
+export type BusinessEntityCategory = (typeof BusinessEntityCategories)[number];
 
 /**
  * Flat list of all entities for quick access
@@ -359,4 +224,4 @@ export const Entities = {
   ...AssetEntities,
   // Market
   ...MarketEntities,
-} as const
+} as const;

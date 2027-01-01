@@ -7,45 +7,40 @@
  * Requires ai-tests service binding (TEST) for assertions and test running.
  */
 
-import type {
-  EvaluateOptions,
-  EvaluateResult,
-  WorkerLoader,
-  SandboxEnv
-} from './types.js'
-import { generateWorkerCode, generateDevWorkerCode } from './worker-template.js'
+import type { EvaluateOptions, EvaluateResult, WorkerLoader, SandboxEnv } from './types.js';
+import { generateWorkerCode, generateDevWorkerCode } from './worker-template.js';
 
 /**
  * Check if code contains JSX syntax that needs transformation
  */
 function containsJSX(code: string): boolean {
-  if (!code) return false
+  if (!code) return false;
   // Look for JSX patterns
-  const jsxPattern = /<[A-Z][a-zA-Z0-9]*[\s/>]|<[a-z][a-z0-9-]*[\s/>]|<>|<\/>/
-  const jsxReturnPattern = /return\s*\(\s*<|return\s+<[A-Za-z]/
-  return jsxPattern.test(code) || jsxReturnPattern.test(code)
+  const jsxPattern = /<[A-Z][a-zA-Z0-9]*[\s/>]|<[a-z][a-z0-9-]*[\s/>]|<>|<\/>/;
+  const jsxReturnPattern = /return\s*\(\s*<|return\s+<[A-Za-z]/;
+  return jsxPattern.test(code) || jsxReturnPattern.test(code);
 }
 
 /**
  * Transform JSX in code using esbuild
  */
 async function transformJSX(code: string): Promise<string> {
-  if (!code || !containsJSX(code)) return code
+  if (!code || !containsJSX(code)) return code;
 
   try {
-    const { transform } = await import('esbuild')
+    const { transform } = await import('esbuild');
     const result = await transform(code, {
       loader: 'tsx',
       jsxFactory: 'h',
       jsxFragment: 'Fragment',
       target: 'esnext',
       format: 'esm',
-    })
-    return result.code
+    });
+    return result.code;
   } catch (error) {
     // If transform fails, return original code and let sandbox handle the error
-    console.error('JSX transform failed:', error)
-    return code
+    console.error('JSX transform failed:', error);
+    return code;
   }
 }
 
@@ -82,11 +77,8 @@ async function transformJSX(code: string): Promise<string> {
  * })
  * ```
  */
-export async function evaluate(
-  options: EvaluateOptions,
-  env?: SandboxEnv
-): Promise<EvaluateResult> {
-  const start = Date.now()
+export async function evaluate(options: EvaluateOptions, env?: SandboxEnv): Promise<EvaluateResult> {
+  const start = Date.now();
 
   try {
     // Transform JSX in module, tests, and script before evaluation
@@ -95,22 +87,22 @@ export async function evaluate(
       module: options.module ? await transformJSX(options.module) : options.module,
       tests: options.tests ? await transformJSX(options.tests) : options.tests,
       script: options.script ? await transformJSX(options.script) : options.script,
-    }
+    };
 
     // Use worker_loaders if available (Cloudflare Workers)
     if (env?.LOADER && env?.TEST) {
-      return await evaluateWithWorkerLoader(transformedOptions, env.LOADER, env.TEST, start)
+      return await evaluateWithWorkerLoader(transformedOptions, env.LOADER, env.TEST, start);
     }
 
     // Fall back to Miniflare with local TestService (Node.js)
-    return await evaluateWithMiniflare(transformedOptions, start)
+    return await evaluateWithMiniflare(transformedOptions, start);
   } catch (error) {
     return {
       success: false,
       logs: [],
       error: error instanceof Error ? error.message : String(error),
-      duration: Date.now() - start
-    }
+      duration: Date.now() - start,
+    };
   }
 }
 
@@ -128,30 +120,30 @@ async function evaluateWithWorkerLoader(
     tests: options.tests,
     script: options.script,
     sdk: options.sdk,
-    imports: options.imports
-  })
-  const id = `sandbox-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    imports: options.imports,
+  });
+  const id = `sandbox-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
   const worker = loader.get(id, async () => ({
     mainModule: 'worker.js',
     modules: {
-      'worker.js': workerCode
+      'worker.js': workerCode,
     },
     compatibilityDate: '2024-01-01',
     // Block network access only if fetch: null
     globalOutbound: options.fetch === null ? null : undefined,
     bindings: {
-      TEST: testService
-    }
-  }))
+      TEST: testService,
+    },
+  }));
 
-  const response = await worker.fetch(new Request('http://sandbox/execute'))
-  const result = await response.json() as EvaluateResult
+  const response = await worker.fetch(new Request('http://sandbox/execute'));
+  const result = (await response.json()) as EvaluateResult;
 
   return {
     ...result,
-    duration: Date.now() - start
-  }
+    duration: Date.now() - start,
+  };
 }
 
 /**
@@ -161,37 +153,34 @@ async function evaluateWithWorkerLoader(
  * framework directly. In production, the sandbox worker uses RPC to
  * a deployed ai-tests worker.
  */
-async function evaluateWithMiniflare(
-  options: EvaluateOptions,
-  start: number
-): Promise<EvaluateResult> {
+async function evaluateWithMiniflare(options: EvaluateOptions, start: number): Promise<EvaluateResult> {
   // Dynamic import to avoid bundling in production
-  const { Miniflare } = await import('miniflare')
+  const { Miniflare } = await import('miniflare');
 
   const workerCode = generateDevWorkerCode({
     module: options.module,
     tests: options.tests,
     script: options.script,
     sdk: options.sdk,
-    imports: options.imports
-  })
+    imports: options.imports,
+  });
 
   const mf = new Miniflare({
     modules: true,
     script: workerCode,
-    compatibilityDate: '2024-01-01'
-  })
+    compatibilityDate: '2024-01-01',
+  });
 
   try {
-    const response = await mf.dispatchFetch('http://sandbox/execute')
-    const result = await response.json() as EvaluateResult
+    const response = await mf.dispatchFetch('http://sandbox/execute');
+    const result = (await response.json()) as EvaluateResult;
 
     return {
       ...result,
-      duration: Date.now() - start
-    }
+      duration: Date.now() - start,
+    };
   } finally {
-    await mf.dispose()
+    await mf.dispose();
   }
 }
 
@@ -213,5 +202,5 @@ async function evaluateWithMiniflare(
  * ```
  */
 export function createEvaluator(env: SandboxEnv) {
-  return (options: EvaluateOptions) => evaluate(options, env)
+  return (options: EvaluateOptions) => evaluate(options, env);
 }

@@ -2,18 +2,9 @@
  * Question/answer functionality for digital workers
  */
 
-import { generateObject } from 'ai-functions'
-import type { SimpleSchema } from 'ai-functions'
-import type {
-  Worker,
-  Team,
-  WorkerRef,
-  ActionTarget,
-  ContactChannel,
-  AskResult,
-  AskOptions,
-  Contacts,
-} from './types.js'
+import { generateObject } from 'ai-functions';
+import type { SimpleSchema } from 'ai-functions';
+import type { Worker, Team, WorkerRef, ActionTarget, ContactChannel, AskResult, AskOptions, Contacts } from './types.js';
 
 /**
  * Ask a question to a worker or team
@@ -43,21 +34,17 @@ import type {
  * })
  * ```
  */
-export async function ask<T = string>(
-  target: ActionTarget,
-  question: string,
-  options: AskOptions = {}
-): Promise<AskResult<T>> {
-  const { via, schema, timeout, context } = options
+export async function ask<T = string>(target: ActionTarget, question: string, options: AskOptions = {}): Promise<AskResult<T>> {
+  const { via, schema, timeout, context } = options;
 
   // Resolve target to get contacts and recipient info
-  const { contacts, recipient } = resolveTarget(target)
+  const { contacts, recipient } = resolveTarget(target);
 
   // Determine which channel to use
-  const channel = resolveChannel(via, contacts)
+  const channel = resolveChannel(via, contacts);
 
   if (!channel) {
-    throw new Error('No valid channel available to ask question')
+    throw new Error('No valid channel available to ask question');
   }
 
   // Send the question and wait for response
@@ -66,14 +53,14 @@ export async function ask<T = string>(
     timeout,
     context,
     recipient,
-  })
+  });
 
   return {
     answer: response.answer,
     answeredBy: recipient,
     answeredAt: new Date(),
     via: channel,
-  }
+  };
 }
 
 /**
@@ -87,34 +74,26 @@ export async function ask<T = string>(
  * })
  * ```
  */
-ask.ai = async <T = string>(
-  question: string,
-  context?: Record<string, unknown>,
-  schema?: SimpleSchema
-): Promise<T> => {
+ask.ai = async <T = string>(question: string, context?: Record<string, unknown>, schema?: SimpleSchema): Promise<T> => {
   if (schema) {
     const result = await generateObject({
       model: 'sonnet',
       schema,
       prompt: question,
-      system: context
-        ? `Use the following context to answer the question:\n\n${JSON.stringify(context, null, 2)}`
-        : undefined,
-    })
-    return result.object as T
+      system: context ? `Use the following context to answer the question:\n\n${JSON.stringify(context, null, 2)}` : undefined,
+    });
+    return result.object as T;
   }
 
   const result = await generateObject({
     model: 'sonnet',
     schema: { answer: 'The answer to the question' },
     prompt: question,
-    system: context
-      ? `Use the following context to answer the question:\n\n${JSON.stringify(context, null, 2)}`
-      : undefined,
-  })
+    system: context ? `Use the following context to answer the question:\n\n${JSON.stringify(context, null, 2)}` : undefined,
+  });
 
-  return (result.object as { answer: T }).answer
-}
+  return (result.object as { answer: T }).answer;
+};
 
 /**
  * Ask multiple questions at once
@@ -128,13 +107,9 @@ ask.ai = async <T = string>(
  * ], { via: 'email' })
  * ```
  */
-ask.batch = async <T = string>(
-  target: ActionTarget,
-  questions: string[],
-  options: AskOptions = {}
-): Promise<Array<AskResult<T>>> => {
-  return Promise.all(questions.map((q) => ask<T>(target, q, options)))
-}
+ask.batch = async <T = string>(target: ActionTarget, questions: string[], options: AskOptions = {}): Promise<Array<AskResult<T>>> => {
+  return Promise.all(questions.map((q) => ask<T>(target, q, options)));
+};
 
 /**
  * Ask for clarification on something
@@ -144,13 +119,9 @@ ask.batch = async <T = string>(
  * const clarification = await ask.clarify(devops, 'The deployment process')
  * ```
  */
-ask.clarify = async (
-  target: ActionTarget,
-  topic: string,
-  options: AskOptions = {}
-): Promise<AskResult<string>> => {
-  return ask<string>(target, `Can you clarify: ${topic}`, options)
-}
+ask.clarify = async (target: ActionTarget, topic: string, options: AskOptions = {}): Promise<AskResult<string>> => {
+  return ask<string>(target, `Can you clarify: ${topic}`, options);
+};
 
 /**
  * Ask a yes/no question
@@ -165,18 +136,14 @@ ask.clarify = async (
  * }
  * ```
  */
-ask.yesNo = async (
-  target: ActionTarget,
-  question: string,
-  options: AskOptions = {}
-): Promise<AskResult<'yes' | 'no'>> => {
+ask.yesNo = async (target: ActionTarget, question: string, options: AskOptions = {}): Promise<AskResult<'yes' | 'no'>> => {
   return ask<'yes' | 'no'>(target, question, {
     ...options,
     schema: {
       answer: 'Answer: yes or no',
     },
-  })
-}
+  });
+};
 
 /**
  * Ask for a choice from options
@@ -189,22 +156,17 @@ ask.yesNo = async (
  * })
  * ```
  */
-ask.choose = async <T extends string>(
-  target: ActionTarget,
-  question: string,
-  choices: T[],
-  options: AskOptions = {}
-): Promise<AskResult<T>> => {
-  const choiceList = choices.map((c, i) => `${i + 1}. ${c}`).join('\n')
-  const fullQuestion = `${question}\n\nOptions:\n${choiceList}`
+ask.choose = async <T extends string>(target: ActionTarget, question: string, choices: T[], options: AskOptions = {}): Promise<AskResult<T>> => {
+  const choiceList = choices.map((c, i) => `${i + 1}. ${c}`).join('\n');
+  const fullQuestion = `${question}\n\nOptions:\n${choiceList}`;
 
   return ask<T>(target, fullQuestion, {
     ...options,
     schema: {
       answer: `One of: ${choices.join(', ')}`,
     },
-  })
-}
+  });
+};
 
 // ============================================================================
 // Internal Helpers
@@ -214,58 +176,55 @@ ask.choose = async <T extends string>(
  * Resolve an action target to contacts and recipient
  */
 function resolveTarget(target: ActionTarget): {
-  contacts: Contacts
-  recipient: WorkerRef
+  contacts: Contacts;
+  recipient: WorkerRef;
 } {
   if (typeof target === 'string') {
     return {
       contacts: {},
       recipient: { id: target },
-    }
+    };
   }
 
   if ('contacts' in target) {
     // Worker or Team
-    let recipient: WorkerRef
+    let recipient: WorkerRef;
     if ('members' in target) {
       // Team - ask lead or first member
-      recipient = target.lead ?? target.members[0] ?? { id: target.id }
+      recipient = target.lead ?? target.members[0] ?? { id: target.id };
     } else {
       // Worker
-      recipient = { id: target.id, type: target.type, name: target.name }
+      recipient = { id: target.id, type: target.type, name: target.name };
     }
 
     return {
       contacts: target.contacts,
       recipient,
-    }
+    };
   }
 
   // WorkerRef
   return {
     contacts: {},
     recipient: target,
-  }
+  };
 }
 
 /**
  * Determine which channel to use
  */
-function resolveChannel(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts
-): ContactChannel | null {
+function resolveChannel(via: ContactChannel | ContactChannel[] | undefined, contacts: Contacts): ContactChannel | null {
   if (via) {
-    const requested = Array.isArray(via) ? via[0] : via
+    const requested = Array.isArray(via) ? via[0] : via;
     if (requested && contacts[requested] !== undefined) {
-      return requested
+      return requested;
     }
   }
 
   // Default to first available
-  const available = Object.keys(contacts) as ContactChannel[]
-  const first = available[0]
-  return first ?? null
+  const available = Object.keys(contacts) as ContactChannel[];
+  const first = available[0];
+  return first ?? null;
 }
 
 /**
@@ -276,16 +235,16 @@ async function sendQuestion<T>(
   question: string,
   contacts: Contacts,
   options: {
-    schema?: SimpleSchema
-    timeout?: number
-    context?: Record<string, unknown>
-    recipient: WorkerRef
+    schema?: SimpleSchema;
+    timeout?: number;
+    context?: Record<string, unknown>;
+    recipient: WorkerRef;
   }
 ): Promise<{ answer: T }> {
-  const contact = contacts[channel]
+  const contact = contacts[channel];
 
   if (!contact) {
-    throw new Error(`No ${channel} contact configured`)
+    throw new Error(`No ${channel} contact configured`);
   }
 
   // In a real implementation, this would:
@@ -295,10 +254,10 @@ async function sendQuestion<T>(
   // 4. Parse and validate the response
 
   // For now, simulate a pending response
-  await new Promise((resolve) => setTimeout(resolve, 10))
+  await new Promise((resolve) => setTimeout(resolve, 10));
 
   // Return a placeholder - real impl would wait for actual response
   return {
     answer: 'Waiting for response...' as T,
-  }
+  };
 }

@@ -7,28 +7,23 @@
  */
 export interface HandlerFunction<T = unknown> {
   /** The actual function */
-  fn: (...args: any[]) => void | Promise<void>
+  fn: (...args: any[]) => void | Promise<void>;
   /** Source code string for remote execution */
-  source: string
+  source: string;
   /** Handler name (for debugging) */
-  name?: string
+  name?: string;
 }
 
 /**
  * Event handler function type
  * Can return void (for send) or a result (for do/try)
  */
-export type EventHandler<T = unknown, R = unknown> = (
-  data: T,
-  $: WorkflowContext
-) => R | void | Promise<R | void>
+export type EventHandler<T = unknown, R = unknown> = (data: T, $: WorkflowContext) => R | void | Promise<R | void>;
 
 /**
  * Schedule handler function type
  */
-export type ScheduleHandler = (
-  $: WorkflowContext
-) => void | Promise<void>
+export type ScheduleHandler = ($: WorkflowContext) => void | Promise<void>;
 
 /**
  * Workflow context ($) passed to handlers
@@ -38,56 +33,56 @@ export interface WorkflowContext {
    * Send an event (fire and forget, durable)
    * Confirms receipt but doesn't wait for result
    */
-  send: <T = unknown>(event: string, data: T) => Promise<void>
+  send: <T = unknown>(event: string, data: T) => Promise<void>;
 
   /**
    * Do an action (durable, waits for result)
    * Retries on failure, stores result durably
    */
-  do: <TData = unknown, TResult = unknown>(event: string, data: TData) => Promise<TResult>
+  do: <TData = unknown, TResult = unknown>(event: string, data: TData) => Promise<TResult>;
 
   /**
    * Try an action (non-durable, waits for result)
    * Simple execution without durability guarantees
    */
-  try: <TData = unknown, TResult = unknown>(event: string, data: TData) => Promise<TResult>
+  try: <TData = unknown, TResult = unknown>(event: string, data: TData) => Promise<TResult>;
 
   /** Register event handler ($.on.Noun.event) */
-  on: OnProxy
+  on: OnProxy;
 
   /** Register schedule handler ($.every.hour, $.every.Monday.at9am) */
-  every: EveryProxy
+  every: EveryProxy;
 
   /**
    * Workflow state - read/write context data
    * $.state.userId = '123'
    * const id = $.state.userId
    */
-  state: Record<string, unknown>
+  state: Record<string, unknown>;
 
   /**
    * Get the full workflow state (context + history)
    * Returns a copy to prevent mutation
    */
-  getState: () => WorkflowState
+  getState: () => WorkflowState;
 
   /**
    * Set a value in the context
    * Alternative to $.state.key = value
    */
-  set: <T = unknown>(key: string, value: T) => void
+  set: <T = unknown>(key: string, value: T) => void;
 
   /**
    * Get a value from the context
    * Alternative to $.state.key
    */
-  get: <T = unknown>(key: string) => T | undefined
+  get: <T = unknown>(key: string) => T | undefined;
 
   /** Log message */
-  log: (message: string, data?: unknown) => void
+  log: (message: string, data?: unknown) => void;
 
   /** Access to database (if connected) */
-  db?: DatabaseContext
+  db?: DatabaseContext;
 }
 
 /**
@@ -95,19 +90,19 @@ export interface WorkflowContext {
  */
 export interface DatabaseContext {
   /** Record an event (immutable) */
-  recordEvent: (event: string, data: unknown) => Promise<void>
+  recordEvent: (event: string, data: unknown) => Promise<void>;
 
   /** Create an action (pending work) */
-  createAction: (action: ActionData) => Promise<void>
+  createAction: (action: ActionData) => Promise<void>;
 
   /** Complete an action */
-  completeAction: (id: string, result: unknown) => Promise<void>
+  completeAction: (id: string, result: unknown) => Promise<void>;
 
   /** Store an artifact */
-  storeArtifact: (artifact: ArtifactData) => Promise<void>
+  storeArtifact: (artifact: ArtifactData) => Promise<void>;
 
   /** Get an artifact */
-  getArtifact: (key: string) => Promise<unknown | null>
+  getArtifact: (key: string) => Promise<unknown | null>;
 }
 
 /**
@@ -115,15 +110,15 @@ export interface DatabaseContext {
  */
 export interface ActionData {
   /** Actor performing the action (user, agent, system) */
-  actor: string
+  actor: string;
   /** Object being acted upon */
-  object: string
+  object: string;
   /** Action being performed */
-  action: string
+  action: string;
   /** Current status */
-  status?: 'pending' | 'active' | 'completed' | 'failed'
+  status?: 'pending' | 'active' | 'completed' | 'failed';
   /** Optional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -131,15 +126,15 @@ export interface ActionData {
  */
 export interface ArtifactData {
   /** Unique key for the artifact */
-  key: string
+  key: string;
   /** Type of artifact (ast, types, esm, worker, html, markdown) */
-  type: 'ast' | 'types' | 'esm' | 'worker' | 'html' | 'markdown' | 'bundle' | string
+  type: 'ast' | 'types' | 'esm' | 'worker' | 'html' | 'markdown' | 'bundle' | string;
   /** Source hash (for cache invalidation) */
-  sourceHash: string
+  sourceHash: string;
   /** The artifact content */
-  content: unknown
+  content: unknown;
   /** Optional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -147,60 +142,63 @@ export interface ArtifactData {
  */
 export type OnProxy = {
   [noun: string]: {
-    [event: string]: (handler: EventHandler) => void
-  }
-}
+    [event: string]: (handler: EventHandler) => void;
+  };
+};
 
 /**
  * Every proxy type for $.every patterns
  */
 export type EveryProxy = {
-  (description: string, handler: ScheduleHandler): void
+  (description: string, handler: ScheduleHandler): void;
 } & {
-  [key: string]: ((handler: ScheduleHandler) => void) | ((value: number) => (handler: ScheduleHandler) => void) | {
-    [timeKey: string]: (handler: ScheduleHandler) => void
-  }
-}
+  [key: string]:
+    | ((handler: ScheduleHandler) => void)
+    | ((value: number) => (handler: ScheduleHandler) => void)
+    | {
+        [timeKey: string]: (handler: ScheduleHandler) => void;
+      };
+};
 
 /**
  * Workflow state
  */
 export interface WorkflowState {
   /** Current state name (for state machines) */
-  current?: string
+  current?: string;
   /** Context data */
-  context: Record<string, unknown>
+  context: Record<string, unknown>;
   /** Execution history */
-  history: WorkflowHistoryEntry[]
+  history: WorkflowHistoryEntry[];
 }
 
 /**
  * History entry for workflow execution
  */
 export interface WorkflowHistoryEntry {
-  timestamp: number
-  type: 'event' | 'schedule' | 'transition' | 'action'
-  name: string
-  data?: unknown
+  timestamp: number;
+  type: 'event' | 'schedule' | 'transition' | 'action';
+  name: string;
+  data?: unknown;
 }
 
 /**
  * Event registration with source
  */
 export interface EventRegistration {
-  noun: string
-  event: string
-  handler: EventHandler
-  source: string
+  noun: string;
+  event: string;
+  handler: EventHandler;
+  source: string;
 }
 
 /**
  * Schedule registration with source
  */
 export interface ScheduleRegistration {
-  interval: ScheduleInterval
-  handler: ScheduleHandler
-  source: string
+  interval: ScheduleInterval;
+  handler: ScheduleHandler;
+  source: string;
 }
 
 /**
@@ -213,24 +211,24 @@ export type ScheduleInterval =
   | { type: 'day'; value?: number; natural?: string }
   | { type: 'week'; value?: number; natural?: string }
   | { type: 'cron'; expression: string; natural?: string }
-  | { type: 'natural'; description: string }
+  | { type: 'natural'; description: string };
 
 /**
  * Workflow definition
  */
 export interface WorkflowDefinition {
-  name: string
-  events: EventRegistration[]
-  schedules: ScheduleRegistration[]
-  initialContext?: Record<string, unknown>
+  name: string;
+  events: EventRegistration[];
+  schedules: ScheduleRegistration[];
+  initialContext?: Record<string, unknown>;
 }
 
 /**
  * Parsed event name (Noun.event format)
  */
 export interface ParsedEvent {
-  noun: string
-  event: string
+  noun: string;
+  event: string;
 }
 
 /**
@@ -238,7 +236,7 @@ export interface ParsedEvent {
  */
 export interface WorkflowOptions {
   /** Initial context data */
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>;
   /** Database connection for persistence */
-  db?: DatabaseContext
+  db?: DatabaseContext;
 }

@@ -16,17 +16,17 @@
  */
 
 // Use any for flexibility - these examples define the ideal API shape
-const Business = (def: any) => def
-const Product = (def: any) => def
-const Service = (def: any) => def
-const Goals = (defs: any[]) => defs
-const Vision = (def: any) => def
-const kpis = (defs: any[]) => defs
-const okrs = (defs: any[]) => defs
-const financials = (def: any) => def
-const Process = (def: any) => def
-const Workflow = (def: any) => def
-const createBusinessRole = (def: any) => def
+const Business = (def: any) => def;
+const Product = (def: any) => def;
+const Service = (def: any) => def;
+const Goals = (defs: any[]) => defs;
+const Vision = (def: any) => def;
+const kpis = (defs: any[]) => defs;
+const okrs = (defs: any[]) => defs;
+const financials = (def: any) => def;
+const Process = (def: any) => def;
+const Workflow = (def: any) => def;
+const createBusinessRole = (def: any) => def;
 
 // Standard business roles placeholder
 const StandardBusinessRoles: Record<string, any> = {
@@ -35,27 +35,27 @@ const StandardBusinessRoles: Record<string, any> = {
   cto: { type: 'cto', level: 9, permissions: { technology: ['manage'], code: ['review'] } },
   engineer: { type: 'engineer', level: 3, canHandle: ['coding', 'code-review'] },
   support: { type: 'support', level: 2, canHandle: ['customer-inquiry', 'ticket-response'] },
-}
+};
 
 // Re-export Organization type placeholder
 export interface Organization {
-  id: string
-  name: string
-  settings?: any
-  departments?: any[]
-  teams?: any[]
-  roles?: any[]
-  approvalChains?: any[]
-  routingRules?: any[]
-  resourceHierarchy?: any
+  id: string;
+  name: string;
+  settings?: any;
+  departments?: any[];
+  teams?: any[];
+  roles?: any[];
+  approvalChains?: any[];
+  routingRules?: any[];
+  resourceHierarchy?: any;
 }
 
 // $ helper placeholder
 const $ = {
   format: (n: number) => `$${n.toLocaleString()}`,
-  growth: (current: number, previous: number) => ((current - previous) / previous * 100).toFixed(1),
-  margin: (revenue: number, cost: number) => ((revenue - cost) / revenue * 100).toFixed(1),
-}
+  growth: (current: number, previous: number) => (((current - previous) / previous) * 100).toFixed(1),
+  margin: (revenue: number, cost: number) => (((revenue - cost) / revenue) * 100).toFixed(1),
+};
 
 // =============================================================================
 // 1. BUSINESS DEFINITION
@@ -131,7 +131,7 @@ export const CloudMetricsBusiness = Business({
       },
     ],
   },
-})
+});
 
 // =============================================================================
 // 2. VISION & GOALS
@@ -140,19 +140,14 @@ export const CloudMetricsBusiness = Business({
 export const CloudMetricsVision = Vision({
   statement: 'Be the leading analytics platform for data-driven businesses worldwide',
   timeHorizon: '2027',
-  pillars: [
-    'Product Excellence',
-    'Customer Success',
-    'Market Leadership',
-    'Operational Efficiency',
-  ],
+  pillars: ['Product Excellence', 'Customer Success', 'Market Leadership', 'Operational Efficiency'],
   successIndicators: [
     { name: 'ARR', target: 50000000, unit: 'USD' },
     { name: 'NPS', target: 70 },
     { name: 'Customer Count', target: 5000 },
     { name: 'Net Revenue Retention', target: 130, unit: '%' },
   ],
-})
+});
 
 export const CloudMetricsGoals = Goals([
   {
@@ -210,7 +205,7 @@ export const CloudMetricsGoals = Goals([
     dueDate: new Date('2024-06-30'),
     owner: 'Legal',
   },
-])
+]);
 
 // =============================================================================
 // 3. PRODUCTS & PRICING
@@ -250,7 +245,7 @@ export const CloudMetricsProduct = Product({
       targetDate: new Date('2024-Q4'),
     },
   ],
-})
+});
 
 export const PricingTiers = {
   starter: Product({
@@ -279,7 +274,7 @@ export const PricingTiers = {
     targetMarket: 'Enterprise',
     cogs: 200,
   }),
-}
+};
 
 // =============================================================================
 // 4. ORGANIZATION & ROLES
@@ -473,7 +468,7 @@ export const CloudMetricsOrg: Organization = {
       assignTo: { roleId: 'senior-engineer' },
     },
   ],
-}
+};
 
 // =============================================================================
 // 5. KPIs & METRICS
@@ -589,7 +584,7 @@ export const CloudMetricsKPIs = kpis([
     frequency: 'monthly',
     owner: 'VP Engineering',
   },
-])
+]);
 
 // =============================================================================
 // 6. OKRs
@@ -703,7 +698,7 @@ export const CloudMetricsOKRs = okrs([
       },
     ],
   },
-])
+]);
 
 // =============================================================================
 // 7. PROCESSES
@@ -784,7 +779,7 @@ export const LeadToCustomerProcess = Process({
     { name: 'Average Sales Cycle', target: 45, unit: 'days' },
     { name: 'Win Rate', target: 25, unit: '%' },
   ],
-})
+});
 
 export const CustomerOnboardingProcess = Process({
   name: 'Customer Onboarding',
@@ -851,7 +846,7 @@ export const CustomerOnboardingProcess = Process({
     { name: 'Onboarding Completion Rate', target: 95, unit: '%' },
     { name: 'CSAT', target: 90, unit: '%' },
   ],
-})
+});
 
 export const SupportTicketProcess = Process({
   name: 'Support Ticket Resolution',
@@ -917,7 +912,7 @@ export const SupportTicketProcess = Process({
     { name: 'First Contact Resolution', target: 70, unit: '%' },
     { name: 'CSAT', target: 90, unit: '%' },
   ],
-})
+});
 
 // =============================================================================
 // 8. WORKFLOWS (Automated)
@@ -970,7 +965,7 @@ export const LeadScoringWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const ChurnPredictionWorkflow = Workflow({
   name: 'Churn Prediction Alert',
@@ -1013,7 +1008,7 @@ export const ChurnPredictionWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const TrialConversionWorkflow = Workflow({
   name: 'Trial Conversion Nurture',
@@ -1078,7 +1073,7 @@ export const TrialConversionWorkflow = Workflow({
       config: { template: 'trial_ending_offer', channel: 'email' },
     },
   ],
-})
+});
 
 // =============================================================================
 // 9. FINANCIALS
@@ -1092,7 +1087,7 @@ export const CloudMetricsFinancials = financials({
   interestExpense: 50000,
   otherIncome: 25000,
   taxes: 300000,
-})
+});
 
 // Additional SaaS-specific metrics
 export const SaaSMetrics = {
@@ -1109,7 +1104,7 @@ export const SaaSMetrics = {
   quickRatio: 3.2, // (new + expansion) / (churn + contraction)
   burnMultiple: 1.8,
   ruleOf40: 52, // Growth rate + profit margin
-}
+};
 
 // =============================================================================
 // 10. UTILITY FUNCTIONS
@@ -1128,16 +1123,16 @@ export function getBusinessSummary() {
     okrs: CloudMetricsOKRs,
     financials: CloudMetricsFinancials,
     metrics: SaaSMetrics,
-  }
+  };
 }
 
 /**
  * Calculate runway based on current metrics
  */
 export function calculateRunway() {
-  const monthlyBurn = (CloudMetricsFinancials.operatingExpenses - CloudMetricsFinancials.revenue) / 12
-  const cashOnHand = 5000000 // Assume $5M in bank
-  return monthlyBurn > 0 ? cashOnHand / monthlyBurn : Infinity
+  const monthlyBurn = (CloudMetricsFinancials.operatingExpenses - CloudMetricsFinancials.revenue) / 12;
+  const cashOnHand = 5000000; // Assume $5M in bank
+  return monthlyBurn > 0 ? cashOnHand / monthlyBurn : Infinity;
 }
 
 /**
@@ -1160,7 +1155,7 @@ export function getDashboardMetrics() {
       paybackPeriod: `${SaaSMetrics.paybackPeriod} months`,
       ruleOf40: SaaSMetrics.ruleOf40,
     },
-  }
+  };
 }
 
 // Export everything
@@ -1185,4 +1180,4 @@ export default {
   },
   financials: CloudMetricsFinancials,
   metrics: SaaSMetrics,
-}
+};

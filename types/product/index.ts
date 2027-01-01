@@ -7,16 +7,7 @@
  * @module product
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Product - Value Offering
@@ -25,17 +16,17 @@ import type {
 /**
  * Product type.
  */
-export type ProductType = 'physical' | 'digital' | 'hybrid' | 'subscription' | 'service'
+export type ProductType = 'physical' | 'digital' | 'hybrid' | 'subscription' | 'service';
 
 /**
  * Product status.
  */
-export type ProductStatus = 'draft' | 'active' | 'paused' | 'discontinued' | 'archived'
+export type ProductStatus = 'draft' | 'active' | 'paused' | 'discontinued' | 'archived';
 
 /**
  * Pricing model.
  */
-export type PricingModel = 'one-time' | 'subscription' | 'usage-based' | 'freemium' | 'free' | 'custom'
+export type PricingModel = 'one-time' | 'subscription' | 'usage-based' | 'freemium' | 'free' | 'custom';
 
 /**
  * Offering that delivers value to customers.
@@ -69,102 +60,102 @@ export type PricingModel = 'one-time' | 'subscription' | 'usage-based' | 'freemi
  */
 export interface Product {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Product name */
-  name: string
+  name: string;
 
   /** Product type */
-  type: ProductType
+  type: ProductType;
 
   /** Current status */
-  status: ProductStatus
+  status: ProductStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Short tagline */
-  tagline?: string
+  tagline?: string;
 
   /** Product URL/slug */
-  slug?: string
+  slug?: string;
 
   /** Product website */
-  website?: string
+  website?: string;
 
   /** Pricing configuration */
   pricing?: {
-    model: PricingModel
-    currency?: string
-    basePrice?: number
+    model: PricingModel;
+    currency?: string;
+    basePrice?: number;
     plans?: Array<{
-      id?: string
-      name: string
-      price: number
-      interval?: 'day' | 'week' | 'month' | 'year' | 'one-time'
-      features?: string[]
-      limits?: Record<string, number>
-      popular?: boolean
-    }>
-    customPricing?: boolean
-  }
+      id?: string;
+      name: string;
+      price: number;
+      interval?: 'day' | 'week' | 'month' | 'year' | 'one-time';
+      features?: string[];
+      limits?: Record<string, number>;
+      popular?: boolean;
+    }>;
+    customPricing?: boolean;
+  };
 
   /** Feature list */
-  features?: string[]
+  features?: string[];
 
   /** Categories/tags */
-  categories?: string[]
+  categories?: string[];
 
   /** Target audience */
   audience?: {
-    segments?: string[]
-    industries?: string[]
-    companySize?: string[]
-  }
+    segments?: string[];
+    industries?: string[];
+    companySize?: string[];
+  };
 
   /** Media assets */
   media?: {
-    logo?: string
-    icon?: string
-    images?: string[]
-    videos?: string[]
-  }
+    logo?: string;
+    icon?: string;
+    images?: string[];
+    videos?: string[];
+  };
 
   /** Version information */
-  version?: string
+  version?: string;
 
   /** Release date */
-  releasedAt?: Date
+  releasedAt?: Date;
 
   /** Metrics */
   metrics?: {
-    customers?: number
-    mrr?: number
-    rating?: number
-    reviews?: number
-  }
+    customers?: number;
+    mrr?: number;
+    rating?: number;
+    reviews?: number;
+  };
 
   /** Related product IDs */
-  relatedProducts?: string[]
+  relatedProducts?: string[];
 
   /** Integration IDs */
-  integrations?: string[]
+  integrations?: string[];
 
   /** Owner business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ProductInput = Input<Product>
-export type ProductOutput = Output<Product>
+export type ProductInput = Input<Product>;
+export type ProductOutput = Output<Product>;
 
 // =============================================================================
 // Marketplace - Platform for Transactions
@@ -173,12 +164,12 @@ export type ProductOutput = Output<Product>
 /**
  * Marketplace type.
  */
-export type MarketplaceType = 'b2b' | 'b2c' | 'c2c' | 'services' | 'apps' | 'integrations'
+export type MarketplaceType = 'b2b' | 'b2c' | 'c2c' | 'services' | 'apps' | 'integrations';
 
 /**
  * Marketplace status.
  */
-export type MarketplaceStatus = 'development' | 'beta' | 'live' | 'paused' | 'deprecated'
+export type MarketplaceStatus = 'development' | 'beta' | 'live' | 'paused' | 'deprecated';
 
 /**
  * Platform for transactions between parties.
@@ -208,87 +199,87 @@ export type MarketplaceStatus = 'development' | 'beta' | 'live' | 'paused' | 'de
  */
 export interface Marketplace {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Marketplace name */
-  name: string
+  name: string;
 
   /** Marketplace type */
-  type: MarketplaceType
+  type: MarketplaceType;
 
   /** Current status */
-  status: MarketplaceStatus
+  status: MarketplaceStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Marketplace URL */
-  url?: string
+  url?: string;
 
   /** Commission structure */
   commission?: {
-    type: 'percentage' | 'flat' | 'tiered'
-    rate?: number
-    flatFee?: number
+    type: 'percentage' | 'flat' | 'tiered';
+    rate?: number;
+    flatFee?: number;
     tiers?: Array<{
-      upTo: number
-      rate: number
-    }>
-  }
+      upTo: number;
+      rate: number;
+    }>;
+  };
 
   /** Available categories */
-  categories?: string[]
+  categories?: string[];
 
   /** Featured products/listings */
-  featured?: string[]
+  featured?: string[];
 
   /** Listing requirements */
   requirements?: {
-    approval?: boolean
-    verification?: boolean
-    minRating?: number
-    documents?: string[]
-  }
+    approval?: boolean;
+    verification?: boolean;
+    minRating?: number;
+    documents?: string[];
+  };
 
   /** Payment configuration */
   payments?: {
-    providers?: string[]
-    currencies?: string[]
-    escrow?: boolean
-    instantPayout?: boolean
-  }
+    providers?: string[];
+    currencies?: string[];
+    escrow?: boolean;
+    instantPayout?: boolean;
+  };
 
   /** Review/rating configuration */
   reviews?: {
-    enabled: boolean
-    moderated?: boolean
-    requirePurchase?: boolean
-  }
+    enabled: boolean;
+    moderated?: boolean;
+    requirePurchase?: boolean;
+  };
 
   /** Metrics */
   metrics?: {
-    listings?: number
-    sellers?: number
-    buyers?: number
-    gmv?: number
-    avgOrderValue?: number
-  }
+    listings?: number;
+    sellers?: number;
+    buyers?: number;
+    gmv?: number;
+    avgOrderValue?: number;
+  };
 
   /** Owner business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MarketplaceInput = Input<Marketplace>
-export type MarketplaceOutput = Output<Marketplace>
+export type MarketplaceInput = Input<Marketplace>;
+export type MarketplaceOutput = Output<Marketplace>;
 
 // =============================================================================
 // Marketplace Listing
@@ -297,80 +288,80 @@ export type MarketplaceOutput = Output<Marketplace>
 /**
  * Listing status.
  */
-export type ListingStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'active' | 'paused' | 'removed'
+export type ListingStatus = 'draft' | 'pending' | 'approved' | 'rejected' | 'active' | 'paused' | 'removed';
 
 /**
  * A product/service listing in a marketplace.
  */
 export interface Listing {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Marketplace ID */
-  marketplaceId: string
+  marketplaceId: string;
 
   /** Product/item name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: ListingStatus
+  status: ListingStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Price */
   price?: {
-    amount: number
-    currency: string
-    type?: 'fixed' | 'starting-at' | 'negotiable'
-  }
+    amount: number;
+    currency: string;
+    type?: 'fixed' | 'starting-at' | 'negotiable';
+  };
 
   /** Category */
-  categoryId?: string
+  categoryId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Media */
   media?: {
-    images?: string[]
-    videos?: string[]
-    documents?: string[]
-  }
+    images?: string[];
+    videos?: string[];
+    documents?: string[];
+  };
 
   /** Seller ID */
-  sellerId: string
+  sellerId: string;
 
   /** Product ID (if linked) */
-  productId?: string
+  productId?: string;
 
   /** Rating */
   rating?: {
-    average: number
-    count: number
-  }
+    average: number;
+    count: number;
+  };
 
   /** Sales count */
-  salesCount?: number
+  salesCount?: number;
 
   /** View count */
-  viewCount?: number
+  viewCount?: number;
 
   /** Custom attributes */
-  attributes?: Record<string, unknown>
+  attributes?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 
   /** Published timestamp */
-  publishedAt?: Date
+  publishedAt?: Date;
 }
 
-export type ListingInput = Input<Listing>
-export type ListingOutput = Output<Listing>
+export type ListingInput = Input<Listing>;
+export type ListingOutput = Output<Listing>;
 
 // =============================================================================
 // Actions Interfaces
@@ -378,95 +369,95 @@ export type ListingOutput = Output<Listing>
 
 export interface ProductActions extends CRUDResource<Product, ProductInput> {
   /** Publish product */
-  publish: Action<{ id: string }, Product>
+  publish: Action<{ id: string }, Product>;
 
   /** Unpublish product */
-  unpublish: Action<{ id: string }, Product>
+  unpublish: Action<{ id: string }, Product>;
 
   /** Discontinue product */
-  discontinue: Action<{ id: string; reason?: string }, Product>
+  discontinue: Action<{ id: string; reason?: string }, Product>;
 
   /** Archive product */
-  archive: Action<{ id: string }, Product>
+  archive: Action<{ id: string }, Product>;
 
   /** Clone product */
-  clone: Action<{ id: string; name: string }, Product>
+  clone: Action<{ id: string; name: string }, Product>;
 
   /** Update pricing */
-  updatePricing: Action<{ id: string; pricing: Product['pricing'] }, Product>
+  updatePricing: Action<{ id: string; pricing: Product['pricing'] }, Product>;
 
   /** Add feature */
-  addFeature: Action<{ id: string; feature: string }, Product>
+  addFeature: Action<{ id: string; feature: string }, Product>;
 
   /** Remove feature */
-  removeFeature: Action<{ id: string; feature: string }, Product>
+  removeFeature: Action<{ id: string; feature: string }, Product>;
 
   /** Get customers */
-  getCustomers: Action<{ id: string } & ListParams, PaginatedResult<unknown>>
+  getCustomers: Action<{ id: string } & ListParams, PaginatedResult<unknown>>;
 
   /** Get revenue metrics */
-  getRevenue: Action<{ id: string; from?: Date; to?: Date }, ProductRevenue>
+  getRevenue: Action<{ id: string; from?: Date; to?: Date }, ProductRevenue>;
 
   /** Get related products */
-  getRelated: Action<{ id: string }, Product[]>
+  getRelated: Action<{ id: string }, Product[]>;
 }
 
 export interface MarketplaceActions extends CRUDResource<Marketplace, MarketplaceInput> {
   /** Launch marketplace */
-  launch: Action<{ id: string }, Marketplace>
+  launch: Action<{ id: string }, Marketplace>;
 
   /** Pause marketplace */
-  pause: Action<{ id: string }, Marketplace>
+  pause: Action<{ id: string }, Marketplace>;
 
   /** Get listings */
-  getListings: Action<{ id: string } & ListParams, PaginatedResult<Listing>>
+  getListings: Action<{ id: string } & ListParams, PaginatedResult<Listing>>;
 
   /** Get featured listings */
-  getFeatured: Action<{ id: string }, Listing[]>
+  getFeatured: Action<{ id: string }, Listing[]>;
 
   /** Get categories */
-  getCategories: Action<{ id: string }, MarketplaceCategory[]>
+  getCategories: Action<{ id: string }, MarketplaceCategory[]>;
 
   /** Add category */
-  addCategory: Action<{ id: string; category: MarketplaceCategoryInput }, MarketplaceCategory>
+  addCategory: Action<{ id: string; category: MarketplaceCategoryInput }, MarketplaceCategory>;
 
   /** Remove category */
-  removeCategory: Action<{ id: string; categoryId: string }, void>
+  removeCategory: Action<{ id: string; categoryId: string }, void>;
 
   /** Get sellers */
-  getSellers: Action<{ id: string } & ListParams, PaginatedResult<MarketplaceSeller>>
+  getSellers: Action<{ id: string } & ListParams, PaginatedResult<MarketplaceSeller>>;
 
   /** Get analytics */
-  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, MarketplaceAnalytics>
+  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, MarketplaceAnalytics>;
 }
 
 export interface ListingActions extends CRUDResource<Listing, ListingInput> {
   /** Submit for approval */
-  submit: Action<{ id: string }, Listing>
+  submit: Action<{ id: string }, Listing>;
 
   /** Approve listing */
-  approve: Action<{ id: string }, Listing>
+  approve: Action<{ id: string }, Listing>;
 
   /** Reject listing */
-  reject: Action<{ id: string; reason: string }, Listing>
+  reject: Action<{ id: string; reason: string }, Listing>;
 
   /** Publish listing */
-  publish: Action<{ id: string }, Listing>
+  publish: Action<{ id: string }, Listing>;
 
   /** Pause listing */
-  pause: Action<{ id: string }, Listing>
+  pause: Action<{ id: string }, Listing>;
 
   /** Feature listing */
-  feature: Action<{ id: string; duration?: number }, Listing>
+  feature: Action<{ id: string; duration?: number }, Listing>;
 
   /** Unfeature listing */
-  unfeature: Action<{ id: string }, Listing>
+  unfeature: Action<{ id: string }, Listing>;
 
   /** Report listing */
-  report: Action<{ id: string; reason: string; details?: string }, void>
+  report: Action<{ id: string; reason: string; details?: string }, void>;
 
   /** Get reviews */
-  getReviews: Action<{ id: string } & ListParams, PaginatedResult<ListingReview>>
+  getReviews: Action<{ id: string } & ListParams, PaginatedResult<ListingReview>>;
 }
 
 // =============================================================================
@@ -474,75 +465,78 @@ export interface ListingActions extends CRUDResource<Listing, ListingInput> {
 // =============================================================================
 
 export interface ProductRevenue {
-  productId: string
-  period: { from: Date; to: Date }
+  productId: string;
+  period: { from: Date; to: Date };
   revenue: {
-    total: number
-    recurring: number
-    oneTime: number
-  }
+    total: number;
+    recurring: number;
+    oneTime: number;
+  };
   customers: {
-    total: number
-    new: number
-    churned: number
-  }
-  byPlan?: Record<string, {
-    revenue: number
-    customers: number
-  }>
+    total: number;
+    new: number;
+    churned: number;
+  };
+  byPlan?: Record<
+    string,
+    {
+      revenue: number;
+      customers: number;
+    }
+  >;
 }
 
 export interface MarketplaceCategory {
-  id: string
-  name: string
-  slug?: string
-  description?: string
-  parentId?: string
-  icon?: string
-  listingCount?: number
-  order?: number
+  id: string;
+  name: string;
+  slug?: string;
+  description?: string;
+  parentId?: string;
+  icon?: string;
+  listingCount?: number;
+  order?: number;
 }
 
-export type MarketplaceCategoryInput = Input<MarketplaceCategory>
+export type MarketplaceCategoryInput = Input<MarketplaceCategory>;
 
 export interface MarketplaceSeller {
-  id: string
-  name: string
-  status: 'pending' | 'approved' | 'suspended'
-  rating?: number
-  listingCount?: number
-  salesCount?: number
-  joinedAt: Date
+  id: string;
+  name: string;
+  status: 'pending' | 'approved' | 'suspended';
+  rating?: number;
+  listingCount?: number;
+  salesCount?: number;
+  joinedAt: Date;
 }
 
 export interface MarketplaceAnalytics {
-  marketplaceId: string
-  period: { from: Date; to: Date }
-  gmv: number
-  transactions: number
-  avgOrderValue: number
-  commission: number
-  newListings: number
-  newSellers: number
-  newBuyers: number
-  topCategories: Array<{ categoryId: string; name: string; gmv: number }>
-  topListings: Array<{ listingId: string; name: string; sales: number }>
+  marketplaceId: string;
+  period: { from: Date; to: Date };
+  gmv: number;
+  transactions: number;
+  avgOrderValue: number;
+  commission: number;
+  newListings: number;
+  newSellers: number;
+  newBuyers: number;
+  topCategories: Array<{ categoryId: string; name: string; gmv: number }>;
+  topListings: Array<{ listingId: string; name: string; sales: number }>;
 }
 
 export interface ListingReview {
-  id: string
-  listingId: string
-  buyerId: string
-  rating: number
-  title?: string
-  body?: string
-  verified: boolean
-  helpful?: number
-  createdAt: Date
+  id: string;
+  listingId: string;
+  buyerId: string;
+  rating: number;
+  title?: string;
+  body?: string;
+  verified: boolean;
+  helpful?: number;
+  createdAt: Date;
   response?: {
-    body: string
-    createdAt: Date
-  }
+    body: string;
+    createdAt: Date;
+  };
 }
 
 // =============================================================================
@@ -550,42 +544,42 @@ export interface ListingReview {
 // =============================================================================
 
 export interface ProductEvents {
-  created: BaseEvent<'product.created', Product>
-  updated: BaseEvent<'product.updated', Product>
-  deleted: BaseEvent<'product.deleted', { id: string }>
-  published: BaseEvent<'product.published', Product>
-  unpublished: BaseEvent<'product.unpublished', { id: string }>
-  discontinued: BaseEvent<'product.discontinued', { id: string; reason?: string }>
-  archived: BaseEvent<'product.archived', { id: string }>
-  cloned: BaseEvent<'product.cloned', { sourceId: string; newProduct: Product }>
-  pricing_updated: BaseEvent<'product.pricing_updated', { id: string; pricing: Product['pricing'] }>
-  feature_added: BaseEvent<'product.feature_added', { id: string; feature: string }>
-  feature_removed: BaseEvent<'product.feature_removed', { id: string; feature: string }>
+  created: BaseEvent<'product.created', Product>;
+  updated: BaseEvent<'product.updated', Product>;
+  deleted: BaseEvent<'product.deleted', { id: string }>;
+  published: BaseEvent<'product.published', Product>;
+  unpublished: BaseEvent<'product.unpublished', { id: string }>;
+  discontinued: BaseEvent<'product.discontinued', { id: string; reason?: string }>;
+  archived: BaseEvent<'product.archived', { id: string }>;
+  cloned: BaseEvent<'product.cloned', { sourceId: string; newProduct: Product }>;
+  pricing_updated: BaseEvent<'product.pricing_updated', { id: string; pricing: Product['pricing'] }>;
+  feature_added: BaseEvent<'product.feature_added', { id: string; feature: string }>;
+  feature_removed: BaseEvent<'product.feature_removed', { id: string; feature: string }>;
 }
 
 export interface MarketplaceEvents {
-  created: BaseEvent<'marketplace.created', Marketplace>
-  updated: BaseEvent<'marketplace.updated', Marketplace>
-  deleted: BaseEvent<'marketplace.deleted', { id: string }>
-  launched: BaseEvent<'marketplace.launched', Marketplace>
-  paused: BaseEvent<'marketplace.paused', { id: string }>
-  category_added: BaseEvent<'marketplace.category_added', { marketplaceId: string; category: MarketplaceCategory }>
-  category_removed: BaseEvent<'marketplace.category_removed', { marketplaceId: string; categoryId: string }>
+  created: BaseEvent<'marketplace.created', Marketplace>;
+  updated: BaseEvent<'marketplace.updated', Marketplace>;
+  deleted: BaseEvent<'marketplace.deleted', { id: string }>;
+  launched: BaseEvent<'marketplace.launched', Marketplace>;
+  paused: BaseEvent<'marketplace.paused', { id: string }>;
+  category_added: BaseEvent<'marketplace.category_added', { marketplaceId: string; category: MarketplaceCategory }>;
+  category_removed: BaseEvent<'marketplace.category_removed', { marketplaceId: string; categoryId: string }>;
 }
 
 export interface ListingEvents {
-  created: BaseEvent<'listing.created', Listing>
-  updated: BaseEvent<'listing.updated', Listing>
-  deleted: BaseEvent<'listing.deleted', { id: string }>
-  submitted: BaseEvent<'listing.submitted', Listing>
-  approved: BaseEvent<'listing.approved', Listing>
-  rejected: BaseEvent<'listing.rejected', { listingId: string; reason: string }>
-  published: BaseEvent<'listing.published', Listing>
-  paused: BaseEvent<'listing.paused', { id: string }>
-  featured: BaseEvent<'listing.featured', { listingId: string; until?: Date }>
-  unfeatured: BaseEvent<'listing.unfeatured', { listingId: string }>
-  reported: BaseEvent<'listing.reported', { listingId: string; reason: string }>
-  reviewed: BaseEvent<'listing.reviewed', ListingReview>
+  created: BaseEvent<'listing.created', Listing>;
+  updated: BaseEvent<'listing.updated', Listing>;
+  deleted: BaseEvent<'listing.deleted', { id: string }>;
+  submitted: BaseEvent<'listing.submitted', Listing>;
+  approved: BaseEvent<'listing.approved', Listing>;
+  rejected: BaseEvent<'listing.rejected', { listingId: string; reason: string }>;
+  published: BaseEvent<'listing.published', Listing>;
+  paused: BaseEvent<'listing.paused', { id: string }>;
+  featured: BaseEvent<'listing.featured', { listingId: string; until?: Date }>;
+  unfeatured: BaseEvent<'listing.unfeatured', { listingId: string }>;
+  reported: BaseEvent<'listing.reported', { listingId: string; reason: string }>;
+  reviewed: BaseEvent<'listing.reviewed', ListingReview>;
 }
 
 // =============================================================================
@@ -593,24 +587,15 @@ export interface ListingEvents {
 // =============================================================================
 
 export interface ProductResource extends ProductActions {
-  on: <K extends keyof ProductEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ProductEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ProductEvents, TProxy = unknown>(event: K, handler: EventHandler<ProductEvents[K], TProxy>) => () => void;
 }
 
 export interface MarketplaceResource extends MarketplaceActions {
-  on: <K extends keyof MarketplaceEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<MarketplaceEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof MarketplaceEvents, TProxy = unknown>(event: K, handler: EventHandler<MarketplaceEvents[K], TProxy>) => () => void;
 }
 
 export interface ListingResource extends ListingActions {
-  on: <K extends keyof ListingEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ListingEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ListingEvents, TProxy = unknown>(event: K, handler: EventHandler<ListingEvents[K], TProxy>) => () => void;
 }
 
 // =============================================================================
@@ -620,12 +605,12 @@ export interface ListingResource extends ListingActions {
 /**
  * Roadmap status.
  */
-export type RoadmapStatus = 'draft' | 'active' | 'archived'
+export type RoadmapStatus = 'draft' | 'active' | 'archived';
 
 /**
  * Roadmap timeframe.
  */
-export type RoadmapTimeframe = 'quarterly' | 'half-yearly' | 'yearly' | 'custom'
+export type RoadmapTimeframe = 'quarterly' | 'half-yearly' | 'yearly' | 'custom';
 
 /**
  * Roadmap representing strategic product planning.
@@ -654,80 +639,80 @@ export type RoadmapTimeframe = 'quarterly' | 'half-yearly' | 'yearly' | 'custom'
  */
 export interface Roadmap {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Roadmap name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: RoadmapStatus
+  status: RoadmapStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Timeframe type */
-  timeframe: RoadmapTimeframe
+  timeframe: RoadmapTimeframe;
 
   /** Start date */
-  startDate: Date
+  startDate: Date;
 
   /** End date */
-  endDate: Date
+  endDate: Date;
 
   /** Strategic themes */
   themes?: Array<{
-    id?: string
-    name: string
-    description?: string
-    color?: string
-  }>
+    id?: string;
+    name: string;
+    description?: string;
+    color?: string;
+  }>;
 
   /** Goals/objectives for this period */
   goals?: Array<{
-    id?: string
-    title: string
-    description?: string
-    metric?: string
-    target?: number
-    current?: number
-  }>
+    id?: string;
+    title: string;
+    description?: string;
+    metric?: string;
+    target?: number;
+    current?: number;
+  }>;
 
   /** Visibility settings */
-  visibility: 'internal' | 'team' | 'stakeholders' | 'public'
+  visibility: 'internal' | 'team' | 'stakeholders' | 'public';
 
   /** Public URL (if published) */
-  publicUrl?: string
+  publicUrl?: string;
 
   /** Owner ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Stakeholders */
-  stakeholders?: string[]
+  stakeholders?: string[];
 
   /** Last published date */
-  publishedAt?: Date
+  publishedAt?: Date;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type RoadmapInput = Input<Roadmap>
-export type RoadmapOutput = Output<Roadmap>
+export type RoadmapInput = Input<Roadmap>;
+export type RoadmapOutput = Output<Roadmap>;
 
 // =============================================================================
 // Feature - Product Capability
@@ -736,20 +721,12 @@ export type RoadmapOutput = Output<Roadmap>
 /**
  * Feature status.
  */
-export type FeatureStatus =
-  | 'idea'
-  | 'under_review'
-  | 'planned'
-  | 'in_progress'
-  | 'testing'
-  | 'released'
-  | 'deprecated'
-  | 'rejected'
+export type FeatureStatus = 'idea' | 'under_review' | 'planned' | 'in_progress' | 'testing' | 'released' | 'deprecated' | 'rejected';
 
 /**
  * Feature priority.
  */
-export type FeaturePriority = 'critical' | 'high' | 'medium' | 'low' | 'none'
+export type FeaturePriority = 'critical' | 'high' | 'medium' | 'low' | 'none';
 
 /**
  * Feature representing a product capability.
@@ -773,122 +750,122 @@ export type FeaturePriority = 'critical' | 'high' | 'medium' | 'low' | 'none'
  */
 export interface Feature {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Feature name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: FeatureStatus
+  status: FeatureStatus;
 
   /** Priority */
-  priority: FeaturePriority
+  priority: FeaturePriority;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Problem being solved */
-  problemStatement?: string
+  problemStatement?: string;
 
   /** Success criteria */
-  successCriteria?: string[]
+  successCriteria?: string[];
 
   /** Theme ID (from roadmap) */
-  themeId?: string
+  themeId?: string;
 
   /** Roadmap ID */
-  roadmapId?: string
+  roadmapId?: string;
 
   /** Target release version */
-  targetRelease?: string
+  targetRelease?: string;
 
   /** Planned start date */
-  plannedStartDate?: Date
+  plannedStartDate?: Date;
 
   /** Planned end date */
-  plannedEndDate?: Date
+  plannedEndDate?: Date;
 
   /** Actual start date */
-  actualStartDate?: Date
+  actualStartDate?: Date;
 
   /** Actual release date */
-  releasedAt?: Date
+  releasedAt?: Date;
 
   /** Effort estimate (story points or days) */
-  effort?: number
+  effort?: number;
 
   /** Value score (1-10) */
-  valueScore?: number
+  valueScore?: number;
 
   /** Confidence score (1-10) */
-  confidenceScore?: number
+  confidenceScore?: number;
 
   /** RICE score (calculated) */
-  riceScore?: number
+  riceScore?: number;
 
   /** Owner ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Team ID */
-  teamId?: string
+  teamId?: string;
 
   /** Customer requests linked */
   customerRequests?: Array<{
-    requestId: string
-    customerId: string
-    description?: string
-  }>
+    requestId: string;
+    customerId: string;
+    description?: string;
+  }>;
 
   /** Related feature flag */
-  featureFlagKey?: string
+  featureFlagKey?: string;
 
   /** Dependencies */
-  dependencies?: string[]
+  dependencies?: string[];
 
   /** Blockers */
   blockers?: Array<{
-    description: string
-    blockedBy?: string
-    resolvedAt?: Date
-  }>
+    description: string;
+    blockedBy?: string;
+    resolvedAt?: Date;
+  }>;
 
   /** Specs/design documents */
   documents?: Array<{
-    type: 'spec' | 'design' | 'prd' | 'rfc' | 'other'
-    name: string
-    url: string
-  }>
+    type: 'spec' | 'design' | 'prd' | 'rfc' | 'other';
+    name: string;
+    url: string;
+  }>;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Votes/upvotes count */
-  votes?: number
+  votes?: number;
 
   /** Comments count */
-  commentsCount?: number
+  commentsCount?: number;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FeatureInput = Input<Feature>
-export type FeatureOutput = Output<Feature>
+export type FeatureInput = Input<Feature>;
+export type FeatureOutput = Output<Feature>;
 
 // =============================================================================
 // Epic - Large Initiative
@@ -897,13 +874,7 @@ export type FeatureOutput = Output<Feature>
 /**
  * Epic status.
  */
-export type EpicStatus =
-  | 'draft'
-  | 'ready'
-  | 'in_progress'
-  | 'blocked'
-  | 'completed'
-  | 'cancelled'
+export type EpicStatus = 'draft' | 'ready' | 'in_progress' | 'blocked' | 'completed' | 'cancelled';
 
 /**
  * Epic representing a large initiative containing multiple stories.
@@ -928,86 +899,86 @@ export type EpicStatus =
  */
 export interface Epic {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Feature ID (if linked) */
-  featureId?: string
+  featureId?: string;
 
   /** Epic name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: EpicStatus
+  status: EpicStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Acceptance criteria */
-  acceptanceCriteria?: string[]
+  acceptanceCriteria?: string[];
 
   /** Priority */
-  priority?: FeaturePriority
+  priority?: FeaturePriority;
 
   /** Owner ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Team ID */
-  teamId?: string
+  teamId?: string;
 
   /** Start date */
-  startDate?: Date
+  startDate?: Date;
 
   /** Target end date */
-  targetDate?: Date
+  targetDate?: Date;
 
   /** Completed date */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Progress percentage (0-100) */
-  progress: number
+  progress: number;
 
   /** Total story points */
-  totalPoints?: number
+  totalPoints?: number;
 
   /** Completed story points */
-  completedPoints?: number
+  completedPoints?: number;
 
   /** Story count */
-  storyCount?: number
+  storyCount?: number;
 
   /** Completed story count */
-  completedStoryCount?: number
+  completedStoryCount?: number;
 
   /** Labels */
-  labels?: string[]
+  labels?: string[];
 
   /** Color for display */
-  color?: string
+  color?: string;
 
   /** Parent epic ID (for hierarchy) */
-  parentEpicId?: string
+  parentEpicId?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EpicInput = Input<Epic>
-export type EpicOutput = Output<Epic>
+export type EpicInput = Input<Epic>;
+export type EpicOutput = Output<Epic>;
 
 // =============================================================================
 // Story - User Story
@@ -1016,20 +987,12 @@ export type EpicOutput = Output<Epic>
 /**
  * Story status.
  */
-export type StoryStatus =
-  | 'backlog'
-  | 'ready'
-  | 'in_progress'
-  | 'in_review'
-  | 'testing'
-  | 'done'
-  | 'blocked'
-  | 'cancelled'
+export type StoryStatus = 'backlog' | 'ready' | 'in_progress' | 'in_review' | 'testing' | 'done' | 'blocked' | 'cancelled';
 
 /**
  * Story type.
  */
-export type StoryType = 'feature' | 'improvement' | 'chore' | 'spike' | 'tech_debt'
+export type StoryType = 'feature' | 'improvement' | 'chore' | 'spike' | 'tech_debt';
 
 /**
  * Story representing a user story or task.
@@ -1055,129 +1018,129 @@ export type StoryType = 'feature' | 'improvement' | 'chore' | 'spike' | 'tech_de
  */
 export interface Story {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Epic ID */
-  epicId?: string
+  epicId?: string;
 
   /** Sprint ID */
-  sprintId?: string
+  sprintId?: string;
 
   /** Story title */
-  title: string
+  title: string;
 
   /** Story type */
-  type: StoryType
+  type: StoryType;
 
   /** Current status */
-  status: StoryStatus
+  status: StoryStatus;
 
   /** Description (user story format or general) */
-  description?: string
+  description?: string;
 
   /** User story format */
   userStory?: {
-    asA: string
-    iWant: string
-    soThat: string
-  }
+    asA: string;
+    iWant: string;
+    soThat: string;
+  };
 
   /** Acceptance criteria */
   acceptanceCriteria?: Array<{
-    description: string
-    completed: boolean
-  }>
+    description: string;
+    completed: boolean;
+  }>;
 
   /** Priority */
-  priority: FeaturePriority
+  priority: FeaturePriority;
 
   /** Story points */
-  points?: number
+  points?: number;
 
   /** Time estimate (hours) */
-  estimatedHours?: number
+  estimatedHours?: number;
 
   /** Actual hours */
-  actualHours?: number
+  actualHours?: number;
 
   /** Assignee ID */
-  assigneeId?: string
+  assigneeId?: string;
 
   /** Reporter ID */
-  reporterId?: string
+  reporterId?: string;
 
   /** Reviewer IDs */
-  reviewerIds?: string[]
+  reviewerIds?: string[];
 
   /** Started date */
-  startedAt?: Date
+  startedAt?: Date;
 
   /** Completed date */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Due date */
-  dueDate?: Date
+  dueDate?: Date;
 
   /** Labels */
-  labels?: string[]
+  labels?: string[];
 
   /** Related pull requests */
   pullRequests?: Array<{
-    url: string
-    status: 'open' | 'merged' | 'closed'
-  }>
+    url: string;
+    status: 'open' | 'merged' | 'closed';
+  }>;
 
   /** Subtasks */
   subtasks?: Array<{
-    id: string
-    title: string
-    completed: boolean
-    assigneeId?: string
-  }>
+    id: string;
+    title: string;
+    completed: boolean;
+    assigneeId?: string;
+  }>;
 
   /** Dependencies (blocked by) */
-  blockedBy?: string[]
+  blockedBy?: string[];
 
   /** Stories this blocks */
-  blocks?: string[]
+  blocks?: string[];
 
   /** Attachments */
   attachments?: Array<{
-    name: string
-    url: string
-    type: string
-  }>
+    name: string;
+    url: string;
+    type: string;
+  }>;
 
   /** Comments count */
-  commentsCount?: number
+  commentsCount?: number;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    jira?: string
-    linear?: string
-    asana?: string
-    clickup?: string
-    github?: string
-  }
+    jira?: string;
+    linear?: string;
+    asana?: string;
+    clickup?: string;
+    github?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type StoryInput = Input<Story>
-export type StoryOutput = Output<Story>
+export type StoryInput = Input<Story>;
+export type StoryOutput = Output<Story>;
 
 // =============================================================================
 // Bug - Defect Tracking
@@ -1186,7 +1149,7 @@ export type StoryOutput = Output<Story>
 /**
  * Bug severity.
  */
-export type BugSeverity = 'critical' | 'major' | 'minor' | 'trivial'
+export type BugSeverity = 'critical' | 'major' | 'minor' | 'trivial';
 
 /**
  * Bug status.
@@ -1201,7 +1164,7 @@ export type BugStatus =
   | 'closed'
   | 'wont_fix'
   | 'duplicate'
-  | 'cannot_reproduce'
+  | 'cannot_reproduce';
 
 /**
  * Bug representing a defect in the product.
@@ -1227,143 +1190,143 @@ export type BugStatus =
  */
 export interface Bug {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Related epic ID */
-  epicId?: string
+  epicId?: string;
 
   /** Related sprint ID */
-  sprintId?: string
+  sprintId?: string;
 
   /** Bug title */
-  title: string
+  title: string;
 
   /** Severity */
-  severity: BugSeverity
+  severity: BugSeverity;
 
   /** Priority */
-  priority: FeaturePriority
+  priority: FeaturePriority;
 
   /** Current status */
-  status: BugStatus
+  status: BugStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Steps to reproduce */
-  stepsToReproduce?: string[]
+  stepsToReproduce?: string[];
 
   /** Expected behavior */
-  expectedBehavior?: string
+  expectedBehavior?: string;
 
   /** Actual behavior */
-  actualBehavior?: string
+  actualBehavior?: string;
 
   /** Environment */
-  environment?: string
+  environment?: string;
 
   /** Affected version */
-  affectedVersion?: string
+  affectedVersion?: string;
 
   /** Fixed in version */
-  fixedInVersion?: string
+  fixedInVersion?: string;
 
   /** Browser (for web apps) */
-  browser?: string
+  browser?: string;
 
   /** Operating system */
-  os?: string
+  os?: string;
 
   /** Device */
-  device?: string
+  device?: string;
 
   /** Screenshot/video URLs */
   media?: Array<{
-    type: 'screenshot' | 'video' | 'log'
-    url: string
-    description?: string
-  }>
+    type: 'screenshot' | 'video' | 'log';
+    url: string;
+    description?: string;
+  }>;
 
   /** Stack trace */
-  stackTrace?: string
+  stackTrace?: string;
 
   /** Error message */
-  errorMessage?: string
+  errorMessage?: string;
 
   /** Reported by */
-  reportedBy: string
+  reportedBy: string;
 
   /** Reporter type */
-  reporterType?: 'user' | 'internal' | 'automated'
+  reporterType?: 'user' | 'internal' | 'automated';
 
   /** Assignee ID */
-  assigneeId?: string
+  assigneeId?: string;
 
   /** Triaged by */
-  triagedBy?: string
+  triagedBy?: string;
 
   /** Triaged date */
-  triagedAt?: Date
+  triagedAt?: Date;
 
   /** Started date */
-  startedAt?: Date
+  startedAt?: Date;
 
   /** Resolved date */
-  resolvedAt?: Date
+  resolvedAt?: Date;
 
   /** Resolution */
-  resolution?: string
+  resolution?: string;
 
   /** Root cause */
-  rootCause?: string
+  rootCause?: string;
 
   /** Related bugs */
-  relatedBugs?: string[]
+  relatedBugs?: string[];
 
   /** Duplicate of */
-  duplicateOf?: string
+  duplicateOf?: string;
 
   /** Regression */
-  isRegression?: boolean
+  isRegression?: boolean;
 
   /** Labels */
-  labels?: string[]
+  labels?: string[];
 
   /** Affected users count */
-  affectedUsersCount?: number
+  affectedUsersCount?: number;
 
   /** Pull request URLs */
   pullRequests?: Array<{
-    url: string
-    status: 'open' | 'merged' | 'closed'
-  }>
+    url: string;
+    status: 'open' | 'merged' | 'closed';
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    jira?: string
-    linear?: string
-    github?: string
-    sentry?: string
-  }
+    jira?: string;
+    linear?: string;
+    github?: string;
+    sentry?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BugInput = Input<Bug>
-export type BugOutput = Output<Bug>
+export type BugInput = Input<Bug>;
+export type BugOutput = Output<Bug>;
 
 // =============================================================================
 // Backlog - Work Queue
@@ -1372,12 +1335,12 @@ export type BugOutput = Output<Bug>
 /**
  * Backlog type.
  */
-export type BacklogType = 'product' | 'sprint' | 'team' | 'release'
+export type BacklogType = 'product' | 'sprint' | 'team' | 'release';
 
 /**
  * Backlog item type.
  */
-export type BacklogItemType = 'story' | 'bug' | 'task' | 'epic'
+export type BacklogItemType = 'story' | 'bug' | 'task' | 'epic';
 
 /**
  * Backlog representing a prioritized list of work.
@@ -1399,117 +1362,117 @@ export type BacklogItemType = 'story' | 'bug' | 'task' | 'epic'
  */
 export interface Backlog {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Project ID */
-  projectId: string
+  projectId: string;
 
   /** Backlog name */
-  name: string
+  name: string;
 
   /** Backlog type */
-  type: BacklogType
+  type: BacklogType;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Owner ID (product owner) */
-  ownerId?: string
+  ownerId?: string;
 
   /** Team ID */
-  teamId?: string
+  teamId?: string;
 
   /** Sprint ID (for sprint backlogs) */
-  sprintId?: string
+  sprintId?: string;
 
   /** Release ID (for release backlogs) */
-  releaseId?: string
+  releaseId?: string;
 
   /** Total items */
-  totalItems?: number
+  totalItems?: number;
 
   /** Total story points */
-  totalPoints?: number
+  totalPoints?: number;
 
   /** Groomed items (ready for sprint) */
-  groomedItems?: number
+  groomedItems?: number;
 
   /** Last grooming session */
-  lastGroomedAt?: Date
+  lastGroomedAt?: Date;
 
   /** Prioritization method */
-  prioritizationMethod?: 'manual' | 'rice' | 'wsjf' | 'moscow' | 'kano'
+  prioritizationMethod?: 'manual' | 'rice' | 'wsjf' | 'moscow' | 'kano';
 
   /** Default item columns */
   columns?: Array<{
-    name: string
-    statuses: string[]
-    wipLimit?: number
-  }>
+    name: string;
+    statuses: string[];
+    wipLimit?: number;
+  }>;
 
   /** Filters saved */
   savedFilters?: Array<{
-    name: string
-    filter: Record<string, unknown>
-  }>
+    name: string;
+    filter: Record<string, unknown>;
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    jira?: string
-    linear?: string
-    asana?: string
-  }
+    jira?: string;
+    linear?: string;
+    asana?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BacklogInput = Input<Backlog>
-export type BacklogOutput = Output<Backlog>
+export type BacklogInput = Input<Backlog>;
+export type BacklogOutput = Output<Backlog>;
 
 /**
  * Backlog item representing a work item in the backlog.
  */
 export interface BacklogItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Backlog ID */
-  backlogId: string
+  backlogId: string;
 
   /** Item type */
-  itemType: BacklogItemType
+  itemType: BacklogItemType;
 
   /** Reference ID (story, bug, or epic ID) */
-  itemId: string
+  itemId: string;
 
   /** Position/rank in backlog */
-  position: number
+  position: number;
 
   /** Priority score */
-  priorityScore?: number
+  priorityScore?: number;
 
   /** Added to backlog date */
-  addedAt: Date
+  addedAt: Date;
 
   /** Added by */
-  addedBy?: string
+  addedBy?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 }
 
-export type BacklogItemInput = Input<BacklogItem>
-export type BacklogItemOutput = Output<BacklogItem>
+export type BacklogItemInput = Input<BacklogItem>;
+export type BacklogItemOutput = Output<BacklogItem>;
 
 // =============================================================================
 // Product Management Actions
@@ -1517,118 +1480,112 @@ export type BacklogItemOutput = Output<BacklogItem>
 
 export interface RoadmapActions extends CRUDResource<Roadmap, RoadmapInput> {
   /** List roadmaps by product */
-  listByProduct: Action<{ productId: string } & ListParams, PaginatedResult<Roadmap>>
+  listByProduct: Action<{ productId: string } & ListParams, PaginatedResult<Roadmap>>;
   /** Publish roadmap */
-  publish: Action<{ id: string }, Roadmap>
+  publish: Action<{ id: string }, Roadmap>;
   /** Archive roadmap */
-  archive: Action<{ id: string }, Roadmap>
+  archive: Action<{ id: string }, Roadmap>;
   /** Add theme */
-  addTheme: Action<{ id: string; theme: NonNullable<Roadmap['themes']>[0] }, Roadmap>
+  addTheme: Action<{ id: string; theme: NonNullable<Roadmap['themes']>[0] }, Roadmap>;
   /** Remove theme */
-  removeTheme: Action<{ id: string; themeId: string }, Roadmap>
+  removeTheme: Action<{ id: string; themeId: string }, Roadmap>;
   /** Get features */
-  getFeatures: Action<{ id: string } & ListParams, PaginatedResult<Feature>>
+  getFeatures: Action<{ id: string } & ListParams, PaginatedResult<Feature>>;
 }
 
 export interface FeatureActions extends CRUDResource<Feature, FeatureInput> {
   /** List features by product */
-  listByProduct: Action<{ productId: string } & ListParams, PaginatedResult<Feature>>
+  listByProduct: Action<{ productId: string } & ListParams, PaginatedResult<Feature>>;
   /** List features by roadmap */
-  listByRoadmap: Action<{ roadmapId: string } & ListParams, PaginatedResult<Feature>>
+  listByRoadmap: Action<{ roadmapId: string } & ListParams, PaginatedResult<Feature>>;
   /** Update status */
-  updateStatus: Action<{ id: string; status: FeatureStatus; notes?: string }, Feature>
+  updateStatus: Action<{ id: string; status: FeatureStatus; notes?: string }, Feature>;
   /** Vote for feature */
-  vote: Action<{ id: string; userId: string }, Feature>
+  vote: Action<{ id: string; userId: string }, Feature>;
   /** Link customer request */
-  linkCustomerRequest: Action<
-    { id: string; requestId: string; customerId: string; description?: string },
-    Feature
-  >
+  linkCustomerRequest: Action<{ id: string; requestId: string; customerId: string; description?: string }, Feature>;
   /** Calculate RICE score */
-  calculateRice: Action<
-    { id: string; reach: number; impact: number; confidence: number; effort: number },
-    Feature
-  >
+  calculateRice: Action<{ id: string; reach: number; impact: number; confidence: number; effort: number }, Feature>;
   /** Get related epics */
-  getEpics: Action<{ id: string } & ListParams, PaginatedResult<Epic>>
+  getEpics: Action<{ id: string } & ListParams, PaginatedResult<Epic>>;
 }
 
 export interface EpicActions extends CRUDResource<Epic, EpicInput> {
   /** List epics by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Epic>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Epic>>;
   /** List epics by feature */
-  listByFeature: Action<{ featureId: string } & ListParams, PaginatedResult<Epic>>
+  listByFeature: Action<{ featureId: string } & ListParams, PaginatedResult<Epic>>;
   /** Update status */
-  updateStatus: Action<{ id: string; status: EpicStatus }, Epic>
+  updateStatus: Action<{ id: string; status: EpicStatus }, Epic>;
   /** Update progress */
-  updateProgress: Action<{ id: string }, Epic>
+  updateProgress: Action<{ id: string }, Epic>;
   /** Get stories */
-  getStories: Action<{ id: string } & ListParams, PaginatedResult<Story>>
+  getStories: Action<{ id: string } & ListParams, PaginatedResult<Story>>;
   /** Add story */
-  addStory: Action<{ id: string; storyId: string }, Epic>
+  addStory: Action<{ id: string; storyId: string }, Epic>;
   /** Remove story */
-  removeStory: Action<{ id: string; storyId: string }, Epic>
+  removeStory: Action<{ id: string; storyId: string }, Epic>;
 }
 
 export interface StoryActions extends CRUDResource<Story, StoryInput> {
   /** List stories by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Story>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Story>>;
   /** List stories by epic */
-  listByEpic: Action<{ epicId: string } & ListParams, PaginatedResult<Story>>
+  listByEpic: Action<{ epicId: string } & ListParams, PaginatedResult<Story>>;
   /** List stories by sprint */
-  listBySprint: Action<{ sprintId: string } & ListParams, PaginatedResult<Story>>
+  listBySprint: Action<{ sprintId: string } & ListParams, PaginatedResult<Story>>;
   /** Update status */
-  updateStatus: Action<{ id: string; status: StoryStatus }, Story>
+  updateStatus: Action<{ id: string; status: StoryStatus }, Story>;
   /** Assign */
-  assign: Action<{ id: string; assigneeId: string }, Story>
+  assign: Action<{ id: string; assigneeId: string }, Story>;
   /** Add to sprint */
-  addToSprint: Action<{ id: string; sprintId: string }, Story>
+  addToSprint: Action<{ id: string; sprintId: string }, Story>;
   /** Remove from sprint */
-  removeFromSprint: Action<{ id: string }, Story>
+  removeFromSprint: Action<{ id: string }, Story>;
   /** Estimate */
-  estimate: Action<{ id: string; points: number }, Story>
+  estimate: Action<{ id: string; points: number }, Story>;
   /** Add subtask */
-  addSubtask: Action<{ id: string; title: string; assigneeId?: string }, Story>
+  addSubtask: Action<{ id: string; title: string; assigneeId?: string }, Story>;
   /** Complete subtask */
-  completeSubtask: Action<{ id: string; subtaskId: string }, Story>
+  completeSubtask: Action<{ id: string; subtaskId: string }, Story>;
   /** Link pull request */
-  linkPullRequest: Action<{ id: string; url: string }, Story>
+  linkPullRequest: Action<{ id: string; url: string }, Story>;
 }
 
 export interface BugActions extends CRUDResource<Bug, BugInput> {
   /** List bugs by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Bug>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Bug>>;
   /** List bugs by severity */
-  listBySeverity: Action<{ projectId: string; severity: BugSeverity } & ListParams, PaginatedResult<Bug>>
+  listBySeverity: Action<{ projectId: string; severity: BugSeverity } & ListParams, PaginatedResult<Bug>>;
   /** Triage bug */
-  triage: Action<{ id: string; severity: BugSeverity; priority: FeaturePriority; assigneeId?: string }, Bug>
+  triage: Action<{ id: string; severity: BugSeverity; priority: FeaturePriority; assigneeId?: string }, Bug>;
   /** Update status */
-  updateStatus: Action<{ id: string; status: BugStatus; resolution?: string }, Bug>
+  updateStatus: Action<{ id: string; status: BugStatus; resolution?: string }, Bug>;
   /** Assign */
-  assign: Action<{ id: string; assigneeId: string }, Bug>
+  assign: Action<{ id: string; assigneeId: string }, Bug>;
   /** Mark as duplicate */
-  markDuplicate: Action<{ id: string; duplicateOf: string }, Bug>
+  markDuplicate: Action<{ id: string; duplicateOf: string }, Bug>;
   /** Link pull request */
-  linkPullRequest: Action<{ id: string; url: string }, Bug>
+  linkPullRequest: Action<{ id: string; url: string }, Bug>;
 }
 
 export interface BacklogActions extends CRUDResource<Backlog, BacklogInput> {
   /** List backlogs by project */
-  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Backlog>>
+  listByProject: Action<{ projectId: string } & ListParams, PaginatedResult<Backlog>>;
   /** Get items */
-  getItems: Action<{ id: string } & ListParams, PaginatedResult<BacklogItem>>
+  getItems: Action<{ id: string } & ListParams, PaginatedResult<BacklogItem>>;
   /** Add item */
-  addItem: Action<{ id: string; itemType: BacklogItemType; itemId: string }, BacklogItem>
+  addItem: Action<{ id: string; itemType: BacklogItemType; itemId: string }, BacklogItem>;
   /** Remove item */
-  removeItem: Action<{ id: string; itemId: string }, void>
+  removeItem: Action<{ id: string; itemId: string }, void>;
   /** Reorder items */
-  reorder: Action<{ id: string; itemIds: string[] }, Backlog>
+  reorder: Action<{ id: string; itemIds: string[] }, Backlog>;
   /** Move item */
-  moveItem: Action<{ id: string; itemId: string; position: number }, BacklogItem>
+  moveItem: Action<{ id: string; itemId: string; position: number }, BacklogItem>;
   /** Groom */
-  groom: Action<{ id: string }, Backlog>
+  groom: Action<{ id: string }, Backlog>;
   /** Calculate metrics */
-  calculateMetrics: Action<{ id: string }, { totalItems: number; totalPoints: number; groomedItems: number }>
+  calculateMetrics: Action<{ id: string }, { totalItems: number; totalPoints: number; groomedItems: number }>;
 }
 
 // =============================================================================
@@ -1636,56 +1593,56 @@ export interface BacklogActions extends CRUDResource<Backlog, BacklogInput> {
 // =============================================================================
 
 export interface RoadmapEvents {
-  created: BaseEvent<'roadmap.created', Roadmap>
-  updated: BaseEvent<'roadmap.updated', { before: Roadmap; after: Roadmap }>
-  published: BaseEvent<'roadmap.published', Roadmap>
-  archived: BaseEvent<'roadmap.archived', Roadmap>
+  created: BaseEvent<'roadmap.created', Roadmap>;
+  updated: BaseEvent<'roadmap.updated', { before: Roadmap; after: Roadmap }>;
+  published: BaseEvent<'roadmap.published', Roadmap>;
+  archived: BaseEvent<'roadmap.archived', Roadmap>;
 }
 
 export interface FeatureEvents {
-  created: BaseEvent<'feature.created', Feature>
-  updated: BaseEvent<'feature.updated', { before: Feature; after: Feature }>
-  status_changed: BaseEvent<'feature.status_changed', { feature: Feature; previousStatus: FeatureStatus }>
-  released: BaseEvent<'feature.released', Feature>
-  deprecated: BaseEvent<'feature.deprecated', Feature>
-  voted: BaseEvent<'feature.voted', { featureId: string; userId: string; totalVotes: number }>
+  created: BaseEvent<'feature.created', Feature>;
+  updated: BaseEvent<'feature.updated', { before: Feature; after: Feature }>;
+  status_changed: BaseEvent<'feature.status_changed', { feature: Feature; previousStatus: FeatureStatus }>;
+  released: BaseEvent<'feature.released', Feature>;
+  deprecated: BaseEvent<'feature.deprecated', Feature>;
+  voted: BaseEvent<'feature.voted', { featureId: string; userId: string; totalVotes: number }>;
 }
 
 export interface EpicEvents {
-  created: BaseEvent<'epic.created', Epic>
-  updated: BaseEvent<'epic.updated', { before: Epic; after: Epic }>
-  status_changed: BaseEvent<'epic.status_changed', { epic: Epic; previousStatus: EpicStatus }>
-  completed: BaseEvent<'epic.completed', Epic>
-  progress_updated: BaseEvent<'epic.progress_updated', { epic: Epic; progress: number }>
+  created: BaseEvent<'epic.created', Epic>;
+  updated: BaseEvent<'epic.updated', { before: Epic; after: Epic }>;
+  status_changed: BaseEvent<'epic.status_changed', { epic: Epic; previousStatus: EpicStatus }>;
+  completed: BaseEvent<'epic.completed', Epic>;
+  progress_updated: BaseEvent<'epic.progress_updated', { epic: Epic; progress: number }>;
 }
 
 export interface StoryEvents {
-  created: BaseEvent<'story.created', Story>
-  updated: BaseEvent<'story.updated', { before: Story; after: Story }>
-  status_changed: BaseEvent<'story.status_changed', { story: Story; previousStatus: StoryStatus }>
-  assigned: BaseEvent<'story.assigned', { story: Story; assigneeId: string }>
-  completed: BaseEvent<'story.completed', Story>
-  sprint_added: BaseEvent<'story.sprint_added', { storyId: string; sprintId: string }>
-  sprint_removed: BaseEvent<'story.sprint_removed', { storyId: string; sprintId: string }>
+  created: BaseEvent<'story.created', Story>;
+  updated: BaseEvent<'story.updated', { before: Story; after: Story }>;
+  status_changed: BaseEvent<'story.status_changed', { story: Story; previousStatus: StoryStatus }>;
+  assigned: BaseEvent<'story.assigned', { story: Story; assigneeId: string }>;
+  completed: BaseEvent<'story.completed', Story>;
+  sprint_added: BaseEvent<'story.sprint_added', { storyId: string; sprintId: string }>;
+  sprint_removed: BaseEvent<'story.sprint_removed', { storyId: string; sprintId: string }>;
 }
 
 export interface BugEvents {
-  created: BaseEvent<'bug.created', Bug>
-  updated: BaseEvent<'bug.updated', { before: Bug; after: Bug }>
-  triaged: BaseEvent<'bug.triaged', Bug>
-  status_changed: BaseEvent<'bug.status_changed', { bug: Bug; previousStatus: BugStatus }>
-  assigned: BaseEvent<'bug.assigned', { bug: Bug; assigneeId: string }>
-  resolved: BaseEvent<'bug.resolved', Bug>
-  reopened: BaseEvent<'bug.reopened', Bug>
+  created: BaseEvent<'bug.created', Bug>;
+  updated: BaseEvent<'bug.updated', { before: Bug; after: Bug }>;
+  triaged: BaseEvent<'bug.triaged', Bug>;
+  status_changed: BaseEvent<'bug.status_changed', { bug: Bug; previousStatus: BugStatus }>;
+  assigned: BaseEvent<'bug.assigned', { bug: Bug; assigneeId: string }>;
+  resolved: BaseEvent<'bug.resolved', Bug>;
+  reopened: BaseEvent<'bug.reopened', Bug>;
 }
 
 export interface BacklogEvents {
-  created: BaseEvent<'backlog.created', Backlog>
-  updated: BaseEvent<'backlog.updated', { before: Backlog; after: Backlog }>
-  item_added: BaseEvent<'backlog.item_added', { backlog: Backlog; item: BacklogItem }>
-  item_removed: BaseEvent<'backlog.item_removed', { backlogId: string; itemId: string }>
-  reordered: BaseEvent<'backlog.reordered', { backlogId: string; itemIds: string[] }>
-  groomed: BaseEvent<'backlog.groomed', Backlog>
+  created: BaseEvent<'backlog.created', Backlog>;
+  updated: BaseEvent<'backlog.updated', { before: Backlog; after: Backlog }>;
+  item_added: BaseEvent<'backlog.item_added', { backlog: Backlog; item: BacklogItem }>;
+  item_removed: BaseEvent<'backlog.item_removed', { backlogId: string; itemId: string }>;
+  reordered: BaseEvent<'backlog.reordered', { backlogId: string; itemIds: string[] }>;
+  groomed: BaseEvent<'backlog.groomed', Backlog>;
 }
 
 // =============================================================================
@@ -1693,45 +1650,27 @@ export interface BacklogEvents {
 // =============================================================================
 
 export interface RoadmapResource extends RoadmapActions {
-  on: <E extends keyof RoadmapEvents>(
-    event: E,
-    handler: EventHandler<RoadmapEvents[E]>
-  ) => () => void
+  on: <E extends keyof RoadmapEvents>(event: E, handler: EventHandler<RoadmapEvents[E]>) => () => void;
 }
 
 export interface FeatureResource extends FeatureActions {
-  on: <E extends keyof FeatureEvents>(
-    event: E,
-    handler: EventHandler<FeatureEvents[E]>
-  ) => () => void
+  on: <E extends keyof FeatureEvents>(event: E, handler: EventHandler<FeatureEvents[E]>) => () => void;
 }
 
 export interface EpicResource extends EpicActions {
-  on: <E extends keyof EpicEvents>(
-    event: E,
-    handler: EventHandler<EpicEvents[E]>
-  ) => () => void
+  on: <E extends keyof EpicEvents>(event: E, handler: EventHandler<EpicEvents[E]>) => () => void;
 }
 
 export interface StoryResource extends StoryActions {
-  on: <E extends keyof StoryEvents>(
-    event: E,
-    handler: EventHandler<StoryEvents[E]>
-  ) => () => void
+  on: <E extends keyof StoryEvents>(event: E, handler: EventHandler<StoryEvents[E]>) => () => void;
 }
 
 export interface BugResource extends BugActions {
-  on: <E extends keyof BugEvents>(
-    event: E,
-    handler: EventHandler<BugEvents[E]>
-  ) => () => void
+  on: <E extends keyof BugEvents>(event: E, handler: EventHandler<BugEvents[E]>) => () => void;
 }
 
 export interface BacklogResource extends BacklogActions {
-  on: <E extends keyof BacklogEvents>(
-    event: E,
-    handler: EventHandler<BacklogEvents[E]>
-  ) => () => void
+  on: <E extends keyof BacklogEvents>(event: E, handler: EventHandler<BacklogEvents[E]>) => () => void;
 }
 
 // =============================================================================
@@ -1742,13 +1681,13 @@ export interface BacklogResource extends BacklogActions {
  * Product module proxy for RPC access.
  */
 export interface ProductProxy {
-  products: ProductResource
-  marketplaces: MarketplaceResource
-  listings: ListingResource
-  roadmaps: RoadmapResource
-  features: FeatureResource
-  epics: EpicResource
-  stories: StoryResource
-  bugs: BugResource
-  backlogs: BacklogResource
+  products: ProductResource;
+  marketplaces: MarketplaceResource;
+  listings: ListingResource;
+  roadmaps: RoadmapResource;
+  features: FeatureResource;
+  epics: EpicResource;
+  stories: StoryResource;
+  bugs: BugResource;
+  backlogs: BacklogResource;
 }

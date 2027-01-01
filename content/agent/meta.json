@@ -3,12 +3,5 @@
   "description": "Truly autonomous entities",
   "root": true,
   "icon": "Bot",
-  "pages": [
-    "index",
-    "identity",
-    "memory",
-    "autonomy",
-    "teams",
-    "guardrails"
-  ]
+  "pages": ["index", "identity", "memory", "autonomy", "teams", "guardrails"]
 }

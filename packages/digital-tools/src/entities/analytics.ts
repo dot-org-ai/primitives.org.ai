@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Report
@@ -233,7 +233,7 @@ export const Report: Noun = {
     'archived',
     'deleted',
   ],
-}
+};
 
 // =============================================================================
 // Dashboard
@@ -426,7 +426,7 @@ export const Dashboard: Noun = {
     'archived',
     'deleted',
   ],
-}
+};
 
 // =============================================================================
 // Widget
@@ -624,7 +624,7 @@ export const Widget: Noun = {
     'dataLoaded',
     'dataFailed',
   ],
-}
+};
 
 // =============================================================================
 // Metric
@@ -814,30 +814,10 @@ export const Metric: Noun = {
     },
   },
 
-  actions: [
-    'calculate',
-    'refresh',
-    'setTarget',
-    'setThreshold',
-    'track',
-    'compare',
-    'export',
-    'archive',
-    'delete',
-  ],
+  actions: ['calculate', 'refresh', 'setTarget', 'setThreshold', 'track', 'compare', 'export', 'archive', 'delete'],
 
-  events: [
-    'calculated',
-    'refreshed',
-    'targetSet',
-    'thresholdSet',
-    'thresholdExceeded',
-    'targetReached',
-    'trendChanged',
-    'archived',
-    'deleted',
-  ],
-}
+  events: ['calculated', 'refreshed', 'targetSet', 'thresholdSet', 'thresholdExceeded', 'targetReached', 'trendChanged', 'archived', 'deleted'],
+};
 
 // =============================================================================
 // Goal
@@ -984,19 +964,7 @@ export const Goal: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'track',
-    'complete',
-    'fail',
-    'cancel',
-    'pause',
-    'resume',
-    'setTarget',
-    'addMilestone',
-    'delete',
-  ],
+  actions: ['create', 'update', 'track', 'complete', 'fail', 'cancel', 'pause', 'resume', 'setTarget', 'addMilestone', 'delete'],
 
   events: [
     'created',
@@ -1012,7 +980,7 @@ export const Goal: Noun = {
     'milestoneReached',
     'deleted',
   ],
-}
+};
 
 // =============================================================================
 // DataSource
@@ -1200,35 +1168,10 @@ export const DataSource: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'connect',
-    'disconnect',
-    'test',
-    'refresh',
-    'query',
-    'sync',
-    'share',
-    'unshare',
-    'delete',
-  ],
+  actions: ['create', 'edit', 'connect', 'disconnect', 'test', 'refresh', 'query', 'sync', 'share', 'unshare', 'delete'],
 
-  events: [
-    'created',
-    'edited',
-    'connected',
-    'disconnected',
-    'tested',
-    'refreshed',
-    'queried',
-    'synced',
-    'shared',
-    'unshared',
-    'failed',
-    'deleted',
-  ],
-}
+  events: ['created', 'edited', 'connected', 'disconnected', 'tested', 'refreshed', 'queried', 'synced', 'shared', 'unshared', 'failed', 'deleted'],
+};
 
 // =============================================================================
 // Query
@@ -1439,7 +1382,7 @@ export const Query: Noun = {
     'failed',
     'deleted',
   ],
-}
+};
 
 // =============================================================================
 // Alert
@@ -1628,20 +1571,7 @@ export const Alert: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'enable',
-    'disable',
-    'trigger',
-    'resolve',
-    'snooze',
-    'unsnooze',
-    'test',
-    'acknowledge',
-    'escalate',
-    'delete',
-  ],
+  actions: ['create', 'edit', 'enable', 'disable', 'trigger', 'resolve', 'snooze', 'unsnooze', 'test', 'acknowledge', 'escalate', 'delete'],
 
   events: [
     'created',
@@ -1659,7 +1589,7 @@ export const Alert: Noun = {
     'notificationFailed',
     'deleted',
   ],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1677,7 +1607,7 @@ export const AnalyticsEntities = {
   DataSource,
   Query,
   Alert,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1687,4 +1617,4 @@ export const AnalyticsCategories = {
   visualization: ['Dashboard', 'Widget'],
   tracking: ['Metric', 'Goal', 'Alert'],
   data: ['DataSource', 'Query'],
-} as const
+} as const;

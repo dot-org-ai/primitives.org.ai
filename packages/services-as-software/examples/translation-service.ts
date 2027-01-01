@@ -8,7 +8,7 @@
  * - Usage tracking
  */
 
-import { Service, Endpoint, POST, GET } from '../src/index.js'
+import { Service, Endpoint, POST, GET } from '../src/index.js';
 
 // Define the translation service
 const translationService = Service({
@@ -62,7 +62,7 @@ const translationService = Service({
             resource: 'translate',
             quantity: input.text.length, // Charge per character
             timestamp: new Date(),
-          })
+          });
         }
 
         // In a real implementation, this would call an AI translation API
@@ -70,7 +70,7 @@ const translationService = Service({
           translatedText: `[Translated to ${input.to}] ${input.text}`,
           sourceLanguage: input.from || 'auto-detected',
           confidence: 0.95,
-        }
+        };
       },
       rateLimit: {
         requests: 100,
@@ -104,7 +104,7 @@ const translationService = Service({
         return {
           language: 'en',
           confidence: 0.98,
-        }
+        };
       },
       pricing: {
         model: 'per-use',
@@ -128,7 +128,7 @@ const translationService = Service({
             { code: 'ja', name: 'Japanese' },
             { code: 'zh', name: 'Chinese' },
           ],
-        }
+        };
       },
       requiresAuth: false, // Public endpoint
     }),
@@ -147,11 +147,7 @@ const translationService = Service({
         interval: 'monthly',
       },
       entitlements: ['api-access', 'basic-support'],
-      features: [
-        '100,000 characters/month',
-        'Email support',
-        'Basic languages',
-      ],
+      features: ['100,000 characters/month', 'Email support', 'Basic languages'],
       limits: {
         characters: 100000,
       },
@@ -167,12 +163,7 @@ const translationService = Service({
         interval: 'monthly',
       },
       entitlements: ['api-access', 'priority-support', 'advanced-features'],
-      features: [
-        '1,000,000 characters/month',
-        'Priority support',
-        'All languages',
-        'Custom models',
-      ],
+      features: ['1,000,000 characters/month', 'Priority support', 'All languages', 'Custom models'],
       limits: {
         characters: 1000000,
       },
@@ -187,7 +178,7 @@ const translationService = Service({
       description: 'Number of translation requests processed daily',
       calculate: async () => {
         // In a real implementation, query the database
-        return 1247
+        return 1247;
       },
       target: 1000,
       unit: 'requests',
@@ -197,13 +188,13 @@ const translationService = Service({
       name: 'Average Translation Confidence',
       description: 'Average confidence score across all translations',
       calculate: async () => {
-        return 0.94
+        return 0.94;
       },
       target: 0.95,
       unit: 'score',
     },
   ],
-})
+});
 
 // Example usage
 async function example() {
@@ -211,17 +202,17 @@ async function example() {
   const result = await translationService.call('translate', {
     text: 'Hello, world!',
     to: 'es',
-  })
-  console.log('Translation result:', result)
+  });
+  console.log('Translation result:', result);
 
   // Get KPIs
-  const kpis = await translationService.kpis()
-  console.log('KPIs:', kpis)
+  const kpis = await translationService.kpis();
+  console.log('KPIs:', kpis);
 
   // Subscribe to a plan
-  const subscription = await translationService.subscribe('pro')
-  console.log('Subscription:', subscription)
+  const subscription = await translationService.subscribe('pro');
+  console.log('Subscription:', subscription);
 }
 
 // Export the service
-export { translationService }
+export { translationService };

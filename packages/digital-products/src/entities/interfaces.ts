@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // API
@@ -152,28 +152,10 @@ export const API: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'addEndpoint',
-    'removeEndpoint',
-    'updateRateLimit',
-    'deprecate',
-    'sunset',
-  ],
+  actions: ['create', 'update', 'publish', 'addEndpoint', 'removeEndpoint', 'updateRateLimit', 'deprecate', 'sunset'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'endpointAdded',
-    'endpointRemoved',
-    'rateLimitUpdated',
-    'deprecated',
-    'sunset',
-  ],
-}
+  events: ['created', 'updated', 'published', 'endpointAdded', 'endpointRemoved', 'rateLimitUpdated', 'deprecated', 'sunset'],
+};
 
 // =============================================================================
 // Endpoint
@@ -294,24 +276,10 @@ export const Endpoint: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'deprecate',
-    'remove',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'deprecate', 'remove'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'deprecated',
-    'removed',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'deprecated', 'removed'],
+};
 
 // =============================================================================
 // SDK
@@ -425,22 +393,10 @@ export const SDK: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'generate',
-    'publish',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'generate', 'publish', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'generated',
-    'published',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'generated', 'published', 'deprecated'],
+};
 
 // =============================================================================
 // MCP
@@ -555,28 +511,10 @@ export const MCP: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'start',
-    'stop',
-    'restart',
-    'addTool',
-    'removeTool',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'start', 'stop', 'restart', 'addTool', 'removeTool', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'started',
-    'stopped',
-    'restarted',
-    'toolAdded',
-    'toolRemoved',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'started', 'stopped', 'restarted', 'toolAdded', 'toolRemoved', 'deprecated'],
+};
 
 // =============================================================================
 // Plugin
@@ -683,25 +621,10 @@ export const Plugin: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'submit',
-    'publish',
-    'update',
-    'suspend',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'submit', 'publish', 'update', 'suspend', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'submitted',
-    'published',
-    'suspended',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'submitted', 'published', 'suspended', 'deprecated'],
+};
 
 // =============================================================================
 // Integration
@@ -818,28 +741,10 @@ export const Integration: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'configure',
-    'activate',
-    'pause',
-    'sync',
-    'test',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'configure', 'activate', 'pause', 'sync', 'test', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'configured',
-    'activated',
-    'paused',
-    'synced',
-    'tested',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'configured', 'activated', 'paused', 'synced', 'tested', 'deprecated'],
+};
 
 // =============================================================================
 // Webhook
@@ -970,29 +875,10 @@ export const Webhook: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'test',
-    'retry',
-    'resetSecret',
-    'delete',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'test', 'retry', 'resetSecret', 'delete'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'tested',
-    'delivered',
-    'failed',
-    'retried',
-    'deleted',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'tested', 'delivered', 'failed', 'retried', 'deleted'],
+};
 
 // =============================================================================
 // Exports
@@ -1006,7 +892,7 @@ export const InterfaceEntities = {
   Plugin,
   Integration,
   Webhook,
-}
+};
 
 export const InterfaceCategories = {
   apis: ['API', 'Endpoint'],
@@ -1014,4 +900,4 @@ export const InterfaceCategories = {
   ai: ['MCP'],
   extensions: ['Plugin'],
   connections: ['Integration', 'Webhook'],
-} as const
+} as const;

@@ -10,16 +10,7 @@
  * @module tool/marketing
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Enums and Constants
@@ -28,21 +19,12 @@ import type {
 /**
  * Campaign status.
  */
-export type CampaignStatus = 'draft' | 'scheduled' | 'active' | 'paused' | 'completed' | 'archived'
+export type CampaignStatus = 'draft' | 'scheduled' | 'active' | 'paused' | 'completed' | 'archived';
 
 /**
  * Campaign type.
  */
-export type CampaignType =
-  | 'email'
-  | 'social'
-  | 'paid_search'
-  | 'display'
-  | 'content'
-  | 'event'
-  | 'direct_mail'
-  | 'webinar'
-  | 'other'
+export type CampaignType = 'email' | 'social' | 'paid_search' | 'display' | 'content' | 'event' | 'direct_mail' | 'webinar' | 'other';
 
 /**
  * Marketing channel type.
@@ -60,28 +42,17 @@ export type MarketingChannelType =
   | 'content'
   | 'video'
   | 'offline'
-  | 'other'
+  | 'other';
 
 /**
  * Email status.
  */
-export type EmailCampaignStatus =
-  | 'draft'
-  | 'scheduled'
-  | 'sending'
-  | 'sent'
-  | 'failed'
-  | 'cancelled'
+export type EmailCampaignStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'failed' | 'cancelled';
 
 /**
  * Content status.
  */
-export type ContentStatus =
-  | 'draft'
-  | 'in_review'
-  | 'scheduled'
-  | 'published'
-  | 'archived'
+export type ContentStatus = 'draft' | 'in_review' | 'scheduled' | 'published' | 'archived';
 
 /**
  * Content type.
@@ -97,60 +68,32 @@ export type ContentType =
   | 'infographic'
   | 'webinar'
   | 'guide'
-  | 'other'
+  | 'other';
 
 /**
  * Ad status.
  */
-export type AdStatus =
-  | 'draft'
-  | 'pending_review'
-  | 'active'
-  | 'paused'
-  | 'rejected'
-  | 'completed'
+export type AdStatus = 'draft' | 'pending_review' | 'active' | 'paused' | 'rejected' | 'completed';
 
 /**
  * Ad type.
  */
-export type AdType =
-  | 'search'
-  | 'display'
-  | 'video'
-  | 'shopping'
-  | 'social'
-  | 'native'
-  | 'remarketing'
+export type AdType = 'search' | 'display' | 'video' | 'shopping' | 'social' | 'native' | 'remarketing';
 
 /**
  * Attribution model.
  */
-export type AttributionModel =
-  | 'first_touch'
-  | 'last_touch'
-  | 'linear'
-  | 'time_decay'
-  | 'position_based'
-  | 'data_driven'
+export type AttributionModel = 'first_touch' | 'last_touch' | 'linear' | 'time_decay' | 'position_based' | 'data_driven';
 
 /**
  * Journey status.
  */
-export type JourneyStatus =
-  | 'active'
-  | 'paused'
-  | 'completed'
-  | 'abandoned'
+export type JourneyStatus = 'active' | 'paused' | 'completed' | 'abandoned';
 
 /**
  * A/B test status.
  */
-export type ABTestStatus =
-  | 'draft'
-  | 'running'
-  | 'paused'
-  | 'completed'
-  | 'cancelled'
+export type ABTestStatus = 'draft' | 'running' | 'paused' | 'completed' | 'cancelled';
 
 // =============================================================================
 // Campaign
@@ -187,93 +130,93 @@ export type ABTestStatus =
  */
 export interface Campaign {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Campaign name */
-  name: string
+  name: string;
 
   /** Campaign type */
-  type: CampaignType
+  type: CampaignType;
 
   /** Campaign status */
-  status: CampaignStatus
+  status: CampaignStatus;
 
   /** Campaign description */
-  description?: string
+  description?: string;
 
   /** Campaign objective */
-  objective?: string
+  objective?: string;
 
   /** Target audience ID */
-  audienceId?: string
+  audienceId?: string;
 
   /** Budget information */
   budget?: {
-    amount: number
-    currency: string
-    spent?: number
-    remaining?: number
-  }
+    amount: number;
+    currency: string;
+    spent?: number;
+    remaining?: number;
+  };
 
   /** Start date */
-  startDate?: Date
+  startDate?: Date;
 
   /** End date */
-  endDate?: Date
+  endDate?: Date;
 
   /** Campaign owner ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Campaign metrics */
   metrics?: {
-    impressions?: number
-    clicks?: number
-    conversions?: number
-    leads?: number
-    revenue?: number
-    ctr?: number
-    conversionRate?: number
-    cpc?: number
-    cpa?: number
-    roas?: number
-  }
+    impressions?: number;
+    clicks?: number;
+    conversions?: number;
+    leads?: number;
+    revenue?: number;
+    ctr?: number;
+    conversionRate?: number;
+    cpc?: number;
+    cpa?: number;
+    roas?: number;
+  };
 
   /** UTM parameters */
   utm?: {
-    source?: string
-    medium?: string
-    campaign?: string
-    term?: string
-    content?: string
-  }
+    source?: string;
+    medium?: string;
+    campaign?: string;
+    term?: string;
+    content?: string;
+  };
 
   /** Associated channels */
-  channels?: string[]
+  channels?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    mailchimp?: string
-    hubspot?: string
-    google_ads?: string
-    facebook_ads?: string
-    salesforce?: string
-  }
+    mailchimp?: string;
+    hubspot?: string;
+    google_ads?: string;
+    facebook_ads?: string;
+    salesforce?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CampaignInput = Input<Campaign>
-export type CampaignOutput = Output<Campaign>
+export type CampaignInput = Input<Campaign>;
+export type CampaignOutput = Output<Campaign>;
 
 // =============================================================================
 // CampaignAsset
@@ -300,63 +243,63 @@ export type CampaignOutput = Output<Campaign>
  */
 export interface CampaignAsset {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Associated campaign ID */
-  campaignId: string
+  campaignId: string;
 
   /** Asset name */
-  name: string
+  name: string;
 
   /** Asset type */
-  type: 'image' | 'video' | 'audio' | 'document' | 'html' | 'other'
+  type: 'image' | 'video' | 'audio' | 'document' | 'html' | 'other';
 
   /** Asset URL */
-  url: string
+  url: string;
 
   /** File format */
-  format?: string
+  format?: string;
 
   /** File size in bytes */
-  size?: number
+  size?: number;
 
   /** Dimensions (for images/videos) */
   dimensions?: {
-    width: number
-    height: number
-  }
+    width: number;
+    height: number;
+  };
 
   /** Duration in seconds (for video/audio) */
-  duration?: number
+  duration?: number;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Alt text (for images) */
-  altText?: string
+  altText?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    cloudinary?: string
-    s3?: string
-    gcs?: string
-  }
+    cloudinary?: string;
+    s3?: string;
+    gcs?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CampaignAssetInput = Input<CampaignAsset>
-export type CampaignAssetOutput = Output<CampaignAsset>
+export type CampaignAssetInput = Input<CampaignAsset>;
+export type CampaignAssetOutput = Output<CampaignAsset>;
 
 // =============================================================================
 // Channel
@@ -384,61 +327,61 @@ export type CampaignAssetOutput = Output<CampaignAsset>
  */
 export interface MarketingChannel {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Channel name */
-  name: string
+  name: string;
 
   /** Channel type */
-  type: MarketingChannelType
+  type: MarketingChannelType;
 
   /** Channel status */
-  status: 'active' | 'inactive'
+  status: 'active' | 'inactive';
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Budget allocation */
   budget?: {
-    amount: number
-    currency: string
-    period: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'annual'
-  }
+    amount: number;
+    currency: string;
+    period: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'annual';
+  };
 
   /** Channel metrics */
   metrics?: {
-    sessions?: number
-    users?: number
-    conversions?: number
-    revenue?: number
-    cac?: number
-  }
+    sessions?: number;
+    users?: number;
+    conversions?: number;
+    revenue?: number;
+    cac?: number;
+  };
 
   /** Configuration */
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    google_analytics?: string
-    mixpanel?: string
-    amplitude?: string
-  }
+    google_analytics?: string;
+    mixpanel?: string;
+    amplitude?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MarketingChannelInput = Input<MarketingChannel>
-export type MarketingChannelOutput = Output<MarketingChannel>
+export type MarketingChannelInput = Input<MarketingChannel>;
+export type MarketingChannelOutput = Output<MarketingChannel>;
 
 // =============================================================================
 // Audience
@@ -466,59 +409,59 @@ export type MarketingChannelOutput = Output<MarketingChannel>
  */
 export interface Audience {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Audience name */
-  name: string
+  name: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Audience type */
-  type?: 'static' | 'dynamic' | 'lookalike' | 'custom'
+  type?: 'static' | 'dynamic' | 'lookalike' | 'custom';
 
   /** Audience size (member count) */
-  size?: number
+  size?: number;
 
   /** Segmentation criteria */
   criteria?: {
-    demographics?: Record<string, unknown>
-    geography?: string[]
-    behaviors?: string[]
-    interests?: string[]
-    customFilters?: Record<string, unknown>
-  }
+    demographics?: Record<string, unknown>;
+    geography?: string[];
+    behaviors?: string[];
+    interests?: string[];
+    customFilters?: Record<string, unknown>;
+  };
 
   /** Source audience ID (for lookalike) */
-  sourceAudienceId?: string
+  sourceAudienceId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Last synced timestamp */
-  lastSyncedAt?: Date
+  lastSyncedAt?: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    mailchimp?: string
-    hubspot?: string
-    facebook?: string
-    google_ads?: string
-    linkedin?: string
-  }
+    mailchimp?: string;
+    hubspot?: string;
+    facebook?: string;
+    google_ads?: string;
+    linkedin?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AudienceInput = Input<Audience>
-export type AudienceOutput = Output<Audience>
+export type AudienceInput = Input<Audience>;
+export type AudienceOutput = Output<Audience>;
 
 // =============================================================================
 // AudienceMember
@@ -542,44 +485,44 @@ export type AudienceOutput = Output<Audience>
  */
 export interface AudienceMember {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Audience ID */
-  audienceId: string
+  audienceId: string;
 
   /** Contact/user ID */
-  contactId?: string
+  contactId?: string;
 
   /** Email address */
-  email?: string
+  email?: string;
 
   /** Membership status */
-  status: 'active' | 'inactive' | 'unsubscribed'
+  status: 'active' | 'inactive' | 'unsubscribed';
 
   /** Source of addition */
-  source?: string
+  source?: string;
 
   /** Custom attributes */
-  attributes?: Record<string, unknown>
+  attributes?: Record<string, unknown>;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    mailchimp?: string
-    hubspot?: string
-  }
+    mailchimp?: string;
+    hubspot?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AudienceMemberInput = Input<AudienceMember>
-export type AudienceMemberOutput = Output<AudienceMember>
+export type AudienceMemberInput = Input<AudienceMember>;
+export type AudienceMemberOutput = Output<AudienceMember>;
 
 // =============================================================================
 // EmailTemplate
@@ -604,63 +547,63 @@ export type AudienceMemberOutput = Output<AudienceMember>
  */
 export interface EmailTemplate {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Template name */
-  name: string
+  name: string;
 
   /** Email subject line */
-  subject: string
+  subject: string;
 
   /** HTML body */
-  htmlBody: string
+  htmlBody: string;
 
   /** Plain text body */
-  textBody?: string
+  textBody?: string;
 
   /** Template variables */
-  variables?: string[]
+  variables?: string[];
 
   /** Preview text */
-  previewText?: string
+  previewText?: string;
 
   /** From name */
-  fromName?: string
+  fromName?: string;
 
   /** From email */
-  fromEmail?: string
+  fromEmail?: string;
 
   /** Reply-to email */
-  replyTo?: string
+  replyTo?: string;
 
   /** Category/folder */
-  category?: string
+  category?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Thumbnail URL */
-  thumbnailUrl?: string
+  thumbnailUrl?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    mailchimp?: string
-    sendgrid?: string
-    postmark?: string
-  }
+    mailchimp?: string;
+    sendgrid?: string;
+    postmark?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EmailTemplateInput = Input<EmailTemplate>
-export type EmailTemplateOutput = Output<EmailTemplate>
+export type EmailTemplateInput = Input<EmailTemplate>;
+export type EmailTemplateOutput = Output<EmailTemplate>;
 
 // =============================================================================
 // EmailCampaign
@@ -695,83 +638,83 @@ export type EmailTemplateOutput = Output<EmailTemplate>
  */
 export interface EmailCampaign {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Parent campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Campaign name */
-  name: string
+  name: string;
 
   /** Email template ID */
-  templateId?: string
+  templateId?: string;
 
   /** Target audience ID */
-  audienceId?: string
+  audienceId?: string;
 
   /** Campaign status */
-  status: EmailCampaignStatus
+  status: EmailCampaignStatus;
 
   /** Subject line */
-  subject?: string
+  subject?: string;
 
   /** Preview text */
-  previewText?: string
+  previewText?: string;
 
   /** From name */
-  fromName?: string
+  fromName?: string;
 
   /** From email */
-  fromEmail?: string
+  fromEmail?: string;
 
   /** Reply-to email */
-  replyTo?: string
+  replyTo?: string;
 
   /** Scheduled send time */
-  scheduledAt?: Date
+  scheduledAt?: Date;
 
   /** Actual send time */
-  sentAt?: Date
+  sentAt?: Date;
 
   /** A/B test ID */
-  abTestId?: string
+  abTestId?: string;
 
   /** Email metrics */
   metrics?: {
-    sent?: number
-    delivered?: number
-    opened?: number
-    clicked?: number
-    bounced?: number
-    unsubscribed?: number
-    complained?: number
-    openRate?: number
-    clickRate?: number
-    bounceRate?: number
-  }
+    sent?: number;
+    delivered?: number;
+    opened?: number;
+    clicked?: number;
+    bounced?: number;
+    unsubscribed?: number;
+    complained?: number;
+    openRate?: number;
+    clickRate?: number;
+    bounceRate?: number;
+  };
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    mailchimp?: string
-    sendgrid?: string
-    hubspot?: string
-  }
+    mailchimp?: string;
+    sendgrid?: string;
+    hubspot?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EmailCampaignInput = Input<EmailCampaign>
-export type EmailCampaignOutput = Output<EmailCampaign>
+export type EmailCampaignInput = Input<EmailCampaign>;
+export type EmailCampaignOutput = Output<EmailCampaign>;
 
 // =============================================================================
 // EmailSend
@@ -798,65 +741,65 @@ export type EmailCampaignOutput = Output<EmailCampaign>
  */
 export interface EmailSend {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Email campaign ID */
-  emailCampaignId: string
+  emailCampaignId: string;
 
   /** Contact ID */
-  contactId?: string
+  contactId?: string;
 
   /** Recipient email */
-  email: string
+  email: string;
 
   /** Send status */
-  status: 'queued' | 'sent' | 'delivered' | 'bounced' | 'failed' | 'deferred'
+  status: 'queued' | 'sent' | 'delivered' | 'bounced' | 'failed' | 'deferred';
 
   /** Subject line (with variables replaced) */
-  subject?: string
+  subject?: string;
 
   /** Sent timestamp */
-  sentAt?: Date
+  sentAt?: Date;
 
   /** Delivered timestamp */
-  deliveredAt?: Date
+  deliveredAt?: Date;
 
   /** Opened timestamp */
-  openedAt?: Date
+  openedAt?: Date;
 
   /** Clicked timestamp */
-  clickedAt?: Date
+  clickedAt?: Date;
 
   /** Bounced timestamp */
-  bouncedAt?: Date
+  bouncedAt?: Date;
 
   /** Bounce reason */
-  bounceReason?: string
+  bounceReason?: string;
 
   /** Open count */
-  openCount?: number
+  openCount?: number;
 
   /** Click count */
-  clickCount?: number
+  clickCount?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    mailchimp?: string
-    sendgrid?: string
-  }
+    mailchimp?: string;
+    sendgrid?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EmailSendInput = Input<EmailSend>
-export type EmailSendOutput = Output<EmailSend>
+export type EmailSendInput = Input<EmailSend>;
+export type EmailSendOutput = Output<EmailSend>;
 
 // =============================================================================
 // EmailEvent
@@ -882,57 +825,57 @@ export type EmailSendOutput = Output<EmailSend>
  */
 export interface EmailEvent {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Email send ID */
-  emailSendId: string
+  emailSendId: string;
 
   /** Event type */
-  type: 'sent' | 'delivered' | 'opened' | 'clicked' | 'bounced' | 'complained' | 'unsubscribed'
+  type: 'sent' | 'delivered' | 'opened' | 'clicked' | 'bounced' | 'complained' | 'unsubscribed';
 
   /** URL clicked (for click events) */
-  url?: string
+  url?: string;
 
   /** Link ID */
-  linkId?: string
+  linkId?: string;
 
   /** User agent */
-  userAgent?: string
+  userAgent?: string;
 
   /** IP address */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** Location data */
   location?: {
-    city?: string
-    region?: string
-    country?: string
-  }
+    city?: string;
+    region?: string;
+    country?: string;
+  };
 
   /** Device type */
-  device?: 'desktop' | 'mobile' | 'tablet' | 'other'
+  device?: 'desktop' | 'mobile' | 'tablet' | 'other';
 
   /** Event timestamp */
-  timestamp: Date
+  timestamp: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    mailchimp?: string
-    sendgrid?: string
-  }
+    mailchimp?: string;
+    sendgrid?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EmailEventInput = Input<EmailEvent>
-export type EmailEventOutput = Output<EmailEvent>
+export type EmailEventInput = Input<EmailEvent>;
+export type EmailEventOutput = Output<EmailEvent>;
 
 // =============================================================================
 // LandingPage
@@ -962,88 +905,88 @@ export type EmailEventOutput = Output<EmailEvent>
  */
 export interface LandingPage {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Page name */
-  name: string
+  name: string;
 
   /** URL slug */
-  slug: string
+  slug: string;
 
   /** Full URL */
-  url: string
+  url: string;
 
   /** Page status */
-  status: 'draft' | 'published' | 'archived'
+  status: 'draft' | 'published' | 'archived';
 
   /** Page title (SEO) */
-  title?: string
+  title?: string;
 
   /** Meta description */
-  description?: string
+  description?: string;
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Form ID (primary CTA form) */
-  formId?: string
+  formId?: string;
 
   /** Template/theme */
-  template?: string
+  template?: string;
 
   /** Page content (JSON or HTML) */
-  content?: string
+  content?: string;
 
   /** Thumbnail URL */
-  thumbnailUrl?: string
+  thumbnailUrl?: string;
 
   /** A/B test ID */
-  abTestId?: string
+  abTestId?: string;
 
   /** Published date */
-  publishedAt?: Date
+  publishedAt?: Date;
 
   /** Page metrics */
   metrics?: {
-    visits?: number
-    uniqueVisitors?: number
-    conversions?: number
-    conversionRate?: number
-    bounceRate?: number
-    avgTimeOnPage?: number
-  }
+    visits?: number;
+    uniqueVisitors?: number;
+    conversions?: number;
+    conversionRate?: number;
+    bounceRate?: number;
+    avgTimeOnPage?: number;
+  };
 
   /** SEO settings */
   seo?: {
-    title?: string
-    description?: string
-    keywords?: string[]
-    ogImage?: string
-    noIndex?: boolean
-  }
+    title?: string;
+    description?: string;
+    keywords?: string[];
+    ogImage?: string;
+    noIndex?: boolean;
+  };
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    unbounce?: string
-    leadpages?: string
-    instapage?: string
-  }
+    unbounce?: string;
+    leadpages?: string;
+    instapage?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type LandingPageInput = Input<LandingPage>
-export type LandingPageOutput = Output<LandingPage>
+export type LandingPageInput = Input<LandingPage>;
+export type LandingPageOutput = Output<LandingPage>;
 
 // =============================================================================
 // Form
@@ -1071,76 +1014,76 @@ export type LandingPageOutput = Output<LandingPage>
  */
 export interface Form {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Form name */
-  name: string
+  name: string;
 
   /** Form type */
-  type: 'contact' | 'newsletter' | 'demo' | 'download' | 'registration' | 'survey' | 'other'
+  type: 'contact' | 'newsletter' | 'demo' | 'download' | 'registration' | 'survey' | 'other';
 
   /** Form status */
-  status: 'draft' | 'active' | 'inactive' | 'archived'
+  status: 'draft' | 'active' | 'inactive' | 'archived';
 
   /** Form fields */
   fields?: Array<{
-    name: string
-    type: 'text' | 'email' | 'tel' | 'number' | 'textarea' | 'select' | 'checkbox' | 'radio' | 'date' | 'file'
-    label?: string
-    placeholder?: string
-    required?: boolean
-    options?: string[]
-    validation?: Record<string, unknown>
-  }>
+    name: string;
+    type: 'text' | 'email' | 'tel' | 'number' | 'textarea' | 'select' | 'checkbox' | 'radio' | 'date' | 'file';
+    label?: string;
+    placeholder?: string;
+    required?: boolean;
+    options?: string[];
+    validation?: Record<string, unknown>;
+  }>;
 
   /** Submit button text */
-  submitText?: string
+  submitText?: string;
 
   /** Success message */
-  successMessage?: string
+  successMessage?: string;
 
   /** Redirect URL after submission */
-  redirectUrl?: string
+  redirectUrl?: string;
 
   /** Notification email */
-  notificationEmail?: string
+  notificationEmail?: string;
 
   /** Auto-response settings */
   autoResponse?: {
-    enabled: boolean
-    emailTemplateId?: string
-    subject?: string
-    message?: string
-  }
+    enabled: boolean;
+    emailTemplateId?: string;
+    subject?: string;
+    message?: string;
+  };
 
   /** Associated campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Submission count */
-  submissionCount?: number
+  submissionCount?: number;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    typeform?: string
-    jotform?: string
-    gravity_forms?: string
-  }
+    typeform?: string;
+    jotform?: string;
+    gravity_forms?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FormInput = Input<Form>
-export type FormOutput = Output<Form>
+export type FormInput = Input<Form>;
+export type FormOutput = Output<Form>;
 
 // =============================================================================
 // FormSubmission
@@ -1174,59 +1117,59 @@ export type FormOutput = Output<Form>
  */
 export interface FormSubmission {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Form ID */
-  formId: string
+  formId: string;
 
   /** Contact ID (if linked) */
-  contactId?: string
+  contactId?: string;
 
   /** Submission data */
-  data: Record<string, unknown>
+  data: Record<string, unknown>;
 
   /** Submission source */
   source?: {
-    url?: string
-    referrer?: string
-    ipAddress?: string
-    userAgent?: string
+    url?: string;
+    referrer?: string;
+    ipAddress?: string;
+    userAgent?: string;
     utm?: {
-      source?: string
-      medium?: string
-      campaign?: string
-      term?: string
-      content?: string
-    }
-  }
+      source?: string;
+      medium?: string;
+      campaign?: string;
+      term?: string;
+      content?: string;
+    };
+  };
 
   /** Lead score */
-  leadScore?: number
+  leadScore?: number;
 
   /** Follow-up status */
-  followUpStatus?: 'pending' | 'contacted' | 'qualified' | 'converted' | 'disqualified'
+  followUpStatus?: 'pending' | 'contacted' | 'qualified' | 'converted' | 'disqualified';
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    hubspot?: string
-    salesforce?: string
-  }
+    hubspot?: string;
+    salesforce?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FormSubmissionInput = Input<FormSubmission>
-export type FormSubmissionOutput = Output<FormSubmission>
+export type FormSubmissionInput = Input<FormSubmission>;
+export type FormSubmissionOutput = Output<FormSubmission>;
 
 // =============================================================================
 // Content
@@ -1258,105 +1201,105 @@ export type FormSubmissionOutput = Output<FormSubmission>
  */
 export interface Content {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Content title */
-  title: string
+  title: string;
 
   /** Content type */
-  type: ContentType
+  type: ContentType;
 
   /** Content status */
-  status: ContentStatus
+  status: ContentStatus;
 
   /** URL slug */
-  slug?: string
+  slug?: string;
 
   /** Full URL */
-  url?: string
+  url?: string;
 
   /** Author ID */
-  authorId?: string
+  authorId?: string;
 
   /** Summary/excerpt */
-  summary?: string
+  summary?: string;
 
   /** Full content body */
-  body?: string
+  body?: string;
 
   /** Featured image URL */
-  featuredImage?: string
+  featuredImage?: string;
 
   /** Video URL */
-  videoUrl?: string
+  videoUrl?: string;
 
   /** Podcast URL */
-  podcastUrl?: string
+  podcastUrl?: string;
 
   /** Category/topic */
-  category?: string
+  category?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Target keywords */
-  keywords?: string[]
+  keywords?: string[];
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Call-to-action */
   cta?: {
-    text: string
-    url: string
-    type?: 'button' | 'link' | 'form'
-  }
+    text: string;
+    url: string;
+    type?: 'button' | 'link' | 'form';
+  };
 
   /** Publishing schedule */
-  scheduledAt?: Date
+  scheduledAt?: Date;
 
   /** Published date */
-  publishedAt?: Date
+  publishedAt?: Date;
 
   /** Content metrics */
   metrics?: {
-    views?: number
-    uniqueViews?: number
-    shares?: number
-    comments?: number
-    likes?: number
-    conversions?: number
-    avgTimeOnPage?: number
-  }
+    views?: number;
+    uniqueViews?: number;
+    shares?: number;
+    comments?: number;
+    likes?: number;
+    conversions?: number;
+    avgTimeOnPage?: number;
+  };
 
   /** SEO settings */
   seo?: {
-    title?: string
-    description?: string
-    keywords?: string[]
-    ogImage?: string
-    noIndex?: boolean
-  }
+    title?: string;
+    description?: string;
+    keywords?: string[];
+    ogImage?: string;
+    noIndex?: boolean;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    wordpress?: string
-    contentful?: string
-    ghost?: string
-  }
+    wordpress?: string;
+    contentful?: string;
+    ghost?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ContentInput = Input<Content>
-export type ContentOutput = Output<Content>
+export type ContentInput = Input<Content>;
+export type ContentOutput = Output<Content>;
 
 // =============================================================================
 // ContentCalendar
@@ -1381,53 +1324,53 @@ export type ContentOutput = Output<Content>
  */
 export interface ContentCalendar {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Entry title */
-  title: string
+  title: string;
 
   /** Content ID (if created) */
-  contentId?: string
+  contentId?: string;
 
   /** Content type */
-  type: ContentType
+  type: ContentType;
 
   /** Scheduled publish date */
-  scheduledDate: Date
+  scheduledDate: Date;
 
   /** Entry status */
-  status: 'planned' | 'in_progress' | 'in_review' | 'scheduled' | 'published' | 'cancelled'
+  status: 'planned' | 'in_progress' | 'in_review' | 'scheduled' | 'published' | 'cancelled';
 
   /** Assigned team member */
-  assigneeId?: string
+  assigneeId?: string;
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Topic/theme */
-  topic?: string
+  topic?: string;
 
   /** Target keywords */
-  keywords?: string[]
+  keywords?: string[];
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ContentCalendarInput = Input<ContentCalendar>
-export type ContentCalendarOutput = Output<ContentCalendar>
+export type ContentCalendarInput = Input<ContentCalendar>;
+export type ContentCalendarOutput = Output<ContentCalendar>;
 
 // =============================================================================
 // SocialPost
@@ -1459,82 +1402,82 @@ export type ContentCalendarOutput = Output<ContentCalendar>
  */
 export interface SocialPost {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Social account ID */
-  accountId: string
+  accountId: string;
 
   /** Platform */
-  platform: 'twitter' | 'facebook' | 'linkedin' | 'instagram' | 'youtube' | 'tiktok' | 'other'
+  platform: 'twitter' | 'facebook' | 'linkedin' | 'instagram' | 'youtube' | 'tiktok' | 'other';
 
   /** Post content/text */
-  content: string
+  content: string;
 
   /** Post status */
-  status: 'draft' | 'scheduled' | 'published' | 'failed'
+  status: 'draft' | 'scheduled' | 'published' | 'failed';
 
   /** Media attachments */
   media?: Array<{
-    type: 'image' | 'video' | 'gif'
-    url: string
-    thumbnailUrl?: string
-  }>
+    type: 'image' | 'video' | 'gif';
+    url: string;
+    thumbnailUrl?: string;
+  }>;
 
   /** Link URL */
-  linkUrl?: string
+  linkUrl?: string;
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Scheduled publish time */
-  scheduledAt?: Date
+  scheduledAt?: Date;
 
   /** Published time */
-  publishedAt?: Date
+  publishedAt?: Date;
 
   /** Post metrics */
   metrics?: {
-    impressions?: number
-    reach?: number
-    likes?: number
-    shares?: number
-    comments?: number
-    clicks?: number
-    saves?: number
-    engagementRate?: number
-  }
+    impressions?: number;
+    reach?: number;
+    likes?: number;
+    shares?: number;
+    comments?: number;
+    clicks?: number;
+    saves?: number;
+    engagementRate?: number;
+  };
 
   /** Hashtags */
-  hashtags?: string[]
+  hashtags?: string[];
 
   /** Mentions */
-  mentions?: string[]
+  mentions?: string[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    twitter?: string
-    facebook?: string
-    linkedin?: string
-    instagram?: string
-    hootsuite?: string
-    buffer?: string
-  }
+    twitter?: string;
+    facebook?: string;
+    linkedin?: string;
+    instagram?: string;
+    hootsuite?: string;
+    buffer?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SocialPostInput = Input<SocialPost>
-export type SocialPostOutput = Output<SocialPost>
+export type SocialPostInput = Input<SocialPost>;
+export type SocialPostOutput = Output<SocialPost>;
 
 // =============================================================================
 // SocialAccount
@@ -1560,64 +1503,64 @@ export type SocialPostOutput = Output<SocialPost>
  */
 export interface SocialAccount {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Platform */
-  platform: 'twitter' | 'facebook' | 'linkedin' | 'instagram' | 'youtube' | 'tiktok' | 'other'
+  platform: 'twitter' | 'facebook' | 'linkedin' | 'instagram' | 'youtube' | 'tiktok' | 'other';
 
   /** Username/handle */
-  username: string
+  username: string;
 
   /** Display name */
-  displayName?: string
+  displayName?: string;
 
   /** Profile URL */
-  profileUrl?: string
+  profileUrl?: string;
 
   /** Account status */
-  status: 'active' | 'disconnected' | 'expired' | 'error'
+  status: 'active' | 'disconnected' | 'expired' | 'error';
 
   /** Profile image URL */
-  profileImageUrl?: string
+  profileImageUrl?: string;
 
   /** Follower count */
-  followers?: number
+  followers?: number;
 
   /** Following count */
-  following?: number
+  following?: number;
 
   /** Access token (encrypted) */
-  accessToken?: string
+  accessToken?: string;
 
   /** Token expiry */
-  tokenExpiresAt?: Date
+  tokenExpiresAt?: Date;
 
   /** Last synced */
-  lastSyncedAt?: Date
+  lastSyncedAt?: Date;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    twitter?: string
-    facebook?: string
-    linkedin?: string
-    instagram?: string
-  }
+    twitter?: string;
+    facebook?: string;
+    linkedin?: string;
+    instagram?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SocialAccountInput = Input<SocialAccount>
-export type SocialAccountOutput = Output<SocialAccount>
+export type SocialAccountInput = Input<SocialAccount>;
+export type SocialAccountOutput = Output<SocialAccount>;
 
 // =============================================================================
 // Ad
@@ -1653,90 +1596,90 @@ export type SocialAccountOutput = Output<SocialAccount>
  */
 export interface Ad {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Ad group ID */
-  adGroupId: string
+  adGroupId: string;
 
   /** Ad name */
-  name: string
+  name: string;
 
   /** Ad type */
-  type: AdType
+  type: AdType;
 
   /** Ad status */
-  status: AdStatus
+  status: AdStatus;
 
   /** Headline/title */
-  headline: string
+  headline: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Display URL */
-  displayUrl?: string
+  displayUrl?: string;
 
   /** Target URL */
-  targetUrl: string
+  targetUrl: string;
 
   /** Image/video URL */
-  mediaUrl?: string
+  mediaUrl?: string;
 
   /** Call to action */
-  callToAction?: string
+  callToAction?: string;
 
   /** Ad copy variations */
   variations?: Array<{
-    headline: string
-    description?: string
-  }>
+    headline: string;
+    description?: string;
+  }>;
 
   /** Ad metrics */
   metrics?: {
-    impressions?: number
-    clicks?: number
-    conversions?: number
-    spend?: number
-    revenue?: number
-    ctr?: number
-    cpc?: number
-    cpm?: number
-    cpa?: number
-    roas?: number
-  }
+    impressions?: number;
+    clicks?: number;
+    conversions?: number;
+    spend?: number;
+    revenue?: number;
+    ctr?: number;
+    cpc?: number;
+    cpm?: number;
+    cpa?: number;
+    roas?: number;
+  };
 
   /** Quality score */
-  qualityScore?: number
+  qualityScore?: number;
 
   /** Bid amount */
   bid?: {
-    amount: number
-    strategy: 'manual' | 'auto' | 'target_cpa' | 'target_roas'
-  }
+    amount: number;
+    strategy: 'manual' | 'auto' | 'target_cpa' | 'target_roas';
+  };
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    google_ads?: string
-    facebook_ads?: string
-    linkedin_ads?: string
-    microsoft_ads?: string
-  }
+    google_ads?: string;
+    facebook_ads?: string;
+    linkedin_ads?: string;
+    microsoft_ads?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AdInput = Input<Ad>
-export type AdOutput = Output<Ad>
+export type AdInput = Input<Ad>;
+export type AdOutput = Output<Ad>;
 
 // =============================================================================
 // AdGroup
@@ -1764,72 +1707,72 @@ export type AdOutput = Output<Ad>
  */
 export interface AdGroup {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Ad campaign ID */
-  adCampaignId: string
+  adCampaignId: string;
 
   /** Ad group name */
-  name: string
+  name: string;
 
   /** Ad group status */
-  status: AdStatus
+  status: AdStatus;
 
   /** Default bid */
   defaultBid?: {
-    amount: number
-    strategy: 'manual' | 'auto' | 'target_cpa' | 'target_roas'
-  }
+    amount: number;
+    strategy: 'manual' | 'auto' | 'target_cpa' | 'target_roas';
+  };
 
   /** Targeting criteria */
   targeting?: {
-    keywords?: string[]
-    negativeKeywords?: string[]
-    locations?: string[]
-    demographics?: Record<string, unknown>
-    interests?: string[]
-    behaviors?: string[]
-    devices?: ('desktop' | 'mobile' | 'tablet')[]
-    audiences?: string[]
-  }
+    keywords?: string[];
+    negativeKeywords?: string[];
+    locations?: string[];
+    demographics?: Record<string, unknown>;
+    interests?: string[];
+    behaviors?: string[];
+    devices?: ('desktop' | 'mobile' | 'tablet')[];
+    audiences?: string[];
+  };
 
   /** Budget */
   budget?: {
-    daily?: number
-    total?: number
-    currency: string
-  }
+    daily?: number;
+    total?: number;
+    currency: string;
+  };
 
   /** Ad group metrics */
   metrics?: {
-    impressions?: number
-    clicks?: number
-    conversions?: number
-    spend?: number
-  }
+    impressions?: number;
+    clicks?: number;
+    conversions?: number;
+    spend?: number;
+  };
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    google_ads?: string
-    facebook_ads?: string
-    linkedin_ads?: string
-  }
+    google_ads?: string;
+    facebook_ads?: string;
+    linkedin_ads?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AdGroupInput = Input<AdGroup>
-export type AdGroupOutput = Output<AdGroup>
+export type AdGroupInput = Input<AdGroup>;
+export type AdGroupOutput = Output<AdGroup>;
 
 // =============================================================================
 // AdCampaign
@@ -1859,69 +1802,69 @@ export type AdGroupOutput = Output<AdGroup>
  */
 export interface AdCampaign {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Parent campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Campaign name */
-  name: string
+  name: string;
 
   /** Ad platform */
-  platform: 'google_ads' | 'facebook_ads' | 'linkedin_ads' | 'microsoft_ads' | 'twitter_ads' | 'other'
+  platform: 'google_ads' | 'facebook_ads' | 'linkedin_ads' | 'microsoft_ads' | 'twitter_ads' | 'other';
 
   /** Campaign objective */
-  objective: 'awareness' | 'traffic' | 'engagement' | 'leads' | 'conversions' | 'sales' | 'app_installs'
+  objective: 'awareness' | 'traffic' | 'engagement' | 'leads' | 'conversions' | 'sales' | 'app_installs';
 
   /** Campaign status */
-  status: AdStatus
+  status: AdStatus;
 
   /** Budget */
   budget: {
-    daily?: number
-    total?: number
-    currency: string
-    spent?: number
-  }
+    daily?: number;
+    total?: number;
+    currency: string;
+    spent?: number;
+  };
 
   /** Start date */
-  startDate?: Date
+  startDate?: Date;
 
   /** End date */
-  endDate?: Date
+  endDate?: Date;
 
   /** Campaign metrics */
   metrics?: {
-    impressions?: number
-    clicks?: number
-    conversions?: number
-    spend?: number
-    revenue?: number
-    roas?: number
-  }
+    impressions?: number;
+    clicks?: number;
+    conversions?: number;
+    spend?: number;
+    revenue?: number;
+    roas?: number;
+  };
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    google_ads?: string
-    facebook_ads?: string
-    linkedin_ads?: string
-  }
+    google_ads?: string;
+    facebook_ads?: string;
+    linkedin_ads?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AdCampaignInput = Input<AdCampaign>
-export type AdCampaignOutput = Output<AdCampaign>
+export type AdCampaignInput = Input<AdCampaign>;
+export type AdCampaignOutput = Output<AdCampaign>;
 
 // =============================================================================
 // Attribution
@@ -1948,66 +1891,66 @@ export type AdCampaignOutput = Output<AdCampaign>
  */
 export interface Attribution {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Contact ID */
-  contactId?: string
+  contactId?: string;
 
   /** Conversion type */
-  conversionType: 'lead' | 'trial' | 'purchase' | 'upgrade' | 'renewal' | 'other'
+  conversionType: 'lead' | 'trial' | 'purchase' | 'upgrade' | 'renewal' | 'other';
 
   /** Revenue value */
-  revenue?: number
+  revenue?: number;
 
   /** Currency */
-  currency?: string
+  currency?: string;
 
   /** Attribution model */
-  model: AttributionModel
+  model: AttributionModel;
 
   /** First touch channel */
-  firstTouchChannel?: string
+  firstTouchChannel?: string;
 
   /** Last touch channel */
-  lastTouchChannel?: string
+  lastTouchChannel?: string;
 
   /** Channel credits (for weighted models) */
   channelCredits?: Array<{
-    channel: string
-    credit: number
-    weight: number
-  }>
+    channel: string;
+    credit: number;
+    weight: number;
+  }>;
 
   /** Touch point count */
-  touchPointCount?: number
+  touchPointCount?: number;
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Conversion timestamp */
-  convertedAt?: Date
+  convertedAt?: Date;
 
   /** Days to conversion */
-  daysToConversion?: number
+  daysToConversion?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    google_analytics?: string
-    mixpanel?: string
-  }
+    google_analytics?: string;
+    mixpanel?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AttributionInput = Input<Attribution>
-export type AttributionOutput = Output<Attribution>
+export type AttributionInput = Input<Attribution>;
+export type AttributionOutput = Output<Attribution>;
 
 // =============================================================================
 // TouchPoint
@@ -2034,13 +1977,13 @@ export type AttributionOutput = Output<Attribution>
  */
 export interface TouchPoint {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Contact ID */
-  contactId?: string
+  contactId?: string;
 
   /** Session ID */
-  sessionId?: string
+  sessionId?: string;
 
   /** Touch point type */
   type:
@@ -2054,60 +1997,60 @@ export interface TouchPoint {
     | 'webinar_attendance'
     | 'event_attendance'
     | 'demo_request'
-    | 'other'
+    | 'other';
 
   /** Channel */
-  channel?: MarketingChannelType
+  channel?: MarketingChannelType;
 
   /** Traffic source */
-  source?: string
+  source?: string;
 
   /** Medium */
-  medium?: string
+  medium?: string;
 
   /** Campaign name */
-  campaign?: string
+  campaign?: string;
 
   /** Content/variation */
-  content?: string
+  content?: string;
 
   /** Page URL */
-  pageUrl?: string
+  pageUrl?: string;
 
   /** Referrer URL */
-  referrerUrl?: string
+  referrerUrl?: string;
 
   /** Device type */
-  device?: 'desktop' | 'mobile' | 'tablet'
+  device?: 'desktop' | 'mobile' | 'tablet';
 
   /** Location */
   location?: {
-    city?: string
-    region?: string
-    country?: string
-  }
+    city?: string;
+    region?: string;
+    country?: string;
+  };
 
   /** Touch point timestamp */
-  timestamp: Date
+  timestamp: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    google_analytics?: string
-    segment?: string
-  }
+    google_analytics?: string;
+    segment?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TouchPointInput = Input<TouchPoint>
-export type TouchPointOutput = Output<TouchPoint>
+export type TouchPointInput = Input<TouchPoint>;
+export type TouchPointOutput = Output<TouchPoint>;
 
 // =============================================================================
 // Journey
@@ -2133,65 +2076,65 @@ export type TouchPointOutput = Output<TouchPoint>
  */
 export interface Journey {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Contact ID */
-  contactId: string
+  contactId: string;
 
   /** Journey name/template */
-  name: string
+  name: string;
 
   /** Journey status */
-  status: JourneyStatus
+  status: JourneyStatus;
 
   /** Current step ID */
-  currentStepId?: string
+  currentStepId?: string;
 
   /** Journey stage */
-  stage?: 'awareness' | 'consideration' | 'decision' | 'retention' | 'advocacy'
+  stage?: 'awareness' | 'consideration' | 'decision' | 'retention' | 'advocacy';
 
   /** Started timestamp */
-  startedAt: Date
+  startedAt: Date;
 
   /** Completed timestamp */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Abandoned timestamp */
-  abandonedAt?: Date
+  abandonedAt?: Date;
 
   /** Completion rate (0-1) */
-  completionRate?: number
+  completionRate?: number;
 
   /** Total steps */
-  totalSteps?: number
+  totalSteps?: number;
 
   /** Completed steps */
-  completedSteps?: number
+  completedSteps?: number;
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    hubspot?: string
-    marketo?: string
-  }
+    hubspot?: string;
+    marketo?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type JourneyInput = Input<Journey>
-export type JourneyOutput = Output<Journey>
+export type JourneyInput = Input<Journey>;
+export type JourneyOutput = Output<Journey>;
 
 // =============================================================================
 // JourneyStep
@@ -2217,71 +2160,63 @@ export type JourneyOutput = Output<Journey>
  */
 export interface JourneyStep {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Journey ID */
-  journeyId: string
+  journeyId: string;
 
   /** Step name */
-  name: string
+  name: string;
 
   /** Step type */
-  type:
-    | 'email'
-    | 'sms'
-    | 'notification'
-    | 'task'
-    | 'wait'
-    | 'condition'
-    | 'webhook'
-    | 'other'
+  type: 'email' | 'sms' | 'notification' | 'task' | 'wait' | 'condition' | 'webhook' | 'other';
 
   /** Step order */
-  order: number
+  order: number;
 
   /** Step status */
-  status: 'pending' | 'active' | 'completed' | 'skipped' | 'failed'
+  status: 'pending' | 'active' | 'completed' | 'skipped' | 'failed';
 
   /** Delay (for wait steps) */
   delay?: {
-    value: number
-    unit: 'minutes' | 'hours' | 'days' | 'weeks'
-  }
+    value: number;
+    unit: 'minutes' | 'hours' | 'days' | 'weeks';
+  };
 
   /** Condition (for conditional steps) */
   condition?: {
-    field: string
-    operator: 'equals' | 'not_equals' | 'contains' | 'greater_than' | 'less_than'
-    value: unknown
-  }
+    field: string;
+    operator: 'equals' | 'not_equals' | 'contains' | 'greater_than' | 'less_than';
+    value: unknown;
+  };
 
   /** Action configuration */
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>;
 
   /** Started timestamp */
-  startedAt?: Date
+  startedAt?: Date;
 
   /** Completed timestamp */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Failed timestamp */
-  failedAt?: Date
+  failedAt?: Date;
 
   /** Failure reason */
-  failureReason?: string
+  failureReason?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type JourneyStepInput = Input<JourneyStep>
-export type JourneyStepOutput = Output<JourneyStep>
+export type JourneyStepInput = Input<JourneyStep>;
+export type JourneyStepOutput = Output<JourneyStep>;
 
 // =============================================================================
 // ABTest
@@ -2308,66 +2243,66 @@ export type JourneyStepOutput = Output<JourneyStep>
  */
 export interface ABTest {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Test name */
-  name: string
+  name: string;
 
   /** Test type */
-  type: 'email' | 'landing_page' | 'ad' | 'content' | 'other'
+  type: 'email' | 'landing_page' | 'ad' | 'content' | 'other';
 
   /** Test status */
-  status: ABTestStatus
+  status: ABTestStatus;
 
   /** Hypothesis */
-  hypothesis?: string
+  hypothesis?: string;
 
   /** Success metric */
-  successMetric: 'open_rate' | 'click_rate' | 'conversion_rate' | 'revenue' | 'other'
+  successMetric: 'open_rate' | 'click_rate' | 'conversion_rate' | 'revenue' | 'other';
 
   /** Start date */
-  startDate: Date
+  startDate: Date;
 
   /** End date */
-  endDate?: Date
+  endDate?: Date;
 
   /** Sample size */
-  sampleSize?: number
+  sampleSize?: number;
 
   /** Confidence level (0-1) */
-  confidenceLevel?: number
+  confidenceLevel?: number;
 
   /** Statistical significance */
-  significant?: boolean
+  significant?: boolean;
 
   /** Winning variant ID */
-  winner?: string
+  winner?: string;
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    optimizely?: string
-    google_optimize?: string
-    vwo?: string
-  }
+    optimizely?: string;
+    google_optimize?: string;
+    vwo?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ABTestInput = Input<ABTest>
-export type ABTestOutput = Output<ABTest>
+export type ABTestInput = Input<ABTest>;
+export type ABTestOutput = Output<ABTest>;
 
 // =============================================================================
 // ABTestVariant
@@ -2397,54 +2332,54 @@ export type ABTestOutput = Output<ABTest>
  */
 export interface ABTestVariant {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** A/B test ID */
-  abTestId: string
+  abTestId: string;
 
   /** Variant name */
-  name: string
+  name: string;
 
   /** Is control/baseline */
-  isControl: boolean
+  isControl: boolean;
 
   /** Traffic allocation (0-1) */
-  trafficAllocation: number
+  trafficAllocation: number;
 
   /** Variant content/config */
-  content?: Record<string, unknown>
+  content?: Record<string, unknown>;
 
   /** Variant metrics */
   metrics?: {
-    impressions?: number
-    clicks?: number
-    conversions?: number
-    revenue?: number
-    conversionRate?: number
+    impressions?: number;
+    clicks?: number;
+    conversions?: number;
+    revenue?: number;
+    conversionRate?: number;
     confidenceInterval?: {
-      lower: number
-      upper: number
-    }
-  }
+      lower: number;
+      upper: number;
+    };
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    optimizely?: string
-    google_optimize?: string
-  }
+    optimizely?: string;
+    google_optimize?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ABTestVariantInput = Input<ABTestVariant>
-export type ABTestVariantOutput = Output<ABTestVariant>
+export type ABTestVariantInput = Input<ABTestVariant>;
+export type ABTestVariantOutput = Output<ABTestVariant>;
 
 // =============================================================================
 // UTM
@@ -2471,59 +2406,59 @@ export type ABTestVariantOutput = Output<ABTestVariant>
  */
 export interface UTM {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** UTM source */
-  source: string
+  source: string;
 
   /** UTM medium */
-  medium: string
+  medium: string;
 
   /** UTM campaign */
-  campaign: string
+  campaign: string;
 
   /** UTM term (for paid search) */
-  term?: string
+  term?: string;
 
   /** UTM content (for A/B testing) */
-  content?: string
+  content?: string;
 
   /** Full URL with UTM parameters */
-  url?: string
+  url?: string;
 
   /** Short URL */
-  shortUrl?: string
+  shortUrl?: string;
 
   /** Click count */
-  clickCount?: number
+  clickCount?: number;
 
   /** Conversion count */
-  conversionCount?: number
+  conversionCount?: number;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    bitly?: string
-    rebrandly?: string
-  }
+    bitly?: string;
+    rebrandly?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type UTMInput = Input<UTM>
-export type UTMOutput = Output<UTM>
+export type UTMInput = Input<UTM>;
+export type UTMOutput = Output<UTM>;
 
 // =============================================================================
 // Referral
@@ -2553,67 +2488,67 @@ export type UTMOutput = Output<UTM>
  */
 export interface Referral {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Referrer contact ID */
-  referrerId: string
+  referrerId: string;
 
   /** Referred contact ID */
-  referredId?: string
+  referredId?: string;
 
   /** Referral code */
-  code: string
+  code: string;
 
   /** Referral status */
-  status: 'pending' | 'converted' | 'rewarded' | 'expired' | 'cancelled'
+  status: 'pending' | 'converted' | 'rewarded' | 'expired' | 'cancelled';
 
   /** Referral source */
-  source?: string
+  source?: string;
 
   /** Campaign ID */
-  campaignId?: string
+  campaignId?: string;
 
   /** Reward configuration */
   reward?: {
-    type: 'credit' | 'discount' | 'gift' | 'cash' | 'other'
-    amount?: number
-    currency?: string
-    description?: string
-  }
+    type: 'credit' | 'discount' | 'gift' | 'cash' | 'other';
+    amount?: number;
+    currency?: string;
+    description?: string;
+  };
 
   /** Clicked timestamp */
-  clickedAt?: Date
+  clickedAt?: Date;
 
   /** Signed up timestamp */
-  signedUpAt?: Date
+  signedUpAt?: Date;
 
   /** Converted timestamp */
-  convertedAt?: Date
+  convertedAt?: Date;
 
   /** Rewarded timestamp */
-  rewardedAt?: Date
+  rewardedAt?: Date;
 
   /** Expiry date */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    referral_candy?: string
-    friendbuy?: string
-  }
+    referral_candy?: string;
+    friendbuy?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReferralInput = Input<Referral>
-export type ReferralOutput = Output<Referral>
+export type ReferralInput = Input<Referral>;
+export type ReferralOutput = Output<Referral>;
 
 // =============================================================================
 // Actions Interfaces
@@ -2621,362 +2556,362 @@ export type ReferralOutput = Output<Referral>
 
 export interface CampaignActions extends CRUDResource<Campaign, CampaignInput> {
   /** Search campaigns */
-  search: Action<{ query: string } & ListParams, PaginatedResult<Campaign>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<Campaign>>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: CampaignStatus }, Campaign>
+  updateStatus: Action<{ id: string; status: CampaignStatus }, Campaign>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string; period?: string }, Campaign['metrics']>
+  getMetrics: Action<{ id: string; period?: string }, Campaign['metrics']>;
 
   /** Clone campaign */
-  clone: Action<{ id: string; name?: string }, Campaign>
+  clone: Action<{ id: string; name?: string }, Campaign>;
 
   /** Get assets */
-  getAssets: Action<{ id: string } & ListParams, PaginatedResult<CampaignAsset>>
+  getAssets: Action<{ id: string } & ListParams, PaginatedResult<CampaignAsset>>;
 
   /** Get performance report */
-  getReport: Action<{ id: string; startDate?: Date; endDate?: Date }, Record<string, unknown>>
+  getReport: Action<{ id: string; startDate?: Date; endDate?: Date }, Record<string, unknown>>;
 }
 
 export interface CampaignAssetActions extends CRUDResource<CampaignAsset, CampaignAssetInput> {
   /** Search assets */
-  search: Action<{ campaignId: string; query?: string } & ListParams, PaginatedResult<CampaignAsset>>
+  search: Action<{ campaignId: string; query?: string } & ListParams, PaginatedResult<CampaignAsset>>;
 
   /** Upload asset */
-  upload: Action<{ campaignId: string; file: File }, CampaignAsset>
+  upload: Action<{ campaignId: string; file: File }, CampaignAsset>;
 }
 
 export interface MarketingChannelActions extends CRUDResource<MarketingChannel, MarketingChannelInput> {
   /** Get channel performance */
-  getPerformance: Action<{ id: string; period?: string }, MarketingChannel['metrics']>
+  getPerformance: Action<{ id: string; period?: string }, MarketingChannel['metrics']>;
 
   /** Compare channels */
-  compare: Action<{ marketingChannelIds: string[]; metric: string }, Array<{ marketingChannelId: string; value: number }>>
+  compare: Action<{ marketingChannelIds: string[]; metric: string }, Array<{ marketingChannelId: string; value: number }>>;
 }
 
 export interface AudienceActions extends CRUDResource<Audience, AudienceInput> {
   /** Search audiences */
-  search: Action<{ query: string } & ListParams, PaginatedResult<Audience>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<Audience>>;
 
   /** Sync audience */
-  sync: Action<{ id: string }, Audience>
+  sync: Action<{ id: string }, Audience>;
 
   /** Get members */
-  getMembers: Action<{ id: string } & ListParams, PaginatedResult<AudienceMember>>
+  getMembers: Action<{ id: string } & ListParams, PaginatedResult<AudienceMember>>;
 
   /** Add members */
-  addMembers: Action<{ id: string; members: AudienceMemberInput[] }, Audience>
+  addMembers: Action<{ id: string; members: AudienceMemberInput[] }, Audience>;
 
   /** Remove members */
-  removeMembers: Action<{ id: string; memberIds: string[] }, Audience>
+  removeMembers: Action<{ id: string; memberIds: string[] }, Audience>;
 
   /** Create lookalike */
-  createLookalike: Action<{ sourceId: string; name: string; size?: number }, Audience>
+  createLookalike: Action<{ sourceId: string; name: string; size?: number }, Audience>;
 }
 
 export interface AudienceMemberActions extends CRUDResource<AudienceMember, AudienceMemberInput> {
   /** Bulk import */
-  bulkImport: Action<{ audienceId: string; members: AudienceMemberInput[] }, { added: number; failed: number }>
+  bulkImport: Action<{ audienceId: string; members: AudienceMemberInput[] }, { added: number; failed: number }>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: AudienceMember['status'] }, AudienceMember>
+  updateStatus: Action<{ id: string; status: AudienceMember['status'] }, AudienceMember>;
 }
 
 export interface EmailTemplateActions extends CRUDResource<EmailTemplate, EmailTemplateInput> {
   /** Search templates */
-  search: Action<{ query: string } & ListParams, PaginatedResult<EmailTemplate>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<EmailTemplate>>;
 
   /** Clone template */
-  clone: Action<{ id: string; name?: string }, EmailTemplate>
+  clone: Action<{ id: string; name?: string }, EmailTemplate>;
 
   /** Preview template */
-  preview: Action<{ id: string; variables?: Record<string, string> }, { html: string; text?: string }>
+  preview: Action<{ id: string; variables?: Record<string, string> }, { html: string; text?: string }>;
 
   /** Test send */
-  testSend: Action<{ id: string; email: string; variables?: Record<string, string> }, void>
+  testSend: Action<{ id: string; email: string; variables?: Record<string, string> }, void>;
 }
 
 export interface EmailCampaignActions extends CRUDResource<EmailCampaign, EmailCampaignInput> {
   /** Search campaigns */
-  search: Action<{ query: string } & ListParams, PaginatedResult<EmailCampaign>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<EmailCampaign>>;
 
   /** Schedule campaign */
-  schedule: Action<{ id: string; scheduledAt: Date }, EmailCampaign>
+  schedule: Action<{ id: string; scheduledAt: Date }, EmailCampaign>;
 
   /** Send campaign */
-  send: Action<{ id: string }, EmailCampaign>
+  send: Action<{ id: string }, EmailCampaign>;
 
   /** Cancel campaign */
-  cancel: Action<{ id: string }, EmailCampaign>
+  cancel: Action<{ id: string }, EmailCampaign>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string }, EmailCampaign['metrics']>
+  getMetrics: Action<{ id: string }, EmailCampaign['metrics']>;
 
   /** Get sends */
-  getSends: Action<{ id: string } & ListParams, PaginatedResult<EmailSend>>
+  getSends: Action<{ id: string } & ListParams, PaginatedResult<EmailSend>>;
 }
 
 export interface EmailSendActions extends CRUDResource<EmailSend, EmailSendInput> {
   /** Get events */
-  getEvents: Action<{ id: string } & ListParams, PaginatedResult<EmailEvent>>
+  getEvents: Action<{ id: string } & ListParams, PaginatedResult<EmailEvent>>;
 
   /** Resend */
-  resend: Action<{ id: string }, EmailSend>
+  resend: Action<{ id: string }, EmailSend>;
 }
 
 export interface EmailEventActions extends CRUDResource<EmailEvent, EmailEventInput> {
   /** Query events */
-  query: Action<{ emailSendId?: string; type?: EmailEvent['type'] } & ListParams, PaginatedResult<EmailEvent>>
+  query: Action<{ emailSendId?: string; type?: EmailEvent['type'] } & ListParams, PaginatedResult<EmailEvent>>;
 }
 
 export interface LandingPageActions extends CRUDResource<LandingPage, LandingPageInput> {
   /** Search pages */
-  search: Action<{ query: string } & ListParams, PaginatedResult<LandingPage>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<LandingPage>>;
 
   /** Publish page */
-  publish: Action<{ id: string }, LandingPage>
+  publish: Action<{ id: string }, LandingPage>;
 
   /** Unpublish page */
-  unpublish: Action<{ id: string }, LandingPage>
+  unpublish: Action<{ id: string }, LandingPage>;
 
   /** Clone page */
-  clone: Action<{ id: string; name?: string }, LandingPage>
+  clone: Action<{ id: string; name?: string }, LandingPage>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, LandingPage['metrics']>
+  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, LandingPage['metrics']>;
 }
 
 export interface FormActions extends CRUDResource<Form, FormInput> {
   /** Search forms */
-  search: Action<{ query: string } & ListParams, PaginatedResult<Form>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<Form>>;
 
   /** Get submissions */
-  getSubmissions: Action<{ id: string } & ListParams, PaginatedResult<FormSubmission>>
+  getSubmissions: Action<{ id: string } & ListParams, PaginatedResult<FormSubmission>>;
 
   /** Export submissions */
-  exportSubmissions: Action<{ id: string; format: 'csv' | 'json' }, { url: string }>
+  exportSubmissions: Action<{ id: string; format: 'csv' | 'json' }, { url: string }>;
 }
 
 export interface FormSubmissionActions extends CRUDResource<FormSubmission, FormSubmissionInput> {
   /** Query submissions */
-  query: Action<{ formId?: string; contactId?: string } & ListParams, PaginatedResult<FormSubmission>>
+  query: Action<{ formId?: string; contactId?: string } & ListParams, PaginatedResult<FormSubmission>>;
 
   /** Update follow-up status */
-  updateFollowUp: Action<{ id: string; status: FormSubmission['followUpStatus'] }, FormSubmission>
+  updateFollowUp: Action<{ id: string; status: FormSubmission['followUpStatus'] }, FormSubmission>;
 }
 
 export interface ContentActions extends CRUDResource<Content, ContentInput> {
   /** Search content */
-  search: Action<{ query: string; type?: ContentType } & ListParams, PaginatedResult<Content>>
+  search: Action<{ query: string; type?: ContentType } & ListParams, PaginatedResult<Content>>;
 
   /** Publish content */
-  publish: Action<{ id: string; publishedAt?: Date }, Content>
+  publish: Action<{ id: string; publishedAt?: Date }, Content>;
 
   /** Unpublish content */
-  unpublish: Action<{ id: string }, Content>
+  unpublish: Action<{ id: string }, Content>;
 
   /** Schedule content */
-  schedule: Action<{ id: string; scheduledAt: Date }, Content>
+  schedule: Action<{ id: string; scheduledAt: Date }, Content>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, Content['metrics']>
+  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, Content['metrics']>;
 }
 
 export interface ContentCalendarActions extends CRUDResource<ContentCalendar, ContentCalendarInput> {
   /** Get calendar view */
-  getCalendar: Action<{ startDate: Date; endDate: Date }, PaginatedResult<ContentCalendar>>
+  getCalendar: Action<{ startDate: Date; endDate: Date }, PaginatedResult<ContentCalendar>>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: ContentCalendar['status'] }, ContentCalendar>
+  updateStatus: Action<{ id: string; status: ContentCalendar['status'] }, ContentCalendar>;
 
   /** Assign */
-  assign: Action<{ id: string; assigneeId: string }, ContentCalendar>
+  assign: Action<{ id: string; assigneeId: string }, ContentCalendar>;
 }
 
 export interface SocialPostActions extends CRUDResource<SocialPost, SocialPostInput> {
   /** Search posts */
-  search: Action<{ accountId?: string; platform?: SocialPost['platform'] } & ListParams, PaginatedResult<SocialPost>>
+  search: Action<{ accountId?: string; platform?: SocialPost['platform'] } & ListParams, PaginatedResult<SocialPost>>;
 
   /** Schedule post */
-  schedule: Action<{ id: string; scheduledAt: Date }, SocialPost>
+  schedule: Action<{ id: string; scheduledAt: Date }, SocialPost>;
 
   /** Publish post */
-  publish: Action<{ id: string }, SocialPost>
+  publish: Action<{ id: string }, SocialPost>;
 
   /** Cancel post */
-  cancel: Action<{ id: string }, SocialPost>
+  cancel: Action<{ id: string }, SocialPost>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string }, SocialPost['metrics']>
+  getMetrics: Action<{ id: string }, SocialPost['metrics']>;
 }
 
 export interface SocialAccountActions extends CRUDResource<SocialAccount, SocialAccountInput> {
   /** Connect account */
-  connect: Action<{ platform: SocialAccount['platform']; accessToken: string }, SocialAccount>
+  connect: Action<{ platform: SocialAccount['platform']; accessToken: string }, SocialAccount>;
 
   /** Disconnect account */
-  disconnect: Action<{ id: string }, void>
+  disconnect: Action<{ id: string }, void>;
 
   /** Sync account */
-  sync: Action<{ id: string }, SocialAccount>
+  sync: Action<{ id: string }, SocialAccount>;
 
   /** Get posts */
-  getPosts: Action<{ id: string } & ListParams, PaginatedResult<SocialPost>>
+  getPosts: Action<{ id: string } & ListParams, PaginatedResult<SocialPost>>;
 }
 
 export interface AdActions extends CRUDResource<Ad, AdInput> {
   /** Search ads */
-  search: Action<{ adGroupId?: string; query?: string } & ListParams, PaginatedResult<Ad>>
+  search: Action<{ adGroupId?: string; query?: string } & ListParams, PaginatedResult<Ad>>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: AdStatus }, Ad>
+  updateStatus: Action<{ id: string; status: AdStatus }, Ad>;
 
   /** Update bid */
-  updateBid: Action<{ id: string; bid: Ad['bid'] }, Ad>
+  updateBid: Action<{ id: string; bid: Ad['bid'] }, Ad>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, Ad['metrics']>
+  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, Ad['metrics']>;
 
   /** Clone ad */
-  clone: Action<{ id: string; name?: string }, Ad>
+  clone: Action<{ id: string; name?: string }, Ad>;
 }
 
 export interface AdGroupActions extends CRUDResource<AdGroup, AdGroupInput> {
   /** Search ad groups */
-  search: Action<{ adCampaignId?: string; query?: string } & ListParams, PaginatedResult<AdGroup>>
+  search: Action<{ adCampaignId?: string; query?: string } & ListParams, PaginatedResult<AdGroup>>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: AdStatus }, AdGroup>
+  updateStatus: Action<{ id: string; status: AdStatus }, AdGroup>;
 
   /** Update targeting */
-  updateTargeting: Action<{ id: string; targeting: AdGroup['targeting'] }, AdGroup>
+  updateTargeting: Action<{ id: string; targeting: AdGroup['targeting'] }, AdGroup>;
 
   /** Get ads */
-  getAds: Action<{ id: string } & ListParams, PaginatedResult<Ad>>
+  getAds: Action<{ id: string } & ListParams, PaginatedResult<Ad>>;
 }
 
 export interface AdCampaignActions extends CRUDResource<AdCampaign, AdCampaignInput> {
   /** Search campaigns */
-  search: Action<{ platform?: AdCampaign['platform']; query?: string } & ListParams, PaginatedResult<AdCampaign>>
+  search: Action<{ platform?: AdCampaign['platform']; query?: string } & ListParams, PaginatedResult<AdCampaign>>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: AdStatus }, AdCampaign>
+  updateStatus: Action<{ id: string; status: AdStatus }, AdCampaign>;
 
   /** Get ad groups */
-  getAdGroups: Action<{ id: string } & ListParams, PaginatedResult<AdGroup>>
+  getAdGroups: Action<{ id: string } & ListParams, PaginatedResult<AdGroup>>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, AdCampaign['metrics']>
+  getMetrics: Action<{ id: string; startDate?: Date; endDate?: Date }, AdCampaign['metrics']>;
 }
 
 export interface AttributionActions extends CRUDResource<Attribution, AttributionInput> {
   /** Query attributions */
-  query: Action<{ contactId?: string; model?: AttributionModel } & ListParams, PaginatedResult<Attribution>>
+  query: Action<{ contactId?: string; model?: AttributionModel } & ListParams, PaginatedResult<Attribution>>;
 
   /** Calculate attribution */
-  calculate: Action<{ contactId: string; model: AttributionModel; conversionType: string }, Attribution>
+  calculate: Action<{ contactId: string; model: AttributionModel; conversionType: string }, Attribution>;
 
   /** Get report */
-  getReport: Action<{ model: AttributionModel; startDate?: Date; endDate?: Date }, Record<string, unknown>>
+  getReport: Action<{ model: AttributionModel; startDate?: Date; endDate?: Date }, Record<string, unknown>>;
 }
 
 export interface TouchPointActions extends CRUDResource<TouchPoint, TouchPointInput> {
   /** Query touch points */
-  query: Action<{ contactId?: string; sessionId?: string } & ListParams, PaginatedResult<TouchPoint>>
+  query: Action<{ contactId?: string; sessionId?: string } & ListParams, PaginatedResult<TouchPoint>>;
 
   /** Get journey */
-  getJourney: Action<{ contactId: string; startDate?: Date; endDate?: Date }, TouchPoint[]>
+  getJourney: Action<{ contactId: string; startDate?: Date; endDate?: Date }, TouchPoint[]>;
 }
 
 export interface JourneyActions extends CRUDResource<Journey, JourneyInput> {
   /** Search journeys */
-  search: Action<{ contactId?: string; status?: JourneyStatus } & ListParams, PaginatedResult<Journey>>
+  search: Action<{ contactId?: string; status?: JourneyStatus } & ListParams, PaginatedResult<Journey>>;
 
   /** Start journey */
-  start: Action<{ contactId: string; name: string }, Journey>
+  start: Action<{ contactId: string; name: string }, Journey>;
 
   /** Complete journey */
-  complete: Action<{ id: string }, Journey>
+  complete: Action<{ id: string }, Journey>;
 
   /** Abandon journey */
-  abandon: Action<{ id: string }, Journey>
+  abandon: Action<{ id: string }, Journey>;
 
   /** Get steps */
-  getSteps: Action<{ id: string } & ListParams, PaginatedResult<JourneyStep>>
+  getSteps: Action<{ id: string } & ListParams, PaginatedResult<JourneyStep>>;
 }
 
 export interface JourneyStepActions extends CRUDResource<JourneyStep, JourneyStepInput> {
   /** Complete step */
-  complete: Action<{ id: string }, JourneyStep>
+  complete: Action<{ id: string }, JourneyStep>;
 
   /** Skip step */
-  skip: Action<{ id: string; reason?: string }, JourneyStep>
+  skip: Action<{ id: string; reason?: string }, JourneyStep>;
 
   /** Retry step */
-  retry: Action<{ id: string }, JourneyStep>
+  retry: Action<{ id: string }, JourneyStep>;
 }
 
 export interface ABTestActions extends CRUDResource<ABTest, ABTestInput> {
   /** Search tests */
-  search: Action<{ type?: ABTest['type']; status?: ABTestStatus } & ListParams, PaginatedResult<ABTest>>
+  search: Action<{ type?: ABTest['type']; status?: ABTestStatus } & ListParams, PaginatedResult<ABTest>>;
 
   /** Start test */
-  start: Action<{ id: string }, ABTest>
+  start: Action<{ id: string }, ABTest>;
 
   /** Stop test */
-  stop: Action<{ id: string }, ABTest>
+  stop: Action<{ id: string }, ABTest>;
 
   /** Declare winner */
-  declareWinner: Action<{ id: string; variantId: string }, ABTest>
+  declareWinner: Action<{ id: string; variantId: string }, ABTest>;
 
   /** Get variants */
-  getVariants: Action<{ id: string }, ABTestVariant[]>
+  getVariants: Action<{ id: string }, ABTestVariant[]>;
 
   /** Get results */
-  getResults: Action<{ id: string }, Record<string, unknown>>
+  getResults: Action<{ id: string }, Record<string, unknown>>;
 }
 
 export interface ABTestVariantActions extends CRUDResource<ABTestVariant, ABTestVariantInput> {
   /** Update allocation */
-  updateAllocation: Action<{ id: string; trafficAllocation: number }, ABTestVariant>
+  updateAllocation: Action<{ id: string; trafficAllocation: number }, ABTestVariant>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string }, ABTestVariant['metrics']>
+  getMetrics: Action<{ id: string }, ABTestVariant['metrics']>;
 }
 
 export interface UTMActions extends CRUDResource<UTM, UTMInput> {
   /** Search UTMs */
-  search: Action<{ campaignId?: string; query?: string } & ListParams, PaginatedResult<UTM>>
+  search: Action<{ campaignId?: string; query?: string } & ListParams, PaginatedResult<UTM>>;
 
   /** Generate URL */
-  generateUrl: Action<{ baseUrl: string; utm: Partial<UTM> }, UTM>
+  generateUrl: Action<{ baseUrl: string; utm: Partial<UTM> }, UTM>;
 
   /** Shorten URL */
-  shortenUrl: Action<{ id: string }, UTM>
+  shortenUrl: Action<{ id: string }, UTM>;
 
   /** Get analytics */
-  getAnalytics: Action<{ id: string; startDate?: Date; endDate?: Date }, Record<string, unknown>>
+  getAnalytics: Action<{ id: string; startDate?: Date; endDate?: Date }, Record<string, unknown>>;
 }
 
 export interface ReferralActions extends CRUDResource<Referral, ReferralInput> {
   /** Search referrals */
-  search: Action<{ referrerId?: string; status?: Referral['status'] } & ListParams, PaginatedResult<Referral>>
+  search: Action<{ referrerId?: string; status?: Referral['status'] } & ListParams, PaginatedResult<Referral>>;
 
   /** Generate code */
-  generateCode: Action<{ referrerId: string; campaignId?: string }, Referral>
+  generateCode: Action<{ referrerId: string; campaignId?: string }, Referral>;
 
   /** Track click */
-  trackClick: Action<{ code: string; source?: string }, Referral>
+  trackClick: Action<{ code: string; source?: string }, Referral>;
 
   /** Convert referral */
-  convert: Action<{ id: string; referredId: string }, Referral>
+  convert: Action<{ id: string; referredId: string }, Referral>;
 
   /** Reward referral */
-  reward: Action<{ id: string }, Referral>
+  reward: Action<{ id: string }, Referral>;
 
   /** Get leaderboard */
-  getLeaderboard: Action<{ limit?: number; period?: string }, Array<{ referrerId: string; conversions: number }>>
+  getLeaderboard: Action<{ limit?: number; period?: string }, Array<{ referrerId: string; conversions: number }>>;
 }
 
 // =============================================================================
@@ -2984,212 +2919,212 @@ export interface ReferralActions extends CRUDResource<Referral, ReferralInput> {
 // =============================================================================
 
 export interface CampaignEvents {
-  created: BaseEvent<'campaign.created', Campaign>
-  updated: BaseEvent<'campaign.updated', Campaign>
-  deleted: BaseEvent<'campaign.deleted', { id: string }>
-  status_changed: BaseEvent<'campaign.status_changed', { campaignId: string; oldStatus: CampaignStatus; newStatus: CampaignStatus }>
-  started: BaseEvent<'campaign.started', Campaign>
-  completed: BaseEvent<'campaign.completed', Campaign>
-  budget_exceeded: BaseEvent<'campaign.budget_exceeded', { campaignId: string; budget: number; spent: number }>
+  created: BaseEvent<'campaign.created', Campaign>;
+  updated: BaseEvent<'campaign.updated', Campaign>;
+  deleted: BaseEvent<'campaign.deleted', { id: string }>;
+  status_changed: BaseEvent<'campaign.status_changed', { campaignId: string; oldStatus: CampaignStatus; newStatus: CampaignStatus }>;
+  started: BaseEvent<'campaign.started', Campaign>;
+  completed: BaseEvent<'campaign.completed', Campaign>;
+  budget_exceeded: BaseEvent<'campaign.budget_exceeded', { campaignId: string; budget: number; spent: number }>;
 }
 
 export interface CampaignAssetEvents {
-  created: BaseEvent<'campaign_asset.created', CampaignAsset>
-  updated: BaseEvent<'campaign_asset.updated', CampaignAsset>
-  deleted: BaseEvent<'campaign_asset.deleted', { id: string }>
-  uploaded: BaseEvent<'campaign_asset.uploaded', CampaignAsset>
+  created: BaseEvent<'campaign_asset.created', CampaignAsset>;
+  updated: BaseEvent<'campaign_asset.updated', CampaignAsset>;
+  deleted: BaseEvent<'campaign_asset.deleted', { id: string }>;
+  uploaded: BaseEvent<'campaign_asset.uploaded', CampaignAsset>;
 }
 
 export interface MarketingChannelEvents {
-  created: BaseEvent<'marketing_channel.created', MarketingChannel>
-  updated: BaseEvent<'marketing_channel.updated', MarketingChannel>
-  deleted: BaseEvent<'marketing_channel.deleted', { id: string }>
-  performance_updated: BaseEvent<'marketing_channel.performance_updated', { marketingChannelId: string; metrics: MarketingChannel['metrics'] }>
+  created: BaseEvent<'marketing_channel.created', MarketingChannel>;
+  updated: BaseEvent<'marketing_channel.updated', MarketingChannel>;
+  deleted: BaseEvent<'marketing_channel.deleted', { id: string }>;
+  performance_updated: BaseEvent<'marketing_channel.performance_updated', { marketingChannelId: string; metrics: MarketingChannel['metrics'] }>;
 }
 
 export interface AudienceEvents {
-  created: BaseEvent<'audience.created', Audience>
-  updated: BaseEvent<'audience.updated', Audience>
-  deleted: BaseEvent<'audience.deleted', { id: string }>
-  synced: BaseEvent<'audience.synced', { audienceId: string; size: number }>
-  member_added: BaseEvent<'audience.member_added', { audienceId: string; memberId: string }>
-  member_removed: BaseEvent<'audience.member_removed', { audienceId: string; memberId: string }>
+  created: BaseEvent<'audience.created', Audience>;
+  updated: BaseEvent<'audience.updated', Audience>;
+  deleted: BaseEvent<'audience.deleted', { id: string }>;
+  synced: BaseEvent<'audience.synced', { audienceId: string; size: number }>;
+  member_added: BaseEvent<'audience.member_added', { audienceId: string; memberId: string }>;
+  member_removed: BaseEvent<'audience.member_removed', { audienceId: string; memberId: string }>;
 }
 
 export interface AudienceMemberEvents {
-  created: BaseEvent<'audience_member.created', AudienceMember>
-  updated: BaseEvent<'audience_member.updated', AudienceMember>
-  deleted: BaseEvent<'audience_member.deleted', { id: string }>
-  status_changed: BaseEvent<'audience_member.status_changed', { memberId: string; oldStatus: string; newStatus: string }>
+  created: BaseEvent<'audience_member.created', AudienceMember>;
+  updated: BaseEvent<'audience_member.updated', AudienceMember>;
+  deleted: BaseEvent<'audience_member.deleted', { id: string }>;
+  status_changed: BaseEvent<'audience_member.status_changed', { memberId: string; oldStatus: string; newStatus: string }>;
 }
 
 export interface EmailTemplateEvents {
-  created: BaseEvent<'email_template.created', EmailTemplate>
-  updated: BaseEvent<'email_template.updated', EmailTemplate>
-  deleted: BaseEvent<'email_template.deleted', { id: string }>
-  cloned: BaseEvent<'email_template.cloned', { sourceId: string; newTemplate: EmailTemplate }>
+  created: BaseEvent<'email_template.created', EmailTemplate>;
+  updated: BaseEvent<'email_template.updated', EmailTemplate>;
+  deleted: BaseEvent<'email_template.deleted', { id: string }>;
+  cloned: BaseEvent<'email_template.cloned', { sourceId: string; newTemplate: EmailTemplate }>;
 }
 
 export interface EmailCampaignEvents {
-  created: BaseEvent<'email_campaign.created', EmailCampaign>
-  updated: BaseEvent<'email_campaign.updated', EmailCampaign>
-  deleted: BaseEvent<'email_campaign.deleted', { id: string }>
-  scheduled: BaseEvent<'email_campaign.scheduled', EmailCampaign>
-  sent: BaseEvent<'email_campaign.sent', EmailCampaign>
-  cancelled: BaseEvent<'email_campaign.cancelled', { campaignId: string }>
+  created: BaseEvent<'email_campaign.created', EmailCampaign>;
+  updated: BaseEvent<'email_campaign.updated', EmailCampaign>;
+  deleted: BaseEvent<'email_campaign.deleted', { id: string }>;
+  scheduled: BaseEvent<'email_campaign.scheduled', EmailCampaign>;
+  sent: BaseEvent<'email_campaign.sent', EmailCampaign>;
+  cancelled: BaseEvent<'email_campaign.cancelled', { campaignId: string }>;
 }
 
 export interface EmailSendEvents {
-  created: BaseEvent<'email_send.created', EmailSend>
-  updated: BaseEvent<'email_send.updated', EmailSend>
-  sent: BaseEvent<'email_send.sent', EmailSend>
-  delivered: BaseEvent<'email_send.delivered', EmailSend>
-  opened: BaseEvent<'email_send.opened', EmailSend>
-  clicked: BaseEvent<'email_send.clicked', EmailSend>
-  bounced: BaseEvent<'email_send.bounced', EmailSend>
+  created: BaseEvent<'email_send.created', EmailSend>;
+  updated: BaseEvent<'email_send.updated', EmailSend>;
+  sent: BaseEvent<'email_send.sent', EmailSend>;
+  delivered: BaseEvent<'email_send.delivered', EmailSend>;
+  opened: BaseEvent<'email_send.opened', EmailSend>;
+  clicked: BaseEvent<'email_send.clicked', EmailSend>;
+  bounced: BaseEvent<'email_send.bounced', EmailSend>;
 }
 
 export interface EmailEventEvents {
-  created: BaseEvent<'email_event.created', EmailEvent>
+  created: BaseEvent<'email_event.created', EmailEvent>;
 }
 
 export interface LandingPageEvents {
-  created: BaseEvent<'landing_page.created', LandingPage>
-  updated: BaseEvent<'landing_page.updated', LandingPage>
-  deleted: BaseEvent<'landing_page.deleted', { id: string }>
-  published: BaseEvent<'landing_page.published', LandingPage>
-  unpublished: BaseEvent<'landing_page.unpublished', { pageId: string }>
+  created: BaseEvent<'landing_page.created', LandingPage>;
+  updated: BaseEvent<'landing_page.updated', LandingPage>;
+  deleted: BaseEvent<'landing_page.deleted', { id: string }>;
+  published: BaseEvent<'landing_page.published', LandingPage>;
+  unpublished: BaseEvent<'landing_page.unpublished', { pageId: string }>;
 }
 
 export interface FormEvents {
-  created: BaseEvent<'form.created', Form>
-  updated: BaseEvent<'form.updated', Form>
-  deleted: BaseEvent<'form.deleted', { id: string }>
-  submitted: BaseEvent<'form.submitted', { formId: string; submission: FormSubmission }>
+  created: BaseEvent<'form.created', Form>;
+  updated: BaseEvent<'form.updated', Form>;
+  deleted: BaseEvent<'form.deleted', { id: string }>;
+  submitted: BaseEvent<'form.submitted', { formId: string; submission: FormSubmission }>;
 }
 
 export interface FormSubmissionEvents {
-  created: BaseEvent<'form_submission.created', FormSubmission>
-  updated: BaseEvent<'form_submission.updated', FormSubmission>
-  deleted: BaseEvent<'form_submission.deleted', { id: string }>
-  follow_up_updated: BaseEvent<'form_submission.follow_up_updated', { submissionId: string; status: string }>
+  created: BaseEvent<'form_submission.created', FormSubmission>;
+  updated: BaseEvent<'form_submission.updated', FormSubmission>;
+  deleted: BaseEvent<'form_submission.deleted', { id: string }>;
+  follow_up_updated: BaseEvent<'form_submission.follow_up_updated', { submissionId: string; status: string }>;
 }
 
 export interface ContentEvents {
-  created: BaseEvent<'content.created', Content>
-  updated: BaseEvent<'content.updated', Content>
-  deleted: BaseEvent<'content.deleted', { id: string }>
-  published: BaseEvent<'content.published', Content>
-  unpublished: BaseEvent<'content.unpublished', { contentId: string }>
-  scheduled: BaseEvent<'content.scheduled', { contentId: string; scheduledAt: Date }>
+  created: BaseEvent<'content.created', Content>;
+  updated: BaseEvent<'content.updated', Content>;
+  deleted: BaseEvent<'content.deleted', { id: string }>;
+  published: BaseEvent<'content.published', Content>;
+  unpublished: BaseEvent<'content.unpublished', { contentId: string }>;
+  scheduled: BaseEvent<'content.scheduled', { contentId: string; scheduledAt: Date }>;
 }
 
 export interface ContentCalendarEvents {
-  created: BaseEvent<'content_calendar.created', ContentCalendar>
-  updated: BaseEvent<'content_calendar.updated', ContentCalendar>
-  deleted: BaseEvent<'content_calendar.deleted', { id: string }>
-  status_changed: BaseEvent<'content_calendar.status_changed', { entryId: string; oldStatus: string; newStatus: string }>
-  assigned: BaseEvent<'content_calendar.assigned', { entryId: string; assigneeId: string }>
+  created: BaseEvent<'content_calendar.created', ContentCalendar>;
+  updated: BaseEvent<'content_calendar.updated', ContentCalendar>;
+  deleted: BaseEvent<'content_calendar.deleted', { id: string }>;
+  status_changed: BaseEvent<'content_calendar.status_changed', { entryId: string; oldStatus: string; newStatus: string }>;
+  assigned: BaseEvent<'content_calendar.assigned', { entryId: string; assigneeId: string }>;
 }
 
 export interface SocialPostEvents {
-  created: BaseEvent<'social_post.created', SocialPost>
-  updated: BaseEvent<'social_post.updated', SocialPost>
-  deleted: BaseEvent<'social_post.deleted', { id: string }>
-  scheduled: BaseEvent<'social_post.scheduled', SocialPost>
-  published: BaseEvent<'social_post.published', SocialPost>
-  failed: BaseEvent<'social_post.failed', { postId: string; reason: string }>
+  created: BaseEvent<'social_post.created', SocialPost>;
+  updated: BaseEvent<'social_post.updated', SocialPost>;
+  deleted: BaseEvent<'social_post.deleted', { id: string }>;
+  scheduled: BaseEvent<'social_post.scheduled', SocialPost>;
+  published: BaseEvent<'social_post.published', SocialPost>;
+  failed: BaseEvent<'social_post.failed', { postId: string; reason: string }>;
 }
 
 export interface SocialAccountEvents {
-  created: BaseEvent<'social_account.created', SocialAccount>
-  updated: BaseEvent<'social_account.updated', SocialAccount>
-  deleted: BaseEvent<'social_account.deleted', { id: string }>
-  connected: BaseEvent<'social_account.connected', SocialAccount>
-  disconnected: BaseEvent<'social_account.disconnected', { accountId: string }>
-  synced: BaseEvent<'social_account.synced', { accountId: string; followers: number }>
+  created: BaseEvent<'social_account.created', SocialAccount>;
+  updated: BaseEvent<'social_account.updated', SocialAccount>;
+  deleted: BaseEvent<'social_account.deleted', { id: string }>;
+  connected: BaseEvent<'social_account.connected', SocialAccount>;
+  disconnected: BaseEvent<'social_account.disconnected', { accountId: string }>;
+  synced: BaseEvent<'social_account.synced', { accountId: string; followers: number }>;
 }
 
 export interface AdEvents {
-  created: BaseEvent<'ad.created', Ad>
-  updated: BaseEvent<'ad.updated', Ad>
-  deleted: BaseEvent<'ad.deleted', { id: string }>
-  status_changed: BaseEvent<'ad.status_changed', { adId: string; oldStatus: AdStatus; newStatus: AdStatus }>
-  bid_updated: BaseEvent<'ad.bid_updated', { adId: string; bid: Ad['bid'] }>
+  created: BaseEvent<'ad.created', Ad>;
+  updated: BaseEvent<'ad.updated', Ad>;
+  deleted: BaseEvent<'ad.deleted', { id: string }>;
+  status_changed: BaseEvent<'ad.status_changed', { adId: string; oldStatus: AdStatus; newStatus: AdStatus }>;
+  bid_updated: BaseEvent<'ad.bid_updated', { adId: string; bid: Ad['bid'] }>;
 }
 
 export interface AdGroupEvents {
-  created: BaseEvent<'ad_group.created', AdGroup>
-  updated: BaseEvent<'ad_group.updated', AdGroup>
-  deleted: BaseEvent<'ad_group.deleted', { id: string }>
-  status_changed: BaseEvent<'ad_group.status_changed', { adGroupId: string; oldStatus: AdStatus; newStatus: AdStatus }>
+  created: BaseEvent<'ad_group.created', AdGroup>;
+  updated: BaseEvent<'ad_group.updated', AdGroup>;
+  deleted: BaseEvent<'ad_group.deleted', { id: string }>;
+  status_changed: BaseEvent<'ad_group.status_changed', { adGroupId: string; oldStatus: AdStatus; newStatus: AdStatus }>;
 }
 
 export interface AdCampaignEvents {
-  created: BaseEvent<'ad_campaign.created', AdCampaign>
-  updated: BaseEvent<'ad_campaign.updated', AdCampaign>
-  deleted: BaseEvent<'ad_campaign.deleted', { id: string }>
-  status_changed: BaseEvent<'ad_campaign.status_changed', { campaignId: string; oldStatus: AdStatus; newStatus: AdStatus }>
-  budget_exceeded: BaseEvent<'ad_campaign.budget_exceeded', { campaignId: string; budget: number; spent: number }>
+  created: BaseEvent<'ad_campaign.created', AdCampaign>;
+  updated: BaseEvent<'ad_campaign.updated', AdCampaign>;
+  deleted: BaseEvent<'ad_campaign.deleted', { id: string }>;
+  status_changed: BaseEvent<'ad_campaign.status_changed', { campaignId: string; oldStatus: AdStatus; newStatus: AdStatus }>;
+  budget_exceeded: BaseEvent<'ad_campaign.budget_exceeded', { campaignId: string; budget: number; spent: number }>;
 }
 
 export interface AttributionEvents {
-  created: BaseEvent<'attribution.created', Attribution>
-  calculated: BaseEvent<'attribution.calculated', Attribution>
+  created: BaseEvent<'attribution.created', Attribution>;
+  calculated: BaseEvent<'attribution.calculated', Attribution>;
 }
 
 export interface TouchPointEvents {
-  created: BaseEvent<'touch_point.created', TouchPoint>
+  created: BaseEvent<'touch_point.created', TouchPoint>;
 }
 
 export interface JourneyEvents {
-  created: BaseEvent<'journey.created', Journey>
-  updated: BaseEvent<'journey.updated', Journey>
-  deleted: BaseEvent<'journey.deleted', { id: string }>
-  started: BaseEvent<'journey.started', Journey>
-  completed: BaseEvent<'journey.completed', Journey>
-  abandoned: BaseEvent<'journey.abandoned', Journey>
-  step_completed: BaseEvent<'journey.step_completed', { journeyId: string; stepId: string }>
+  created: BaseEvent<'journey.created', Journey>;
+  updated: BaseEvent<'journey.updated', Journey>;
+  deleted: BaseEvent<'journey.deleted', { id: string }>;
+  started: BaseEvent<'journey.started', Journey>;
+  completed: BaseEvent<'journey.completed', Journey>;
+  abandoned: BaseEvent<'journey.abandoned', Journey>;
+  step_completed: BaseEvent<'journey.step_completed', { journeyId: string; stepId: string }>;
 }
 
 export interface JourneyStepEvents {
-  created: BaseEvent<'journey_step.created', JourneyStep>
-  updated: BaseEvent<'journey_step.updated', JourneyStep>
-  deleted: BaseEvent<'journey_step.deleted', { id: string }>
-  completed: BaseEvent<'journey_step.completed', JourneyStep>
-  skipped: BaseEvent<'journey_step.skipped', { stepId: string; reason?: string }>
-  failed: BaseEvent<'journey_step.failed', { stepId: string; reason: string }>
+  created: BaseEvent<'journey_step.created', JourneyStep>;
+  updated: BaseEvent<'journey_step.updated', JourneyStep>;
+  deleted: BaseEvent<'journey_step.deleted', { id: string }>;
+  completed: BaseEvent<'journey_step.completed', JourneyStep>;
+  skipped: BaseEvent<'journey_step.skipped', { stepId: string; reason?: string }>;
+  failed: BaseEvent<'journey_step.failed', { stepId: string; reason: string }>;
 }
 
 export interface ABTestEvents {
-  created: BaseEvent<'ab_test.created', ABTest>
-  updated: BaseEvent<'ab_test.updated', ABTest>
-  deleted: BaseEvent<'ab_test.deleted', { id: string }>
-  started: BaseEvent<'ab_test.started', ABTest>
-  stopped: BaseEvent<'ab_test.stopped', ABTest>
-  winner_declared: BaseEvent<'ab_test.winner_declared', { testId: string; winnerId: string }>
+  created: BaseEvent<'ab_test.created', ABTest>;
+  updated: BaseEvent<'ab_test.updated', ABTest>;
+  deleted: BaseEvent<'ab_test.deleted', { id: string }>;
+  started: BaseEvent<'ab_test.started', ABTest>;
+  stopped: BaseEvent<'ab_test.stopped', ABTest>;
+  winner_declared: BaseEvent<'ab_test.winner_declared', { testId: string; winnerId: string }>;
 }
 
 export interface ABTestVariantEvents {
-  created: BaseEvent<'ab_test_variant.created', ABTestVariant>
-  updated: BaseEvent<'ab_test_variant.updated', ABTestVariant>
-  deleted: BaseEvent<'ab_test_variant.deleted', { id: string }>
+  created: BaseEvent<'ab_test_variant.created', ABTestVariant>;
+  updated: BaseEvent<'ab_test_variant.updated', ABTestVariant>;
+  deleted: BaseEvent<'ab_test_variant.deleted', { id: string }>;
 }
 
 export interface UTMEvents {
-  created: BaseEvent<'utm.created', UTM>
-  updated: BaseEvent<'utm.updated', UTM>
-  deleted: BaseEvent<'utm.deleted', { id: string }>
-  clicked: BaseEvent<'utm.clicked', { utmId: string; clickCount: number }>
+  created: BaseEvent<'utm.created', UTM>;
+  updated: BaseEvent<'utm.updated', UTM>;
+  deleted: BaseEvent<'utm.deleted', { id: string }>;
+  clicked: BaseEvent<'utm.clicked', { utmId: string; clickCount: number }>;
 }
 
 export interface ReferralEvents {
-  created: BaseEvent<'referral.created', Referral>
-  updated: BaseEvent<'referral.updated', Referral>
-  deleted: BaseEvent<'referral.deleted', { id: string }>
-  clicked: BaseEvent<'referral.clicked', Referral>
-  converted: BaseEvent<'referral.converted', Referral>
-  rewarded: BaseEvent<'referral.rewarded', Referral>
+  created: BaseEvent<'referral.created', Referral>;
+  updated: BaseEvent<'referral.updated', Referral>;
+  deleted: BaseEvent<'referral.deleted', { id: string }>;
+  clicked: BaseEvent<'referral.clicked', Referral>;
+  converted: BaseEvent<'referral.converted', Referral>;
+  rewarded: BaseEvent<'referral.rewarded', Referral>;
 }
 
 // =============================================================================
@@ -3197,192 +3132,111 @@ export interface ReferralEvents {
 // =============================================================================
 
 export interface CampaignResource extends CampaignActions {
-  on: <K extends keyof CampaignEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<CampaignEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof CampaignEvents, TProxy = unknown>(event: K, handler: EventHandler<CampaignEvents[K], TProxy>) => () => void;
 }
 
 export interface CampaignAssetResource extends CampaignAssetActions {
-  on: <K extends keyof CampaignAssetEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<CampaignAssetEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof CampaignAssetEvents, TProxy = unknown>(event: K, handler: EventHandler<CampaignAssetEvents[K], TProxy>) => () => void;
 }
 
 export interface MarketingChannelResource extends MarketingChannelActions {
-  on: <K extends keyof MarketingChannelEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<MarketingChannelEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof MarketingChannelEvents, TProxy = unknown>(event: K, handler: EventHandler<MarketingChannelEvents[K], TProxy>) => () => void;
 }
 
 export interface AudienceResource extends AudienceActions {
-  on: <K extends keyof AudienceEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AudienceEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AudienceEvents, TProxy = unknown>(event: K, handler: EventHandler<AudienceEvents[K], TProxy>) => () => void;
 }
 
 export interface AudienceMemberResource extends AudienceMemberActions {
-  on: <K extends keyof AudienceMemberEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AudienceMemberEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AudienceMemberEvents, TProxy = unknown>(event: K, handler: EventHandler<AudienceMemberEvents[K], TProxy>) => () => void;
 }
 
 export interface EmailTemplateResource extends EmailTemplateActions {
-  on: <K extends keyof EmailTemplateEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<EmailTemplateEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof EmailTemplateEvents, TProxy = unknown>(event: K, handler: EventHandler<EmailTemplateEvents[K], TProxy>) => () => void;
 }
 
 export interface EmailCampaignResource extends EmailCampaignActions {
-  on: <K extends keyof EmailCampaignEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<EmailCampaignEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof EmailCampaignEvents, TProxy = unknown>(event: K, handler: EventHandler<EmailCampaignEvents[K], TProxy>) => () => void;
 }
 
 export interface EmailSendResource extends EmailSendActions {
-  on: <K extends keyof EmailSendEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<EmailSendEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof EmailSendEvents, TProxy = unknown>(event: K, handler: EventHandler<EmailSendEvents[K], TProxy>) => () => void;
 }
 
 export interface EmailEventResource extends EmailEventActions {
-  on: <K extends keyof EmailEventEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<EmailEventEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof EmailEventEvents, TProxy = unknown>(event: K, handler: EventHandler<EmailEventEvents[K], TProxy>) => () => void;
 }
 
 export interface LandingPageResource extends LandingPageActions {
-  on: <K extends keyof LandingPageEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<LandingPageEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof LandingPageEvents, TProxy = unknown>(event: K, handler: EventHandler<LandingPageEvents[K], TProxy>) => () => void;
 }
 
 export interface FormResource extends FormActions {
-  on: <K extends keyof FormEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<FormEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof FormEvents, TProxy = unknown>(event: K, handler: EventHandler<FormEvents[K], TProxy>) => () => void;
 }
 
 export interface FormSubmissionResource extends FormSubmissionActions {
-  on: <K extends keyof FormSubmissionEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<FormSubmissionEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof FormSubmissionEvents, TProxy = unknown>(event: K, handler: EventHandler<FormSubmissionEvents[K], TProxy>) => () => void;
 }
 
 export interface ContentResource extends ContentActions {
-  on: <K extends keyof ContentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ContentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ContentEvents, TProxy = unknown>(event: K, handler: EventHandler<ContentEvents[K], TProxy>) => () => void;
 }
 
 export interface ContentCalendarResource extends ContentCalendarActions {
-  on: <K extends keyof ContentCalendarEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ContentCalendarEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ContentCalendarEvents, TProxy = unknown>(event: K, handler: EventHandler<ContentCalendarEvents[K], TProxy>) => () => void;
 }
 
 export interface SocialPostResource extends SocialPostActions {
-  on: <K extends keyof SocialPostEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SocialPostEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SocialPostEvents, TProxy = unknown>(event: K, handler: EventHandler<SocialPostEvents[K], TProxy>) => () => void;
 }
 
 export interface SocialAccountResource extends SocialAccountActions {
-  on: <K extends keyof SocialAccountEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SocialAccountEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SocialAccountEvents, TProxy = unknown>(event: K, handler: EventHandler<SocialAccountEvents[K], TProxy>) => () => void;
 }
 
 export interface AdResource extends AdActions {
-  on: <K extends keyof AdEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AdEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AdEvents, TProxy = unknown>(event: K, handler: EventHandler<AdEvents[K], TProxy>) => () => void;
 }
 
 export interface AdGroupResource extends AdGroupActions {
-  on: <K extends keyof AdGroupEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AdGroupEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AdGroupEvents, TProxy = unknown>(event: K, handler: EventHandler<AdGroupEvents[K], TProxy>) => () => void;
 }
 
 export interface AdCampaignResource extends AdCampaignActions {
-  on: <K extends keyof AdCampaignEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AdCampaignEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AdCampaignEvents, TProxy = unknown>(event: K, handler: EventHandler<AdCampaignEvents[K], TProxy>) => () => void;
 }
 
 export interface AttributionResource extends AttributionActions {
-  on: <K extends keyof AttributionEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AttributionEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AttributionEvents, TProxy = unknown>(event: K, handler: EventHandler<AttributionEvents[K], TProxy>) => () => void;
 }
 
 export interface TouchPointResource extends TouchPointActions {
-  on: <K extends keyof TouchPointEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<TouchPointEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof TouchPointEvents, TProxy = unknown>(event: K, handler: EventHandler<TouchPointEvents[K], TProxy>) => () => void;
 }
 
 export interface JourneyResource extends JourneyActions {
-  on: <K extends keyof JourneyEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<JourneyEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof JourneyEvents, TProxy = unknown>(event: K, handler: EventHandler<JourneyEvents[K], TProxy>) => () => void;
 }
 
 export interface JourneyStepResource extends JourneyStepActions {
-  on: <K extends keyof JourneyStepEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<JourneyStepEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof JourneyStepEvents, TProxy = unknown>(event: K, handler: EventHandler<JourneyStepEvents[K], TProxy>) => () => void;
 }
 
 export interface ABTestResource extends ABTestActions {
-  on: <K extends keyof ABTestEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ABTestEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ABTestEvents, TProxy = unknown>(event: K, handler: EventHandler<ABTestEvents[K], TProxy>) => () => void;
 }
 
 export interface ABTestVariantResource extends ABTestVariantActions {
-  on: <K extends keyof ABTestVariantEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ABTestVariantEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ABTestVariantEvents, TProxy = unknown>(event: K, handler: EventHandler<ABTestVariantEvents[K], TProxy>) => () => void;
 }
 
 export interface UTMResource extends UTMActions {
-  on: <K extends keyof UTMEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<UTMEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof UTMEvents, TProxy = unknown>(event: K, handler: EventHandler<UTMEvents[K], TProxy>) => () => void;
 }
 
 export interface ReferralResource extends ReferralActions {
-  on: <K extends keyof ReferralEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ReferralEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ReferralEvents, TProxy = unknown>(event: K, handler: EventHandler<ReferralEvents[K], TProxy>) => () => void;
 }
 
 // =============================================================================
@@ -3418,33 +3272,33 @@ export interface ReferralResource extends ReferralActions {
  * ```
  */
 export interface MarketingProxy {
-  campaigns: CampaignResource
-  campaignAssets: CampaignAssetResource
-  channels: MarketingChannelResource
-  audiences: AudienceResource
-  audienceMembers: AudienceMemberResource
-  emailTemplates: EmailTemplateResource
-  emailCampaigns: EmailCampaignResource
-  emailSends: EmailSendResource
-  emailEvents: EmailEventResource
-  landingPages: LandingPageResource
-  forms: FormResource
-  formSubmissions: FormSubmissionResource
-  content: ContentResource
-  contentCalendar: ContentCalendarResource
-  socialPosts: SocialPostResource
-  socialAccounts: SocialAccountResource
-  ads: AdResource
-  adGroups: AdGroupResource
-  adCampaigns: AdCampaignResource
-  attributions: AttributionResource
-  touchPoints: TouchPointResource
-  journeys: JourneyResource
-  journeySteps: JourneyStepResource
-  abTests: ABTestResource
-  abTestVariants: ABTestVariantResource
-  utms: UTMResource
-  referrals: ReferralResource
+  campaigns: CampaignResource;
+  campaignAssets: CampaignAssetResource;
+  channels: MarketingChannelResource;
+  audiences: AudienceResource;
+  audienceMembers: AudienceMemberResource;
+  emailTemplates: EmailTemplateResource;
+  emailCampaigns: EmailCampaignResource;
+  emailSends: EmailSendResource;
+  emailEvents: EmailEventResource;
+  landingPages: LandingPageResource;
+  forms: FormResource;
+  formSubmissions: FormSubmissionResource;
+  content: ContentResource;
+  contentCalendar: ContentCalendarResource;
+  socialPosts: SocialPostResource;
+  socialAccounts: SocialAccountResource;
+  ads: AdResource;
+  adGroups: AdGroupResource;
+  adCampaigns: AdCampaignResource;
+  attributions: AttributionResource;
+  touchPoints: TouchPointResource;
+  journeys: JourneyResource;
+  journeySteps: JourneyStepResource;
+  abTests: ABTestResource;
+  abTestVariants: ABTestVariantResource;
+  utms: UTMResource;
+  referrals: ReferralResource;
 }
 
 // =============================================================================
@@ -3469,16 +3323,16 @@ export type MarketingProvider =
   | 'amplitude'
   | 'segment'
   | 'hootsuite'
-  | 'buffer'
+  | 'buffer';
 
 /**
  * Provider configuration.
  */
 export interface MarketingProviderConfig {
-  provider: MarketingProvider
-  apiKey?: string
-  accessToken?: string
-  refreshToken?: string
-  accountId?: string
-  apiVersion?: string
+  provider: MarketingProvider;
+  apiKey?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  accountId?: string;
+  apiVersion?: string;
 }

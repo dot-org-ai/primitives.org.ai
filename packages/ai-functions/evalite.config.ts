@@ -1,4 +1,4 @@
-import { defineConfig } from 'evalite/config'
+import { defineConfig } from 'evalite/config';
 
 export default defineConfig({
   // Single trial by default (override per-eval for LLM-as-judge)
@@ -16,4 +16,4 @@ export default defineConfig({
   server: {
     port: 3006,
   },
-})
+});

@@ -24,124 +24,115 @@
  * @packageDocumentation
  */
 
-import type { FunctionOptions } from './template.js'
-import type { SimpleSchema } from './schema.js'
+import type { FunctionOptions } from './template.js';
+import type { SimpleSchema } from './schema.js';
 
 // ============================================================================
 // Types
 // ============================================================================
 
 /** Batch processing mode */
-export type BatchMode = 'sync' | 'async' | 'background'
+export type BatchMode = 'sync' | 'async' | 'background';
 
 /** Supported batch providers */
-export type BatchProvider = 'openai' | 'anthropic' | 'google' | 'bedrock' | 'cloudflare'
+export type BatchProvider = 'openai' | 'anthropic' | 'google' | 'bedrock' | 'cloudflare';
 
 /** Status of a batch job */
-export type BatchStatus =
-  | 'pending'
-  | 'validating'
-  | 'in_progress'
-  | 'finalizing'
-  | 'completed'
-  | 'failed'
-  | 'expired'
-  | 'cancelling'
-  | 'cancelled'
+export type BatchStatus = 'pending' | 'validating' | 'in_progress' | 'finalizing' | 'completed' | 'failed' | 'expired' | 'cancelling' | 'cancelled';
 
 /** Individual item in a batch */
 export interface BatchItem<T = unknown> {
   /** Unique ID for this item */
-  id: string
+  id: string;
   /** The prompt to process */
-  prompt: string
+  prompt: string;
   /** Schema for structured output */
-  schema?: SimpleSchema
+  schema?: SimpleSchema;
   /** Generation options */
-  options?: FunctionOptions
+  options?: FunctionOptions;
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
   /** Resolved value (after completion) */
-  result?: T
+  result?: T;
   /** Error if failed */
-  error?: string
+  error?: string;
   /** Status of this item */
-  status: 'pending' | 'completed' | 'failed'
+  status: 'pending' | 'completed' | 'failed';
 }
 
 /** Batch job information */
 export interface BatchJob {
   /** Unique batch ID */
-  id: string
+  id: string;
   /** Provider this batch was submitted to */
-  provider: BatchProvider
+  provider: BatchProvider;
   /** Current status */
-  status: BatchStatus
+  status: BatchStatus;
   /** Number of items in the batch */
-  totalItems: number
+  totalItems: number;
   /** Number of completed items */
-  completedItems: number
+  completedItems: number;
   /** Number of failed items */
-  failedItems: number
+  failedItems: number;
   /** When the batch was created */
-  createdAt: Date
+  createdAt: Date;
   /** When the batch started processing */
-  startedAt?: Date
+  startedAt?: Date;
   /** When the batch completed */
-  completedAt?: Date
+  completedAt?: Date;
   /** Expected completion time */
-  expiresAt?: Date
+  expiresAt?: Date;
   /** Webhook URL for completion notification */
-  webhookUrl?: string
+  webhookUrl?: string;
   /** Input file ID (for OpenAI) */
-  inputFileId?: string
+  inputFileId?: string;
   /** Output file ID (for OpenAI) */
-  outputFileId?: string
+  outputFileId?: string;
   /** Error file ID (for OpenAI) */
-  errorFileId?: string
+  errorFileId?: string;
 }
 
 /** Result of a batch submission */
 export interface BatchSubmitResult {
-  job: BatchJob
+  job: BatchJob;
   /** Promise that resolves when batch is complete */
-  completion: Promise<BatchResult[]>
+  completion: Promise<BatchResult[]>;
 }
 
 /** Result of a single item in the batch */
 export interface BatchResult<T = unknown> {
   /** Item ID */
-  id: string
+  id: string;
   /** Custom ID if provided */
-  customId?: string
+  customId?: string;
   /** Status */
-  status: 'completed' | 'failed'
+  status: 'completed' | 'failed';
   /** The result (if successful) */
-  result?: T
+  result?: T;
   /** Error message (if failed) */
-  error?: string
+  error?: string;
   /** Token usage */
   usage?: {
-    promptTokens: number
-    completionTokens: number
-    totalTokens: number
-  }
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
 }
 
 /** Options for creating a batch queue */
 export interface BatchQueueOptions {
   /** Provider to use for batch processing */
-  provider?: BatchProvider
+  provider?: BatchProvider;
   /** Model to use */
-  model?: string
+  model?: string;
   /** Webhook URL for completion notification */
-  webhookUrl?: string
+  webhookUrl?: string;
   /** Custom metadata for the batch */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
   /** Maximum items per batch (provider-specific limits) */
-  maxItems?: number
+  maxItems?: number;
   /** Auto-submit when queue reaches maxItems */
-  autoSubmit?: boolean
+  autoSubmit?: boolean;
 }
 
 // ============================================================================
@@ -152,11 +143,11 @@ export interface BatchQueueOptions {
  * BatchQueue collects AI operations for deferred batch execution
  */
 export class BatchQueue {
-  private items: BatchItem[] = []
-  private options: BatchQueueOptions
-  private idCounter = 0
-  private submitted = false
-  private job: BatchJob | null = null
+  private items: BatchItem[] = [];
+  private options: BatchQueueOptions;
+  private idCounter = 0;
+  private submitted = false;
+  private job: BatchJob | null = null;
 
   constructor(options: BatchQueueOptions = {}) {
     this.options = {
@@ -164,7 +155,7 @@ export class BatchQueue {
       maxItems: 50000, // OpenAI's limit
       autoSubmit: false,
       ...options,
-    }
+    };
   }
 
   /**
@@ -174,14 +165,14 @@ export class BatchQueue {
   add<T = unknown>(
     prompt: string,
     options?: {
-      schema?: SimpleSchema
-      options?: FunctionOptions
-      customId?: string
-      metadata?: Record<string, unknown>
+      schema?: SimpleSchema;
+      options?: FunctionOptions;
+      customId?: string;
+      metadata?: Record<string, unknown>;
     }
   ): BatchItem<T> {
     if (this.submitted) {
-      throw new Error('Cannot add items to a submitted batch')
+      throw new Error('Cannot add items to a submitted batch');
     }
 
     const item: BatchItem<T> = {
@@ -191,45 +182,45 @@ export class BatchQueue {
       options: options?.options,
       metadata: options?.metadata,
       status: 'pending',
-    }
+    };
 
-    this.items.push(item as BatchItem)
+    this.items.push(item as BatchItem);
 
     // Auto-submit if we hit the limit
     if (this.options.autoSubmit && this.items.length >= (this.options.maxItems || 50000)) {
       // Fire and forget - user can await the completion promise
-      this.submit().catch(console.error)
+      this.submit().catch(console.error);
     }
 
-    return item
+    return item;
   }
 
   /**
    * Get all items in the queue
    */
   getItems(): BatchItem[] {
-    return [...this.items]
+    return [...this.items];
   }
 
   /**
    * Get the number of items in the queue
    */
   get size(): number {
-    return this.items.length
+    return this.items.length;
   }
 
   /**
    * Check if the batch has been submitted
    */
   get isSubmitted(): boolean {
-    return this.submitted
+    return this.submitted;
   }
 
   /**
    * Get the batch job info (after submission)
    */
   getJob(): BatchJob | null {
-    return this.job
+    return this.job;
   }
 
   /**
@@ -237,35 +228,35 @@ export class BatchQueue {
    */
   async submit(): Promise<BatchSubmitResult> {
     if (this.submitted) {
-      throw new Error('Batch has already been submitted')
+      throw new Error('Batch has already been submitted');
     }
 
     if (this.items.length === 0) {
-      throw new Error('Cannot submit empty batch')
+      throw new Error('Cannot submit empty batch');
     }
 
-    this.submitted = true
+    this.submitted = true;
 
     // Get the appropriate batch adapter
-    const adapter = getBatchAdapter(this.options.provider || 'openai')
+    const adapter = getBatchAdapter(this.options.provider || 'openai');
 
     // Submit the batch
-    const result = await adapter.submit(this.items, this.options)
-    this.job = result.job
+    const result = await adapter.submit(this.items, this.options);
+    this.job = result.job;
 
     // When completion resolves, update item statuses
     result.completion.then((results) => {
       for (const r of results) {
-        const item = this.items.find((i) => i.id === r.id)
+        const item = this.items.find((i) => i.id === r.id);
         if (item) {
-          item.status = r.status
-          item.result = r.result
-          item.error = r.error
+          item.status = r.status;
+          item.result = r.result;
+          item.error = r.error;
         }
       }
-    })
+    });
 
-    return result
+    return result;
   }
 
   /**
@@ -273,12 +264,12 @@ export class BatchQueue {
    */
   async cancel(): Promise<void> {
     if (!this.job) {
-      throw new Error('Batch has not been submitted')
+      throw new Error('Batch has not been submitted');
     }
 
-    const adapter = getBatchAdapter(this.options.provider || 'openai')
-    await adapter.cancel(this.job.id)
-    this.job.status = 'cancelling'
+    const adapter = getBatchAdapter(this.options.provider || 'openai');
+    await adapter.cancel(this.job.id);
+    this.job.status = 'cancelling';
   }
 
   /**
@@ -286,12 +277,12 @@ export class BatchQueue {
    */
   async getStatus(): Promise<BatchJob> {
     if (!this.job) {
-      throw new Error('Batch has not been submitted')
+      throw new Error('Batch has not been submitted');
     }
 
-    const adapter = getBatchAdapter(this.options.provider || 'openai')
-    this.job = await adapter.getStatus(this.job.id)
-    return this.job
+    const adapter = getBatchAdapter(this.options.provider || 'openai');
+    this.job = await adapter.getStatus(this.job.id);
+    return this.job;
   }
 
   /**
@@ -299,11 +290,11 @@ export class BatchQueue {
    */
   async wait(pollInterval = 5000): Promise<BatchResult[]> {
     if (!this.job) {
-      throw new Error('Batch has not been submitted')
+      throw new Error('Batch has not been submitted');
     }
 
-    const adapter = getBatchAdapter(this.options.provider || 'openai')
-    return adapter.waitForCompletion(this.job.id, pollInterval)
+    const adapter = getBatchAdapter(this.options.provider || 'openai');
+    return adapter.waitForCompletion(this.job.id, pollInterval);
   }
 }
 
@@ -316,15 +307,15 @@ export class BatchQueue {
  */
 export interface BatchAdapter {
   /** Submit a batch to the provider */
-  submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>
+  submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>;
   /** Get the status of a batch */
-  getStatus(batchId: string): Promise<BatchJob>
+  getStatus(batchId: string): Promise<BatchJob>;
   /** Cancel a batch */
-  cancel(batchId: string): Promise<void>
+  cancel(batchId: string): Promise<void>;
   /** Get results of a completed batch */
-  getResults(batchId: string): Promise<BatchResult[]>
+  getResults(batchId: string): Promise<BatchResult[]>;
   /** Wait for batch completion */
-  waitForCompletion(batchId: string, pollInterval?: number): Promise<BatchResult[]>
+  waitForCompletion(batchId: string, pollInterval?: number): Promise<BatchResult[]>;
 }
 
 /**
@@ -340,7 +331,7 @@ export interface FlexAdapter {
    * @param options - Processing options
    * @returns Results (resolves when all items complete)
    */
-  submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]>
+  submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]>;
 }
 
 // Adapter registry
@@ -350,7 +341,7 @@ const adapters: Record<BatchProvider, BatchAdapter | null> = {
   google: null,
   bedrock: null,
   cloudflare: null,
-}
+};
 
 // Flex adapter registry (only OpenAI and Bedrock support flex)
 const flexAdapters: Record<BatchProvider, FlexAdapter | null> = {
@@ -359,55 +350,49 @@ const flexAdapters: Record<BatchProvider, FlexAdapter | null> = {
   google: null,
   bedrock: null,
   cloudflare: null,
-}
+};
 
 /**
  * Register a batch adapter for a provider
  */
 export function registerBatchAdapter(provider: BatchProvider, adapter: BatchAdapter): void {
-  adapters[provider] = adapter
+  adapters[provider] = adapter;
 }
 
 /**
  * Register a flex adapter for a provider
  */
 export function registerFlexAdapter(provider: BatchProvider, adapter: FlexAdapter): void {
-  flexAdapters[provider] = adapter
+  flexAdapters[provider] = adapter;
 }
 
 /**
  * Get the batch adapter for a provider
  */
 export function getBatchAdapter(provider: BatchProvider): BatchAdapter {
-  const adapter = adapters[provider]
+  const adapter = adapters[provider];
   if (!adapter) {
-    throw new Error(
-      `No batch adapter registered for provider: ${provider}. ` +
-        `Import the adapter: import 'ai-functions/batch/${provider}'`
-    )
+    throw new Error(`No batch adapter registered for provider: ${provider}. ` + `Import the adapter: import 'ai-functions/batch/${provider}'`);
   }
-  return adapter
+  return adapter;
 }
 
 /**
  * Get the flex adapter for a provider
  */
 export function getFlexAdapter(provider: BatchProvider): FlexAdapter {
-  const adapter = flexAdapters[provider]
+  const adapter = flexAdapters[provider];
   if (!adapter) {
-    throw new Error(
-      `No flex adapter registered for provider: ${provider}. ` +
-        `Flex processing is only available for OpenAI and AWS Bedrock.`
-    )
+    throw new Error(`No flex adapter registered for provider: ${provider}. ` + `Flex processing is only available for OpenAI and AWS Bedrock.`);
   }
-  return adapter
+  return adapter;
 }
 
 /**
  * Check if flex is available for a provider
  */
 export function hasFlexAdapter(provider: BatchProvider): boolean {
-  return flexAdapters[provider] !== null
+  return flexAdapters[provider] !== null;
 }
 
 // ============================================================================
@@ -427,7 +412,7 @@ export function hasFlexAdapter(provider: BatchProvider): boolean {
  * ```
  */
 export function createBatch(options?: BatchQueueOptions): BatchQueue {
-  return new BatchQueue(options)
+  return new BatchQueue(options);
 }
 
 /**
@@ -441,17 +426,14 @@ export function createBatch(options?: BatchQueueOptions): BatchQueue {
  * })
  * ```
  */
-export async function withBatch<T>(
-  fn: (batch: BatchQueue) => T[] | Promise<T[]>,
-  options?: BatchQueueOptions
-): Promise<BatchResult<T>[]> {
-  const batch = createBatch(options)
-  const items = await fn(batch)
+export async function withBatch<T>(fn: (batch: BatchQueue) => T[] | Promise<T[]>, options?: BatchQueueOptions): Promise<BatchResult<T>[]> {
+  const batch = createBatch(options);
+  const items = await fn(batch);
   if (batch.size === 0) {
-    return []
+    return [];
   }
-  const { completion } = await batch.submit()
-  return completion as Promise<BatchResult<T>[]>
+  const { completion } = await batch.submit();
+  return completion as Promise<BatchResult<T>[]>;
 }
 
 // ============================================================================
@@ -459,21 +441,21 @@ export async function withBatch<T>(
 // ============================================================================
 
 /** Symbol to mark an AIPromise as batched/deferred */
-export const BATCH_MODE_SYMBOL = Symbol.for('ai-batch-mode')
+export const BATCH_MODE_SYMBOL = Symbol.for('ai-batch-mode');
 
 /** Options for deferred execution */
 export interface DeferredOptions extends FunctionOptions {
   /** Batch queue to add to */
-  batch?: BatchQueue
+  batch?: BatchQueue;
   /** Custom ID for this item in the batch */
-  customId?: string
+  customId?: string;
 }
 
 /**
  * Check if we're in batch mode
  */
 export function isBatchMode(options?: DeferredOptions): boolean {
-  return !!options?.batch
+  return !!options?.batch;
 }
 
 /**
@@ -489,5 +471,5 @@ export function deferToBatch<T>(
     schema,
     options,
     customId: options?.customId,
-  })
+  });
 }

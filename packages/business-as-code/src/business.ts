@@ -2,7 +2,7 @@
  * Business entity definition
  */
 
-import type { BusinessDefinition } from './types.js'
+import type { BusinessDefinition } from './types.js';
 
 /**
  * Define a business entity with organizational structure, mission, and values
@@ -40,7 +40,7 @@ import type { BusinessDefinition } from './types.js'
 export function Business(definition: BusinessDefinition): BusinessDefinition {
   // Validate required fields
   if (!definition.name) {
-    throw new Error('Business name is required')
+    throw new Error('Business name is required');
   }
 
   // Return validated business definition
@@ -50,66 +50,66 @@ export function Business(definition: BusinessDefinition): BusinessDefinition {
     teamSize: definition.teamSize || 0,
     values: definition.values || [],
     metadata: definition.metadata || {},
-  }
+  };
 }
 
 /**
  * Get total budget across all departments
  */
 export function getTotalBudget(business: BusinessDefinition): number {
-  if (!business.structure?.departments) return 0
+  if (!business.structure?.departments) return 0;
 
   return business.structure.departments.reduce((total, dept) => {
-    return total + (dept.budget || 0)
-  }, 0)
+    return total + (dept.budget || 0);
+  }, 0);
 }
 
 /**
  * Get total team size across all departments
  */
 export function getTotalTeamSize(business: BusinessDefinition): number {
-  if (!business.structure?.departments) return business.teamSize || 0
+  if (!business.structure?.departments) return business.teamSize || 0;
 
   return business.structure.departments.reduce((total, dept) => {
-    return total + (dept.members?.length || 0)
-  }, 0)
+    return total + (dept.members?.length || 0);
+  }, 0);
 }
 
 /**
  * Get department by name
  */
 export function getDepartment(business: BusinessDefinition, name: string) {
-  return business.structure?.departments?.find(d => d.name === name)
+  return business.structure?.departments?.find((d) => d.name === name);
 }
 
 /**
  * Get team by name
  */
 export function getTeam(business: BusinessDefinition, name: string) {
-  return business.structure?.teams?.find(t => t.name === name)
+  return business.structure?.teams?.find((t) => t.name === name);
 }
 
 /**
  * Validate business definition
  */
 export function validateBusiness(business: BusinessDefinition): { valid: boolean; errors: string[] } {
-  const errors: string[] = []
+  const errors: string[] = [];
 
   if (!business.name) {
-    errors.push('Business name is required')
+    errors.push('Business name is required');
   }
 
   if (business.teamSize && business.teamSize < 0) {
-    errors.push('Team size cannot be negative')
+    errors.push('Team size cannot be negative');
   }
 
   if (business.structure?.departments) {
     for (const dept of business.structure.departments) {
       if (!dept.name) {
-        errors.push('Department name is required')
+        errors.push('Department name is required');
       }
       if (dept.budget && dept.budget < 0) {
-        errors.push(`Department ${dept.name} budget cannot be negative`)
+        errors.push(`Department ${dept.name} budget cannot be negative`);
       }
     }
   }
@@ -117,5 +117,5 @@ export function validateBusiness(business: BusinessDefinition): { valid: boolean
   return {
     valid: errors.length === 0,
     errors,
-  }
+  };
 }

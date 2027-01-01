@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // AIProduct
@@ -166,30 +166,10 @@ export const AIProduct: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'deploy',
-    'addModel',
-    'removeModel',
-    'addAgent',
-    'removeAgent',
-    'evaluate',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'deploy', 'addModel', 'removeModel', 'addAgent', 'removeAgent', 'evaluate', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'deployed',
-    'modelAdded',
-    'modelRemoved',
-    'agentAdded',
-    'agentRemoved',
-    'evaluated',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'deployed', 'modelAdded', 'modelRemoved', 'agentAdded', 'agentRemoved', 'evaluated', 'deprecated'],
+};
 
 // =============================================================================
 // Model
@@ -359,26 +339,10 @@ export const Model: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'train',
-    'evaluate',
-    'deploy',
-    'undeploy',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'train', 'evaluate', 'deploy', 'undeploy', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'trained',
-    'evaluated',
-    'deployed',
-    'undeployed',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'trained', 'evaluated', 'deployed', 'undeployed', 'deprecated'],
+};
 
 // =============================================================================
 // Agent
@@ -552,30 +516,10 @@ export const Agent: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'pause',
-    'assignTask',
-    'execute',
-    'escalate',
-    'evaluate',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'activate', 'pause', 'assignTask', 'execute', 'escalate', 'evaluate', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'paused',
-    'taskAssigned',
-    'executed',
-    'escalated',
-    'evaluated',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'paused', 'taskAssigned', 'executed', 'escalated', 'evaluated', 'deprecated'],
+};
 
 // =============================================================================
 // Prompt
@@ -728,24 +672,10 @@ export const Prompt: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'test',
-    'publish',
-    'version',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'test', 'publish', 'version', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'tested',
-    'published',
-    'versioned',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'tested', 'published', 'versioned', 'deprecated'],
+};
 
 // =============================================================================
 // Tool
@@ -890,26 +820,10 @@ export const Tool: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'execute',
-    'test',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'execute', 'test', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'executed',
-    'tested',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'executed', 'tested', 'deprecated'],
+};
 
 // =============================================================================
 // Exports
@@ -921,7 +835,7 @@ export const AIEntities = {
   Agent,
   Prompt,
   Tool,
-}
+};
 
 export const AICategories = {
   products: ['AIProduct'],
@@ -929,4 +843,4 @@ export const AICategories = {
   agents: ['Agent'],
   prompts: ['Prompt'],
   tools: ['Tool'],
-} as const
+} as const;

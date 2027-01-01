@@ -11,22 +11,22 @@ pnpm add ai-providers
 ## Quick Start
 
 ```typescript
-import { model } from 'ai-providers'
-import { generateText } from 'ai'
+import { model } from 'ai-providers';
+import { generateText } from 'ai';
 
 // Simple aliases - just works
 const { text } = await generateText({
-  model: await model('sonnet'),  // → anthropic/claude-sonnet-4.5
-  prompt: 'Hello!'
-})
+  model: await model('sonnet'), // → anthropic/claude-sonnet-4.5
+  prompt: 'Hello!',
+});
 
 // All these work too
-await model('opus')        // → anthropic/claude-opus-4.5
-await model('gpt-4o')      // → openai/gpt-4o
-await model('gemini')      // → google/gemini-2.5-flash
-await model('llama-70b')   // → meta-llama/llama-3.3-70b-instruct
-await model('mistral')     // → mistralai/mistral-large-2411
-await model('deepseek')    // → deepseek/deepseek-chat
+await model('opus'); // → anthropic/claude-opus-4.5
+await model('gpt-4o'); // → openai/gpt-4o
+await model('gemini'); // → google/gemini-2.5-flash
+await model('llama-70b'); // → meta-llama/llama-3.3-70b-instruct
+await model('mistral'); // → mistralai/mistral-large-2411
+await model('deepseek'); // → deepseek/deepseek-chat
 ```
 
 ## How It Works
@@ -79,18 +79,18 @@ export CLOUDFLARE_API_TOKEN=...        # for CF embeddings
 Get a language model by alias or full ID.
 
 ```typescript
-import { model } from 'ai-providers'
+import { model } from 'ai-providers';
 
 // Aliases (requires language-models package)
-await model('opus')        // anthropic/claude-opus-4.5
-await model('sonnet')      // anthropic/claude-sonnet-4.5
-await model('gpt-4o')      // openai/gpt-4o
-await model('llama')       // meta-llama/llama-4-maverick
+await model('opus'); // anthropic/claude-opus-4.5
+await model('sonnet'); // anthropic/claude-sonnet-4.5
+await model('gpt-4o'); // openai/gpt-4o
+await model('llama'); // meta-llama/llama-4-maverick
 
 // Full IDs always work
-await model('anthropic/claude-opus-4.5')
-await model('mistralai/codestral-2501')
-await model('meta-llama/llama-3.3-70b-instruct')
+await model('anthropic/claude-opus-4.5');
+await model('mistralai/codestral-2501');
+await model('meta-llama/llama-3.3-70b-instruct');
 ```
 
 ### `embeddingModel(id: string)`
@@ -98,10 +98,10 @@ await model('meta-llama/llama-3.3-70b-instruct')
 Get an embedding model.
 
 ```typescript
-import { embeddingModel } from 'ai-providers'
+import { embeddingModel } from 'ai-providers';
 
-await embeddingModel('openai:text-embedding-3-small')
-await embeddingModel('cloudflare:@cf/baai/bge-m3')
+await embeddingModel('openai:text-embedding-3-small');
+await embeddingModel('cloudflare:@cf/baai/bge-m3');
 ```
 
 ### `createRegistry(config?)`
@@ -109,15 +109,15 @@ await embeddingModel('cloudflare:@cf/baai/bge-m3')
 Create a custom provider registry.
 
 ```typescript
-import { createRegistry } from 'ai-providers'
+import { createRegistry } from 'ai-providers';
 
 const registry = await createRegistry({
   gatewayUrl: 'https://gateway.ai.cloudflare.com/v1/...',
-  gatewayToken: 'your-token'
-})
+  gatewayToken: 'your-token',
+});
 
 // Use registry directly
-const model = registry.languageModel('openrouter:anthropic/claude-sonnet-4.5')
+const model = registry.languageModel('openrouter:anthropic/claude-sonnet-4.5');
 ```
 
 ### `getRegistry()`
@@ -125,42 +125,43 @@ const model = registry.languageModel('openrouter:anthropic/claude-sonnet-4.5')
 Get the default singleton registry (lazily created).
 
 ```typescript
-import { getRegistry } from 'ai-providers'
+import { getRegistry } from 'ai-providers';
 
-const registry = await getRegistry()
+const registry = await getRegistry();
 ```
 
 ## Model Aliases
 
 When `language-models` is installed, these aliases work:
 
-| Alias | Model ID |
-|-------|----------|
-| `opus` | anthropic/claude-opus-4.5 |
-| `sonnet` | anthropic/claude-sonnet-4.5 |
-| `haiku` | anthropic/claude-haiku-4.5 |
-| `gpt`, `gpt-4o` | openai/gpt-4o |
-| `o1`, `o3` | openai/o1, openai/o3 |
-| `gemini`, `flash` | google/gemini-2.5-flash |
-| `llama`, `llama-4` | meta-llama/llama-4-maverick |
-| `mistral` | mistralai/mistral-large-2411 |
-| `deepseek`, `r1` | deepseek/deepseek-chat, deepseek/deepseek-r1 |
-| `qwen` | qwen/qwen3-235b-a22b |
-| `grok` | x-ai/grok-3 |
+| Alias              | Model ID                                     |
+| ------------------ | -------------------------------------------- |
+| `opus`             | anthropic/claude-opus-4.5                    |
+| `sonnet`           | anthropic/claude-sonnet-4.5                  |
+| `haiku`            | anthropic/claude-haiku-4.5                   |
+| `gpt`, `gpt-4o`    | openai/gpt-4o                                |
+| `o1`, `o3`         | openai/o1, openai/o3                         |
+| `gemini`, `flash`  | google/gemini-2.5-flash                      |
+| `llama`, `llama-4` | meta-llama/llama-4-maverick                  |
+| `mistral`          | mistralai/mistral-large-2411                 |
+| `deepseek`, `r1`   | deepseek/deepseek-chat, deepseek/deepseek-r1 |
+| `qwen`             | qwen/qwen3-235b-a22b                         |
+| `grok`             | x-ai/grok-3                                  |
 
 ## Cloudflare Embeddings
 
 The package includes a Cloudflare Workers AI embedding provider:
 
 ```typescript
-import { cloudflareEmbedding } from 'ai-providers/cloudflare'
-import { embed } from 'ai'
+import { cloudflareEmbedding } from 'ai-providers/cloudflare';
+import { embed } from 'ai';
 
-const model = cloudflareEmbedding('@cf/baai/bge-m3')
-const { embedding } = await embed({ model, value: 'Hello world' })
+const model = cloudflareEmbedding('@cf/baai/bge-m3');
+const { embedding } = await embed({ model, value: 'Hello world' });
 ```
 
 Available models:
+
 - `@cf/baai/bge-m3` (default, multilingual)
 - `@cf/baai/bge-base-en-v1.5`
 - `@cf/baai/bge-large-en-v1.5`
@@ -199,6 +200,7 @@ When using Cloudflare AI Gateway with stored secrets:
 4. No individual API keys needed in your app
 
 The package automatically:
+
 - Strips SDK-added API key headers
 - Adds `cf-aig-authorization` header for gateway auth
 - Lets the gateway inject the real API keys

@@ -7,15 +7,15 @@
  */
 export interface ExperimentVariant<TConfig = unknown> {
   /** Unique identifier for the variant */
-  id: string
+  id: string;
   /** Human-readable name */
-  name: string
+  name: string;
   /** Variant configuration */
-  config: TConfig
+  config: TConfig;
   /** Weight for weighted random selection (default: 1) */
-  weight?: number
+  weight?: number;
   /** Optional description */
-  description?: string
+  description?: string;
 }
 
 /**
@@ -23,19 +23,19 @@ export interface ExperimentVariant<TConfig = unknown> {
  */
 export interface ExperimentConfig<TConfig = unknown, TResult = unknown> {
   /** Unique experiment identifier */
-  id: string
+  id: string;
   /** Human-readable name */
-  name: string
+  name: string;
   /** Experiment description */
-  description?: string
+  description?: string;
   /** List of variants to test */
-  variants: ExperimentVariant<TConfig>[]
+  variants: ExperimentVariant<TConfig>[];
   /** Function to execute for each variant */
-  execute: (config: TConfig, context?: ExperimentContext) => Promise<TResult> | TResult
+  execute: (config: TConfig, context?: ExperimentContext) => Promise<TResult> | TResult;
   /** Optional success metric function */
-  metric?: (result: TResult) => number | Promise<number>
+  metric?: (result: TResult) => number | Promise<number>;
   /** Metadata for the experiment */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -43,15 +43,15 @@ export interface ExperimentConfig<TConfig = unknown, TResult = unknown> {
  */
 export interface ExperimentContext {
   /** Experiment ID */
-  experimentId: string
+  experimentId: string;
   /** Variant ID */
-  variantId: string
+  variantId: string;
   /** Run ID (unique per execution) */
-  runId: string
+  runId: string;
   /** Timestamp when execution started */
-  startedAt: Date
+  startedAt: Date;
   /** Additional context data */
-  data?: Record<string, unknown>
+  data?: Record<string, unknown>;
 }
 
 /**
@@ -59,29 +59,29 @@ export interface ExperimentContext {
  */
 export interface ExperimentResult<TResult = unknown> {
   /** Experiment ID */
-  experimentId: string
+  experimentId: string;
   /** Variant ID */
-  variantId: string
+  variantId: string;
   /** Variant name */
-  variantName: string
+  variantName: string;
   /** Run ID */
-  runId: string
+  runId: string;
   /** Execution result */
-  result: TResult
+  result: TResult;
   /** Computed metric value (if metric function provided) */
-  metricValue?: number
+  metricValue?: number;
   /** Execution duration in milliseconds */
-  duration: number
+  duration: number;
   /** Timestamp when execution started */
-  startedAt: Date
+  startedAt: Date;
   /** Timestamp when execution completed */
-  completedAt: Date
+  completedAt: Date;
   /** Error if execution failed */
-  error?: Error
+  error?: Error;
   /** Success flag */
-  success: boolean
+  success: boolean;
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -89,27 +89,27 @@ export interface ExperimentResult<TResult = unknown> {
  */
 export interface ExperimentSummary<TResult = unknown> {
   /** Experiment ID */
-  experimentId: string
+  experimentId: string;
   /** Experiment name */
-  experimentName: string
+  experimentName: string;
   /** Results for each variant */
-  results: ExperimentResult<TResult>[]
+  results: ExperimentResult<TResult>[];
   /** Best performing variant (by metric) */
   bestVariant?: {
-    variantId: string
-    variantName: string
-    metricValue: number
-  }
+    variantId: string;
+    variantName: string;
+    metricValue: number;
+  };
   /** Total execution duration */
-  totalDuration: number
+  totalDuration: number;
   /** Number of successful runs */
-  successCount: number
+  successCount: number;
   /** Number of failed runs */
-  failureCount: number
+  failureCount: number;
   /** Timestamp when experiment started */
-  startedAt: Date
+  startedAt: Date;
   /** Timestamp when experiment completed */
-  completedAt: Date
+  completedAt: Date;
 }
 
 /**
@@ -117,43 +117,43 @@ export interface ExperimentSummary<TResult = unknown> {
  */
 export interface RunExperimentOptions {
   /** Run variants in parallel (default: true) */
-  parallel?: boolean
+  parallel?: boolean;
   /** Maximum concurrent executions (default: unlimited) */
-  maxConcurrency?: number
+  maxConcurrency?: number;
   /** Stop on first error (default: false) */
-  stopOnError?: boolean
+  stopOnError?: boolean;
   /** Custom context data */
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>;
   /** Event callbacks */
-  onVariantStart?: (variantId: string, variantName: string) => void
-  onVariantComplete?: (result: ExperimentResult) => void
-  onVariantError?: (variantId: string, error: Error) => void
+  onVariantStart?: (variantId: string, variantName: string) => void;
+  onVariantComplete?: (result: ExperimentResult) => void;
+  onVariantError?: (variantId: string, error: Error) => void;
 }
 
 /**
  * Parameters for cartesian product generation
  */
-export type CartesianParams = Record<string, unknown[]>
+export type CartesianParams = Record<string, unknown[]>;
 
 /**
  * Result of cartesian product - array of parameter combinations
  */
 export type CartesianResult<T extends CartesianParams> = Array<{
-  [K in keyof T]: T[K][number]
-}>
+  [K in keyof T]: T[K][number];
+}>;
 
 /**
  * Decision options
  */
 export interface DecideOptions<T> {
   /** Options to choose from */
-  options: T[]
+  options: T[];
   /** Scoring function for each option */
-  score: (option: T) => number | Promise<number>
+  score: (option: T) => number | Promise<number>;
   /** Context or prompt for decision making */
-  context?: string
+  context?: string;
   /** Whether to return all options sorted by score (default: false) */
-  returnAll?: boolean
+  returnAll?: boolean;
 }
 
 /**
@@ -161,11 +161,11 @@ export interface DecideOptions<T> {
  */
 export interface DecisionResult<T> {
   /** The selected option */
-  selected: T
+  selected: T;
   /** Score of the selected option */
-  score: number
+  score: number;
   /** All options with their scores (if returnAll was true) */
-  allOptions?: Array<{ option: T; score: number }>
+  allOptions?: Array<{ option: T; score: number }>;
 }
 
 /**
@@ -178,18 +178,18 @@ export type TrackingEventType =
   | 'variant.complete'
   | 'variant.error'
   | 'metric.computed'
-  | 'decision.made'
+  | 'decision.made';
 
 /**
  * Tracking event
  */
 export interface TrackingEvent {
   /** Event type */
-  type: TrackingEventType
+  type: TrackingEventType;
   /** Timestamp */
-  timestamp: Date
+  timestamp: Date;
   /** Event data */
-  data: Record<string, unknown>
+  data: Record<string, unknown>;
 }
 
 /**
@@ -197,9 +197,9 @@ export interface TrackingEvent {
  */
 export interface TrackingBackend {
   /** Track an event */
-  track(event: TrackingEvent): void | Promise<void>
+  track(event: TrackingEvent): void | Promise<void>;
   /** Flush pending events */
-  flush?(): void | Promise<void>
+  flush?(): void | Promise<void>;
 }
 
 /**
@@ -207,9 +207,9 @@ export interface TrackingBackend {
  */
 export interface TrackingOptions {
   /** Custom tracking backend */
-  backend?: TrackingBackend
+  backend?: TrackingBackend;
   /** Whether tracking is enabled (default: true) */
-  enabled?: boolean
+  enabled?: boolean;
   /** Additional metadata to include with all events */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }

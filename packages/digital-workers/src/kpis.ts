@@ -2,7 +2,7 @@
  * KPI and OKR tracking functionality for digital workers
  */
 
-import type { KPI, OKR } from './types.js'
+import type { KPI, OKR } from './types.js';
 
 /**
  * Define and track Key Performance Indicators
@@ -46,10 +46,10 @@ import type { KPI, OKR } from './types.js'
  * ])
  * ```
  */
-export function kpis(definition: KPI): KPI
-export function kpis(definition: KPI[]): KPI[]
+export function kpis(definition: KPI): KPI;
+export function kpis(definition: KPI[]): KPI[];
 export function kpis(definition: KPI | KPI[]): KPI | KPI[] {
-  return definition
+  return definition;
 }
 
 /**
@@ -68,19 +68,19 @@ export function kpis(definition: KPI | KPI[]): KPI | KPI[] {
  */
 kpis.update = (kpi: KPI, current: number): KPI => {
   // Determine trend
-  let trend: KPI['trend'] = 'stable'
+  let trend: KPI['trend'] = 'stable';
   if (current > kpi.current) {
-    trend = 'up'
+    trend = 'up';
   } else if (current < kpi.current) {
-    trend = 'down'
+    trend = 'down';
   }
 
   return {
     ...kpi,
     current,
     trend,
-  }
-}
+  };
+};
 
 /**
  * Calculate progress towards target (0-1)
@@ -95,9 +95,9 @@ kpis.update = (kpi: KPI, current: number): KPI => {
  * ```
  */
 kpis.progress = (kpi: Pick<KPI, 'current' | 'target'>): number => {
-  if (kpi.target === 0) return 0
-  return Math.min(1, Math.max(0, kpi.current / kpi.target))
-}
+  if (kpi.target === 0) return 0;
+  return Math.min(1, Math.max(0, kpi.current / kpi.target));
+};
 
 /**
  * Check if a KPI is on track
@@ -113,8 +113,8 @@ kpis.progress = (kpi: Pick<KPI, 'current' | 'target'>): number => {
  * ```
  */
 kpis.onTrack = (kpi: Pick<KPI, 'current' | 'target'>, threshold = 0.8): boolean => {
-  return kpis.progress(kpi) >= threshold
-}
+  return kpis.progress(kpi) >= threshold;
+};
 
 /**
  * Get the gap to target
@@ -129,8 +129,8 @@ kpis.onTrack = (kpi: Pick<KPI, 'current' | 'target'>, threshold = 0.8): boolean 
  * ```
  */
 kpis.gap = (kpi: Pick<KPI, 'current' | 'target'>): number => {
-  return kpi.target - kpi.current
-}
+  return kpi.target - kpi.current;
+};
 
 /**
  * Format a KPI for display
@@ -152,12 +152,12 @@ kpis.gap = (kpi: Pick<KPI, 'current' | 'target'>): number => {
  * ```
  */
 kpis.format = (kpi: KPI): string => {
-  const progress = kpis.progress(kpi)
-  const progressPercent = Math.round(progress * 100)
-  const trendEmoji = kpi.trend === 'up' ? '↑' : kpi.trend === 'down' ? '↓' : '→'
+  const progress = kpis.progress(kpi);
+  const progressPercent = Math.round(progress * 100);
+  const trendEmoji = kpi.trend === 'up' ? '↑' : kpi.trend === 'down' ? '↓' : '→';
 
-  return `${kpi.name}: ${kpi.current}/${kpi.target} ${kpi.unit} (${progressPercent}%, trending ${kpi.trend} ${trendEmoji})`
-}
+  return `${kpi.name}: ${kpi.current}/${kpi.target} ${kpi.unit} (${progressPercent}%, trending ${kpi.trend} ${trendEmoji})`;
+};
 
 /**
  * Compare two KPI snapshots to see change over time
@@ -178,26 +178,24 @@ kpis.compare = (
   previous: Pick<KPI, 'current' | 'target'>,
   current: Pick<KPI, 'current' | 'target'>
 ): {
-  delta: number
-  percentChange: number
-  improved: boolean
+  delta: number;
+  percentChange: number;
+  improved: boolean;
 } => {
-  const delta = current.current - previous.current
-  const percentChange = previous.current !== 0
-    ? (delta / previous.current) * 100
-    : 0
+  const delta = current.current - previous.current;
+  const percentChange = previous.current !== 0 ? (delta / previous.current) * 100 : 0;
 
   // Improved if we got closer to the target
-  const previousGap = Math.abs(previous.target - previous.current)
-  const currentGap = Math.abs(current.target - current.current)
-  const improved = currentGap < previousGap
+  const previousGap = Math.abs(previous.target - previous.current);
+  const currentGap = Math.abs(current.target - current.current);
+  const improved = currentGap < previousGap;
 
   return {
     delta,
     percentChange,
     improved,
-  }
-}
+  };
+};
 
 /**
  * Define OKRs (Objectives and Key Results)
@@ -235,7 +233,7 @@ kpis.compare = (
  * ```
  */
 export function okrs(definition: OKR): OKR {
-  return definition
+  return definition;
 }
 
 /**
@@ -251,14 +249,14 @@ export function okrs(definition: OKR): OKR {
  * ```
  */
 okrs.progress = (okr: OKR): number => {
-  if (okr.keyResults.length === 0) return 0
+  if (okr.keyResults.length === 0) return 0;
 
   const totalProgress = okr.keyResults.reduce((sum, kr) => {
-    return sum + kpis.progress(kr)
-  }, 0)
+    return sum + kpis.progress(kr);
+  }, 0);
 
-  return totalProgress / okr.keyResults.length
-}
+  return totalProgress / okr.keyResults.length;
+};
 
 /**
  * Update a key result in an OKR
@@ -277,19 +275,13 @@ okrs.progress = (okr: OKR): number => {
  * )
  * ```
  */
-okrs.updateKeyResult = (
-  okr: OKR,
-  keyResultName: string,
-  current: number
-): OKR => {
+okrs.updateKeyResult = (okr: OKR, keyResultName: string, current: number): OKR => {
   return {
     ...okr,
-    keyResults: okr.keyResults.map((kr) =>
-      kr.name === keyResultName ? { ...kr, current } : kr
-    ),
+    keyResults: okr.keyResults.map((kr) => (kr.name === keyResultName ? { ...kr, current } : kr)),
     progress: undefined, // Will be recalculated
-  }
-}
+  };
+};
 
 /**
  * Check if OKR is on track
@@ -304,8 +296,8 @@ okrs.updateKeyResult = (
  * ```
  */
 okrs.onTrack = (okr: OKR, threshold = 0.7): boolean => {
-  return okrs.progress(okr) >= threshold
-}
+  return okrs.progress(okr) >= threshold;
+};
 
 /**
  * Format OKR for display
@@ -324,25 +316,25 @@ okrs.onTrack = (okr: OKR, threshold = 0.7): boolean => {
  * ```
  */
 okrs.format = (okr: OKR): string => {
-  const progress = okrs.progress(okr)
-  const progressPercent = Math.round(progress * 100)
+  const progress = okrs.progress(okr);
+  const progressPercent = Math.round(progress * 100);
 
   const lines = [
     `${okr.objective} (${progressPercent}% complete)`,
     ...okr.keyResults.map((kr) => {
-      const krProgress = kpis.progress(kr)
-      const krPercent = Math.round(krProgress * 100)
-      return `  • ${kr.name}: ${kr.current}/${kr.target} ${kr.unit} (${krPercent}%)`
+      const krProgress = kpis.progress(kr);
+      const krPercent = Math.round(krProgress * 100);
+      return `  • ${kr.name}: ${kr.current}/${kr.target} ${kr.unit} (${krPercent}%)`;
     }),
-  ]
+  ];
 
   if (okr.owner) {
-    lines.push(`  Owner: ${okr.owner}`)
+    lines.push(`  Owner: ${okr.owner}`);
   }
 
   if (okr.dueDate) {
-    lines.push(`  Due: ${okr.dueDate.toLocaleDateString()}`)
+    lines.push(`  Due: ${okr.dueDate.toLocaleDateString()}`);
   }
 
-  return lines.join('\n')
-}
+  return lines.join('\n');
+};

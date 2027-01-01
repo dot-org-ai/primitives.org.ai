@@ -7,17 +7,9 @@
  * @packageDocumentation
  */
 
-import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions'
-import type {
-  Agent,
-  AgentConfig,
-  AgentStatus,
-  AgentHistoryEntry,
-  ApprovalRequest,
-  ApprovalResult,
-  ApprovalStatus,
-} from './types.js'
-import { executeApproval } from './actions.js'
+import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions';
+import type { Agent, AgentConfig, AgentStatus, AgentHistoryEntry, ApprovalRequest, ApprovalResult, ApprovalStatus } from './types.js';
+import { executeApproval } from './actions.js';
 
 /**
  * Create an autonomous agent
@@ -59,14 +51,14 @@ import { executeApproval } from './actions.js'
  */
 export function Agent(config: AgentConfig): Agent {
   // Initialize agent state
-  const state: Record<string, unknown> = config.context || {}
-  let status: AgentStatus = 'idle'
-  const history: AgentHistoryEntry[] = []
+  const state: Record<string, unknown> = config.context || {};
+  let status: AgentStatus = 'idle';
+  const history: AgentHistoryEntry[] = [];
 
   // Default model and parameters
-  const model = config.model || 'sonnet'
-  const temperature = config.temperature ?? 0.7
-  const maxIterations = config.maxIterations || 10
+  const model = config.model || 'sonnet';
+  const temperature = config.temperature ?? 0.7;
+  const maxIterations = config.maxIterations || 10;
 
   /**
    * Record action in history
@@ -75,32 +67,23 @@ export function Agent(config: AgentConfig): Agent {
     history.push({
       ...entry,
       timestamp: new Date(),
-    })
+    });
   }
 
   /**
    * Execute a task
    */
-  async function doTask<TResult = unknown>(
-    task: string,
-    context?: unknown
-  ): Promise<TResult> {
-    const startTime = Date.now()
-    status = 'thinking'
+  async function doTask<TResult = unknown>(task: string, context?: unknown): Promise<TResult> {
+    const startTime = Date.now();
+    status = 'thinking';
 
     try {
       // Build system prompt with role and goals
-      const systemPrompt = buildSystemPrompt(config)
+      const systemPrompt = buildSystemPrompt(config);
 
       // For autonomous mode, use agentic loop
       if (config.mode === 'autonomous') {
-        const result = await executeAgenticTask<TResult>(
-          task,
-          context,
-          systemPrompt,
-          config.tools || [],
-          maxIterations
-        )
+        const result = await executeAgenticTask<TResult>(task, context, systemPrompt, config.tools || [], maxIterations);
 
         recordHistory({
           type: 'task',
@@ -108,10 +91,10 @@ export function Agent(config: AgentConfig): Agent {
           input: context,
           output: result,
           duration: Date.now() - startTime,
-        })
+        });
 
-        status = 'completed'
-        return result
+        status = 'completed';
+        return result;
       }
 
       // For supervised/manual mode, generate response with optional approval
@@ -125,13 +108,13 @@ export function Agent(config: AgentConfig): Agent {
         system: systemPrompt,
         prompt: `Task: ${task}\n\nContext: ${JSON.stringify(context || {})}`,
         temperature,
-      })
+      });
 
       const response = result.object as unknown as {
-        result: unknown
-        reasoning: string
-        needsApproval: boolean
-      }
+        result: unknown;
+        reasoning: string;
+        needsApproval: boolean;
+      };
 
       // Request approval if needed and agent requires approval
       if (config.requiresApproval || response.needsApproval) {
@@ -141,10 +124,10 @@ export function Agent(config: AgentConfig): Agent {
           data: response.result,
           approver: config.supervisor,
           channel: 'web',
-        })
+        });
 
         if (approval.status !== 'approved') {
-          throw new Error(`Task approval ${approval.status}: ${approval.notes || ''}`)
+          throw new Error(`Task approval ${approval.status}: ${approval.notes || ''}`);
         }
       }
 
@@ -154,23 +137,23 @@ export function Agent(config: AgentConfig): Agent {
         input: context,
         output: response.result,
         duration: Date.now() - startTime,
-      })
+      });
 
-      status = 'completed'
-      return response.result as TResult
+      status = 'completed';
+      return response.result as TResult;
     } catch (error) {
-      status = 'error'
+      status = 'error';
       recordHistory({
         type: 'error',
         action: task,
         input: context,
         error: error instanceof Error ? error.message : String(error),
         duration: Date.now() - startTime,
-      })
-      throw error
+      });
+      throw error;
     } finally {
       if (status !== 'error') {
-        status = 'idle'
+        status = 'idle';
       }
     }
   }
@@ -178,15 +161,12 @@ export function Agent(config: AgentConfig): Agent {
   /**
    * Ask a question
    */
-  async function ask<TResult = unknown>(
-    question: string,
-    context?: unknown
-  ): Promise<TResult> {
-    const startTime = Date.now()
-    status = 'thinking'
+  async function ask<TResult = unknown>(question: string, context?: unknown): Promise<TResult> {
+    const startTime = Date.now();
+    status = 'thinking';
 
     try {
-      const systemPrompt = buildSystemPrompt(config)
+      const systemPrompt = buildSystemPrompt(config);
 
       const result = await generateObject({
         model,
@@ -197,9 +177,9 @@ export function Agent(config: AgentConfig): Agent {
         system: systemPrompt,
         prompt: `Question: ${question}\n\nContext: ${JSON.stringify(context || {})}`,
         temperature,
-      })
+      });
 
-      const response = result.object as { answer: unknown; reasoning: string }
+      const response = result.object as { answer: unknown; reasoning: string };
 
       recordHistory({
         type: 'question',
@@ -207,35 +187,32 @@ export function Agent(config: AgentConfig): Agent {
         input: context,
         output: response.answer,
         duration: Date.now() - startTime,
-      })
+      });
 
-      status = 'idle'
-      return response.answer as TResult
+      status = 'idle';
+      return response.answer as TResult;
     } catch (error) {
-      status = 'error'
+      status = 'error';
       recordHistory({
         type: 'error',
         action: question,
         input: context,
         error: error instanceof Error ? error.message : String(error),
         duration: Date.now() - startTime,
-      })
-      throw error
+      });
+      throw error;
     }
   }
 
   /**
    * Make a decision
    */
-  async function decide<T extends string>(
-    options: T[],
-    context?: string
-  ): Promise<T> {
-    const startTime = Date.now()
-    status = 'thinking'
+  async function decide<T extends string>(options: T[], context?: string): Promise<T> {
+    const startTime = Date.now();
+    status = 'thinking';
 
     try {
-      const systemPrompt = buildSystemPrompt(config)
+      const systemPrompt = buildSystemPrompt(config);
 
       const result = await generateObject({
         model,
@@ -247,13 +224,13 @@ export function Agent(config: AgentConfig): Agent {
         system: systemPrompt,
         prompt: `Make a decision between these options:\n${options.map((o, i) => `${i + 1}. ${o}`).join('\n')}\n\nContext: ${context || 'No additional context'}`,
         temperature,
-      })
+      });
 
       const response = result.object as unknown as {
-        decision: T
-        reasoning: string
-        confidence: number
-      }
+        decision: T;
+        reasoning: string;
+        confidence: number;
+      };
 
       recordHistory({
         type: 'decision',
@@ -261,34 +238,32 @@ export function Agent(config: AgentConfig): Agent {
         input: context,
         output: response,
         duration: Date.now() - startTime,
-      })
+      });
 
-      status = 'idle'
-      return response.decision
+      status = 'idle';
+      return response.decision;
     } catch (error) {
-      status = 'error'
+      status = 'error';
       recordHistory({
         type: 'error',
         action: 'decision',
         input: { options, context },
         error: error instanceof Error ? error.message : String(error),
         duration: Date.now() - startTime,
-      })
-      throw error
+      });
+      throw error;
     }
   }
 
   /**
    * Request approval
    */
-  async function approve<TResult = unknown>(
-    request: ApprovalRequest
-  ): Promise<ApprovalResult<TResult>> {
-    const startTime = Date.now()
-    status = 'waiting'
+  async function approve<TResult = unknown>(request: ApprovalRequest): Promise<ApprovalResult<TResult>> {
+    const startTime = Date.now();
+    status = 'waiting';
 
     try {
-      const result = await executeApproval(request)
+      const result = await executeApproval(request);
 
       recordHistory({
         type: 'approval',
@@ -296,20 +271,20 @@ export function Agent(config: AgentConfig): Agent {
         input: request,
         output: result,
         duration: Date.now() - startTime,
-      })
+      });
 
-      status = 'idle'
-      return result as ApprovalResult<TResult>
+      status = 'idle';
+      return result as ApprovalResult<TResult>;
     } catch (error) {
-      status = 'error'
+      status = 'error';
       recordHistory({
         type: 'error',
         action: request.title,
         input: request,
         error: error instanceof Error ? error.message : String(error),
         duration: Date.now() - startTime,
-      })
-      throw error
+      });
+      throw error;
     }
   }
 
@@ -317,11 +292,11 @@ export function Agent(config: AgentConfig): Agent {
    * Generate content
    */
   async function generate(options: AIGenerateOptions): Promise<unknown> {
-    const startTime = Date.now()
-    status = 'acting'
+    const startTime = Date.now();
+    status = 'acting';
 
     try {
-      const systemPrompt = buildSystemPrompt(config)
+      const systemPrompt = buildSystemPrompt(config);
 
       const result = await generateObject({
         model: options.model || model,
@@ -329,7 +304,7 @@ export function Agent(config: AgentConfig): Agent {
         system: options.system || systemPrompt,
         prompt: options.prompt || '',
         temperature: options.temperature ?? temperature,
-      })
+      });
 
       recordHistory({
         type: 'task',
@@ -337,20 +312,20 @@ export function Agent(config: AgentConfig): Agent {
         input: options,
         output: result.object,
         duration: Date.now() - startTime,
-      })
+      });
 
-      status = 'idle'
-      return result.object
+      status = 'idle';
+      return result.object;
     } catch (error) {
-      status = 'error'
+      status = 'error';
       recordHistory({
         type: 'error',
         action: 'generate',
         input: options,
         error: error instanceof Error ? error.message : String(error),
         duration: Date.now() - startTime,
-      })
-      throw error
+      });
+      throw error;
     }
   }
 
@@ -359,9 +334,10 @@ export function Agent(config: AgentConfig): Agent {
    */
   async function is(value: unknown, type: string | SimpleSchema): Promise<boolean> {
     try {
-      const schema = typeof type === 'string'
-        ? { isValid: `Is this value a valid ${type}? (boolean)` }
-        : { isValid: 'Does this value match the schema? (boolean)' }
+      const schema =
+        typeof type === 'string'
+          ? { isValid: `Is this value a valid ${type}? (boolean)` }
+          : { isValid: 'Does this value match the schema? (boolean)' };
 
       const result = await generateObject({
         model,
@@ -369,11 +345,11 @@ export function Agent(config: AgentConfig): Agent {
         system: 'You are a type validator. Determine if the value matches the expected type.',
         prompt: `Value: ${JSON.stringify(value)}\n\nExpected type: ${typeof type === 'string' ? type : JSON.stringify(type)}`,
         temperature: 0,
-      })
+      });
 
-      return (result.object as unknown as { isValid: boolean }).isValid
+      return (result.object as unknown as { isValid: boolean }).isValid;
     } catch {
-      return false
+      return false;
     }
   }
 
@@ -381,7 +357,7 @@ export function Agent(config: AgentConfig): Agent {
    * Send notification
    */
   async function notify(message: string, channel?: string): Promise<void> {
-    const startTime = Date.now()
+    const startTime = Date.now();
 
     try {
       // In a real implementation, this would send via the specified channel
@@ -390,10 +366,10 @@ export function Agent(config: AgentConfig): Agent {
         action: 'notify',
         input: { message, channel },
         duration: Date.now() - startTime,
-      })
+      });
 
       // For now, just log
-      console.log(`[${config.name}] ${message}`)
+      console.log(`[${config.name}] ${message}`);
     } catch (error) {
       recordHistory({
         type: 'error',
@@ -401,8 +377,8 @@ export function Agent(config: AgentConfig): Agent {
         input: { message, channel },
         error: error instanceof Error ? error.message : String(error),
         duration: Date.now() - startTime,
-      })
-      throw error
+      });
+      throw error;
     }
   }
 
@@ -410,30 +386,30 @@ export function Agent(config: AgentConfig): Agent {
    * Update agent state
    */
   function setState(key: string, value: unknown): void {
-    state[key] = value
+    state[key] = value;
   }
 
   /**
    * Get agent state
    */
   function getState<T = unknown>(key: string): T | undefined {
-    return state[key] as T | undefined
+    return state[key] as T | undefined;
   }
 
   /**
    * Get agent history
    */
   function getHistory(): AgentHistoryEntry[] {
-    return [...history]
+    return [...history];
   }
 
   /**
    * Reset agent state
    */
   function reset(): void {
-    Object.keys(state).forEach(key => delete state[key])
-    history.length = 0
-    status = 'idle'
+    Object.keys(state).forEach((key) => delete state[key]);
+    history.length = 0;
+    status = 'idle';
   }
 
   return {
@@ -451,42 +427,42 @@ export function Agent(config: AgentConfig): Agent {
     getState,
     getHistory,
     reset,
-  }
+  };
 }
 
 /**
  * Build system prompt from agent configuration
  */
 function buildSystemPrompt(config: AgentConfig): string {
-  const parts: string[] = []
+  const parts: string[] = [];
 
-  parts.push(`You are ${config.name}, an autonomous AI agent.`)
+  parts.push(`You are ${config.name}, an autonomous AI agent.`);
 
   if (config.description) {
-    parts.push(config.description)
+    parts.push(config.description);
   }
 
   if (config.role) {
-    parts.push(`\nRole: ${config.role.name}`)
-    parts.push(config.role.description)
+    parts.push(`\nRole: ${config.role.name}`);
+    parts.push(config.role.description);
 
     if (config.role.skills.length > 0) {
-      parts.push(`\nSkills: ${config.role.skills.join(', ')}`)
+      parts.push(`\nSkills: ${config.role.skills.join(', ')}`);
     }
   }
 
   if (config.goals && config.goals.length > 0) {
-    parts.push('\nGoals:')
+    parts.push('\nGoals:');
     config.goals.forEach((goal, i) => {
-      parts.push(`${i + 1}. ${goal.description}`)
-    })
+      parts.push(`${i + 1}. ${goal.description}`);
+    });
   }
 
   if (config.system) {
-    parts.push(`\n${config.system}`)
+    parts.push(`\n${config.system}`);
   }
 
-  return parts.join('\n')
+  return parts.join('\n');
 }
 
 /**
@@ -499,11 +475,11 @@ async function executeAgenticTask<TResult>(
   tools: import('ai-functions').AIFunctionDefinition[],
   maxIterations: number
 ): Promise<TResult> {
-  let iteration = 0
-  const toolResults: unknown[] = []
+  let iteration = 0;
+  const toolResults: unknown[] = [];
 
   while (iteration < maxIterations) {
-    iteration++
+    iteration++;
 
     const result = await generateObject({
       model: 'sonnet',
@@ -518,31 +494,31 @@ async function executeAgenticTask<TResult>(
       },
       system: systemPrompt,
       prompt: `Task: ${task}\n\nContext: ${JSON.stringify(context)}\n\nPrevious actions:\n${toolResults.map((r, i) => `${i + 1}. ${JSON.stringify(r)}`).join('\n') || 'None yet'}\n\nWhat should you do next?`,
-    })
+    });
 
     const response = result.object as {
-      thinking: string
-      action: { type: string; toolName?: string; arguments?: string }
-      result?: unknown
-    }
+      thinking: string;
+      action: { type: string; toolName?: string; arguments?: string };
+      result?: unknown;
+    };
 
     // Check if done
     if (response.action.type === 'done' || response.result) {
-      return response.result as TResult
+      return response.result as TResult;
     }
 
     // Execute tool
     if (response.action.type === 'tool' && response.action.toolName) {
-      const tool = tools.find(t => t.name === response.action.toolName)
+      const tool = tools.find((t) => t.name === response.action.toolName);
       if (tool) {
-        const args = JSON.parse(response.action.arguments || '{}')
-        const toolResult = await tool.handler(args)
-        toolResults.push({ tool: response.action.toolName, result: toolResult })
+        const args = JSON.parse(response.action.arguments || '{}');
+        const toolResult = await tool.handler(args);
+        toolResults.push({ tool: response.action.toolName, result: toolResult });
       } else {
-        toolResults.push({ error: `Tool not found: ${response.action.toolName}` })
+        toolResults.push({ error: `Tool not found: ${response.action.toolName}` });
       }
     }
   }
 
-  throw new Error(`Agent exceeded maximum iterations (${maxIterations})`)
+  throw new Error(`Agent exceeded maximum iterations (${maxIterations})`);
 }

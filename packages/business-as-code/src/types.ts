@@ -5,37 +5,37 @@
 /**
  * Currency types supported by the system
  */
-export type Currency = 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY' | 'CAD' | 'AUD' | string
+export type Currency = 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY' | 'CAD' | 'AUD' | string;
 
 /**
  * Time period for metrics and financial calculations
  */
-export type TimePeriod = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
+export type TimePeriod = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
 
 /**
  * Business entity definition
  */
 export interface BusinessDefinition {
   /** Business name */
-  name: string
+  name: string;
   /** Business description */
-  description?: string
+  description?: string;
   /** Industry/sector */
-  industry?: string
+  industry?: string;
   /** Mission statement */
-  mission?: string
+  mission?: string;
   /** Core values */
-  values?: string[]
+  values?: string[];
   /** Target market */
-  targetMarket?: string
+  targetMarket?: string;
   /** Founding date */
-  foundedAt?: Date
+  foundedAt?: Date;
   /** Team size */
-  teamSize?: number
+  teamSize?: number;
   /** Organizational structure */
-  structure?: OrganizationalStructure
+  structure?: OrganizationalStructure;
   /** Business metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -43,25 +43,25 @@ export interface BusinessDefinition {
  */
 export interface GoalDefinition {
   /** Goal name/title */
-  name: string
+  name: string;
   /** Goal description */
-  description?: string
+  description?: string;
   /** Goal category */
-  category?: 'strategic' | 'operational' | 'financial' | 'customer' | 'internal' | 'learning'
+  category?: 'strategic' | 'operational' | 'financial' | 'customer' | 'internal' | 'learning';
   /** Target completion date */
-  targetDate?: Date
+  targetDate?: Date;
   /** Owner responsible for the goal */
-  owner?: string
+  owner?: string;
   /** Success metrics */
-  metrics?: string[]
+  metrics?: string[];
   /** Current status */
-  status?: 'not-started' | 'in-progress' | 'at-risk' | 'completed' | 'cancelled'
+  status?: 'not-started' | 'in-progress' | 'at-risk' | 'completed' | 'cancelled';
   /** Progress percentage */
-  progress?: number
+  progress?: number;
   /** Dependencies on other goals */
-  dependencies?: string[]
+  dependencies?: string[];
   /** Goal metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -69,17 +69,17 @@ export interface GoalDefinition {
  */
 export interface Department {
   /** Department name */
-  name: string
+  name: string;
   /** Department description */
-  description?: string
+  description?: string;
   /** Department head */
-  head?: string
+  head?: string;
   /** Team members */
-  members?: string[]
+  members?: string[];
   /** Department budget */
-  budget?: number
+  budget?: number;
   /** Department goals */
-  goals?: GoalDefinition[]
+  goals?: GoalDefinition[];
 }
 
 /**
@@ -87,15 +87,15 @@ export interface Department {
  */
 export interface Team {
   /** Team name */
-  name: string
+  name: string;
   /** Team description */
-  description?: string
+  description?: string;
   /** Team lead */
-  lead?: string
+  lead?: string;
   /** Team members */
-  members?: string[]
+  members?: string[];
   /** Team objectives */
-  objectives?: string[]
+  objectives?: string[];
 }
 
 /**
@@ -103,11 +103,11 @@ export interface Team {
  */
 export interface OrganizationalStructure {
   /** Departments/divisions */
-  departments?: Department[]
+  departments?: Department[];
   /** Reporting hierarchy */
-  hierarchy?: Record<string, string[]>
+  hierarchy?: Record<string, string[]>;
   /** Team compositions */
-  teams?: Team[]
+  teams?: Team[];
 }
 
 /**
@@ -115,13 +115,13 @@ export interface OrganizationalStructure {
  */
 export interface VisionDefinition {
   /** Vision statement */
-  statement: string
+  statement: string;
   /** Target timeframe */
-  timeframe?: string
+  timeframe?: string;
   /** Success indicators */
-  successIndicators?: string[]
+  successIndicators?: string[];
   /** Vision metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -129,29 +129,29 @@ export interface VisionDefinition {
  */
 export interface ProductDefinition {
   /** Product name */
-  name: string
+  name: string;
   /** Product description */
-  description?: string
+  description?: string;
   /** Product category */
-  category?: string
+  category?: string;
   /** Target customer segment */
-  targetSegment?: string
+  targetSegment?: string;
   /** Value proposition */
-  valueProposition?: string
+  valueProposition?: string;
   /** Pricing model */
-  pricingModel?: 'one-time' | 'subscription' | 'usage-based' | 'freemium' | 'tiered'
+  pricingModel?: 'one-time' | 'subscription' | 'usage-based' | 'freemium' | 'tiered';
   /** Price */
-  price?: number
+  price?: number;
   /** Currency */
-  currency?: Currency
+  currency?: Currency;
   /** Cost of goods sold */
-  cogs?: number
+  cogs?: number;
   /** Features */
-  features?: string[]
+  features?: string[];
   /** Product roadmap */
-  roadmap?: RoadmapItem[]
+  roadmap?: RoadmapItem[];
   /** Product metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -159,27 +159,27 @@ export interface ProductDefinition {
  */
 export interface ServiceDefinition {
   /** Service name */
-  name: string
+  name: string;
   /** Service description */
-  description?: string
+  description?: string;
   /** Service category */
-  category?: string
+  category?: string;
   /** Target customer segment */
-  targetSegment?: string
+  targetSegment?: string;
   /** Value proposition */
-  valueProposition?: string
+  valueProposition?: string;
   /** Pricing model */
-  pricingModel?: 'hourly' | 'fixed' | 'retainer' | 'value-based'
+  pricingModel?: 'hourly' | 'fixed' | 'retainer' | 'value-based';
   /** Base price */
-  price?: number
+  price?: number;
   /** Currency */
-  currency?: Currency
+  currency?: Currency;
   /** Estimated delivery time */
-  deliveryTime?: string
+  deliveryTime?: string;
   /** Service level agreement */
-  sla?: ServiceLevelAgreement
+  sla?: ServiceLevelAgreement;
   /** Service metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -187,15 +187,15 @@ export interface ServiceDefinition {
  */
 export interface RoadmapItem {
   /** Item name */
-  name: string
+  name: string;
   /** Description */
-  description?: string
+  description?: string;
   /** Target quarter/date */
-  targetDate?: Date
+  targetDate?: Date;
   /** Priority */
-  priority?: 'critical' | 'high' | 'medium' | 'low'
+  priority?: 'critical' | 'high' | 'medium' | 'low';
   /** Status */
-  status?: 'planned' | 'in-progress' | 'completed' | 'cancelled'
+  status?: 'planned' | 'in-progress' | 'completed' | 'cancelled';
 }
 
 /**
@@ -203,13 +203,13 @@ export interface RoadmapItem {
  */
 export interface ServiceLevelAgreement {
   /** Uptime percentage */
-  uptime?: number
+  uptime?: number;
   /** Response time */
-  responseTime?: string
+  responseTime?: string;
   /** Support hours */
-  supportHours?: string
+  supportHours?: string;
   /** Penalties for SLA violations */
-  penalties?: string
+  penalties?: string;
 }
 
 /**
@@ -217,23 +217,23 @@ export interface ServiceLevelAgreement {
  */
 export interface ProcessDefinition {
   /** Process name */
-  name: string
+  name: string;
   /** Process description */
-  description?: string
+  description?: string;
   /** Process category */
-  category?: 'core' | 'support' | 'management'
+  category?: 'core' | 'support' | 'management';
   /** Process owner */
-  owner?: string
+  owner?: string;
   /** Process steps */
-  steps?: ProcessStep[]
+  steps?: ProcessStep[];
   /** Inputs required */
-  inputs?: string[]
+  inputs?: string[];
   /** Outputs produced */
-  outputs?: string[]
+  outputs?: string[];
   /** Process metrics */
-  metrics?: ProcessMetric[]
+  metrics?: ProcessMetric[];
   /** Process metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -241,17 +241,17 @@ export interface ProcessDefinition {
  */
 export interface ProcessStep {
   /** Step number */
-  order: number
+  order: number;
   /** Step name */
-  name: string
+  name: string;
   /** Step description */
-  description?: string
+  description?: string;
   /** Responsible role/person */
-  responsible?: string
+  responsible?: string;
   /** Estimated duration */
-  duration?: string
+  duration?: string;
   /** Step automation level */
-  automationLevel?: 'manual' | 'semi-automated' | 'automated'
+  automationLevel?: 'manual' | 'semi-automated' | 'automated';
 }
 
 /**
@@ -259,15 +259,15 @@ export interface ProcessStep {
  */
 export interface ProcessMetric {
   /** Metric name */
-  name: string
+  name: string;
   /** Metric description */
-  description?: string
+  description?: string;
   /** Target value */
-  target?: number
+  target?: number;
   /** Current value */
-  current?: number
+  current?: number;
   /** Unit of measurement */
-  unit?: string
+  unit?: string;
 }
 
 /**
@@ -275,15 +275,15 @@ export interface ProcessMetric {
  */
 export interface WorkflowDefinition {
   /** Workflow name */
-  name: string
+  name: string;
   /** Workflow description */
-  description?: string
+  description?: string;
   /** Trigger conditions */
-  trigger?: WorkflowTrigger
+  trigger?: WorkflowTrigger;
   /** Workflow actions */
-  actions?: WorkflowAction[]
+  actions?: WorkflowAction[];
   /** Workflow metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -291,13 +291,13 @@ export interface WorkflowDefinition {
  */
 export interface WorkflowTrigger {
   /** Trigger type */
-  type: 'event' | 'schedule' | 'webhook' | 'manual'
+  type: 'event' | 'schedule' | 'webhook' | 'manual';
   /** Event name (for event triggers) */
-  event?: string
+  event?: string;
   /** Schedule expression (for scheduled triggers) */
-  schedule?: string
+  schedule?: string;
   /** Webhook URL (for webhook triggers) */
-  webhook?: string
+  webhook?: string;
 }
 
 /**
@@ -305,15 +305,15 @@ export interface WorkflowTrigger {
  */
 export interface WorkflowAction {
   /** Action order */
-  order: number
+  order: number;
   /** Action type */
-  type: 'send' | 'create' | 'update' | 'delete' | 'notify' | 'call' | 'wait'
+  type: 'send' | 'create' | 'update' | 'delete' | 'notify' | 'call' | 'wait';
   /** Action description */
-  description?: string
+  description?: string;
   /** Action parameters */
-  params?: Record<string, unknown>
+  params?: Record<string, unknown>;
   /** Condition for executing this action */
-  condition?: string
+  condition?: string;
 }
 
 /**
@@ -321,25 +321,25 @@ export interface WorkflowAction {
  */
 export interface KPIDefinition {
   /** KPI name */
-  name: string
+  name: string;
   /** KPI description */
-  description?: string
+  description?: string;
   /** KPI category */
-  category?: 'financial' | 'customer' | 'operations' | 'people' | 'growth'
+  category?: 'financial' | 'customer' | 'operations' | 'people' | 'growth';
   /** Measurement unit */
-  unit?: string
+  unit?: string;
   /** Target value */
-  target?: number
+  target?: number;
   /** Current value */
-  current?: number
+  current?: number;
   /** Measurement frequency */
-  frequency?: TimePeriod
+  frequency?: TimePeriod;
   /** Data source */
-  dataSource?: string
+  dataSource?: string;
   /** Calculation formula */
-  formula?: string
+  formula?: string;
   /** KPI metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -347,21 +347,21 @@ export interface KPIDefinition {
  */
 export interface OKRDefinition {
   /** Objective statement */
-  objective: string
+  objective: string;
   /** Objective description */
-  description?: string
+  description?: string;
   /** Time period */
-  period?: string
+  period?: string;
   /** Owner */
-  owner?: string
+  owner?: string;
   /** Key results */
-  keyResults?: KeyResult[]
+  keyResults?: KeyResult[];
   /** Status */
-  status?: 'not-started' | 'on-track' | 'at-risk' | 'completed'
+  status?: 'not-started' | 'on-track' | 'at-risk' | 'completed';
   /** Confidence level */
-  confidence?: number
+  confidence?: number;
   /** OKR metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -369,19 +369,19 @@ export interface OKRDefinition {
  */
 export interface KeyResult {
   /** Key result description */
-  description: string
+  description: string;
   /** Metric to measure */
-  metric: string
+  metric: string;
   /** Starting value */
-  startValue?: number
+  startValue?: number;
   /** Target value */
-  targetValue: number
+  targetValue: number;
   /** Current value */
-  currentValue?: number
+  currentValue?: number;
   /** Unit of measurement */
-  unit?: string
+  unit?: string;
   /** Progress percentage */
-  progress?: number
+  progress?: number;
 }
 
 /**
@@ -389,35 +389,35 @@ export interface KeyResult {
  */
 export interface FinancialMetrics {
   /** Revenue */
-  revenue?: number
+  revenue?: number;
   /** Cost of goods sold */
-  cogs?: number
+  cogs?: number;
   /** Gross profit */
-  grossProfit?: number
+  grossProfit?: number;
   /** Gross margin percentage */
-  grossMargin?: number
+  grossMargin?: number;
   /** Operating expenses */
-  operatingExpenses?: number
+  operatingExpenses?: number;
   /** Operating income */
-  operatingIncome?: number
+  operatingIncome?: number;
   /** Operating margin percentage */
-  operatingMargin?: number
+  operatingMargin?: number;
   /** Net income */
-  netIncome?: number
+  netIncome?: number;
   /** Net margin percentage */
-  netMargin?: number
+  netMargin?: number;
   /** EBITDA */
-  ebitda?: number
+  ebitda?: number;
   /** EBITDA margin percentage */
-  ebitdaMargin?: number
+  ebitdaMargin?: number;
   /** Cash flow from operations */
-  operatingCashFlow?: number
+  operatingCashFlow?: number;
   /** Free cash flow */
-  freeCashFlow?: number
+  freeCashFlow?: number;
   /** Currency */
-  currency?: Currency
+  currency?: Currency;
   /** Period */
-  period?: TimePeriod
+  period?: TimePeriod;
 }
 
 /**
@@ -425,15 +425,15 @@ export interface FinancialMetrics {
  */
 export interface FinancialStatement {
   /** Statement type */
-  type: 'income' | 'balance-sheet' | 'cash-flow'
+  type: 'income' | 'balance-sheet' | 'cash-flow';
   /** Period */
-  period: string
+  period: string;
   /** Line items */
-  lineItems: Record<string, number>
+  lineItems: Record<string, number>;
   /** Currency */
-  currency: Currency
+  currency: Currency;
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -441,17 +441,17 @@ export interface FinancialStatement {
  */
 export interface BusinessContext {
   /** Current business entity */
-  business?: BusinessDefinition
+  business?: BusinessDefinition;
   /** Active goals */
-  goals?: GoalDefinition[]
+  goals?: GoalDefinition[];
   /** Active OKRs */
-  okrs?: OKRDefinition[]
+  okrs?: OKRDefinition[];
   /** Tracked KPIs */
-  kpis?: KPIDefinition[]
+  kpis?: KPIDefinition[];
   /** Financial data */
-  financials?: FinancialMetrics
+  financials?: FinancialMetrics;
   /** Custom context data */
-  [key: string]: unknown
+  [key: string]: unknown;
 }
 
 /**
@@ -459,35 +459,35 @@ export interface BusinessContext {
  */
 export interface BusinessOperations {
   /** Format currency value */
-  format: (amount: number, currency?: Currency) => string
+  format: (amount: number, currency?: Currency) => string;
 
   /** Calculate percentage */
-  percent: (value: number, total: number) => number
+  percent: (value: number, total: number) => number;
 
   /** Calculate growth rate */
-  growth: (current: number, previous: number) => number
+  growth: (current: number, previous: number) => number;
 
   /** Calculate margin */
-  margin: (revenue: number, cost: number) => number
+  margin: (revenue: number, cost: number) => number;
 
   /** Calculate return on investment */
-  roi: (gain: number, cost: number) => number
+  roi: (gain: number, cost: number) => number;
 
   /** Calculate customer lifetime value */
-  ltv: (averageValue: number, frequency: number, lifetime: number) => number
+  ltv: (averageValue: number, frequency: number, lifetime: number) => number;
 
   /** Calculate customer acquisition cost */
-  cac: (marketingSpend: number, newCustomers: number) => number
+  cac: (marketingSpend: number, newCustomers: number) => number;
 
   /** Calculate burn rate */
-  burnRate: (cashStart: number, cashEnd: number, months: number) => number
+  burnRate: (cashStart: number, cashEnd: number, months: number) => number;
 
   /** Calculate runway */
-  runway: (cash: number, burnRate: number) => number
+  runway: (cash: number, burnRate: number) => number;
 
   /** Access business context */
-  context: BusinessContext
+  context: BusinessContext;
 
   /** Log business event */
-  log: (event: string, data?: unknown) => void
+  log: (event: string, data?: unknown) => void;
 }

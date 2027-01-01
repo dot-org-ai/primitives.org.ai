@@ -8,8 +8,8 @@
  * @packageDocumentation
  */
 
-import type { JSONSchema } from 'ai-functions'
-import type { z } from 'zod'
+import type { JSONSchema } from 'ai-functions';
+import type { z } from 'zod';
 
 // ============================================================================
 // Tool Category Ontology
@@ -30,7 +30,7 @@ export type ToolCategory =
   | 'productivity' // Calendar, tasks, notes
   | 'security' // Auth, encryption, access control
   | 'system' // Shell, filesystem, processes
-  | 'web' // HTTP, scraping, browser automation
+  | 'web'; // HTTP, scraping, browser automation
 
 /**
  * Communication subcategories
@@ -38,93 +38,47 @@ export type ToolCategory =
 export type CommunicationSubcategory =
   | 'email'
   | 'sms'
-  | 'channel'        // Brand-agnostic team messaging (Slack/Teams/Discord)
-  | 'workspace'      // Team messaging workspace/organization
+  | 'channel' // Brand-agnostic team messaging (Slack/Teams/Discord)
+  | 'workspace' // Team messaging workspace/organization
   | 'direct-message' // Private/DM conversations
-  | 'chat'           // Generic chat
+  | 'chat' // Generic chat
   | 'notification'
   | 'voice'
   | 'video-call'
   // Legacy brand-specific (for backward compatibility)
   | 'slack'
   | 'discord'
-  | 'teams'
+  | 'teams';
 
 /**
  * Data subcategories
  */
-export type DataSubcategory =
-  | 'database'
-  | 'cache'
-  | 'queue'
-  | 'stream'
-  | 'vector-store'
-  | 'object-storage'
-  | 'transform'
-  | 'validate'
+export type DataSubcategory = 'database' | 'cache' | 'queue' | 'stream' | 'vector-store' | 'object-storage' | 'transform' | 'validate';
 
 /**
  * Development subcategories
  */
-export type DevelopmentSubcategory =
-  | 'code-edit'
-  | 'code-execute'
-  | 'git'
-  | 'ci-cd'
-  | 'deploy'
-  | 'test'
-  | 'debug'
-  | 'lint'
-  | 'format'
-  | 'docs'
+export type DevelopmentSubcategory = 'code-edit' | 'code-execute' | 'git' | 'ci-cd' | 'deploy' | 'test' | 'debug' | 'lint' | 'format' | 'docs';
 
 /**
  * Documents subcategories
  */
-export type DocumentsSubcategory =
-  | 'pdf'
-  | 'spreadsheet'
-  | 'presentation'
-  | 'word-processor'
-  | 'markdown'
-  | 'diagram'
-  | 'convert'
+export type DocumentsSubcategory = 'pdf' | 'spreadsheet' | 'presentation' | 'word-processor' | 'markdown' | 'diagram' | 'convert';
 
 /**
  * Finance subcategories
  */
-export type FinanceSubcategory =
-  | 'payment'
-  | 'invoice'
-  | 'accounting'
-  | 'expense'
-  | 'payroll'
-  | 'tax'
-  | 'subscription'
+export type FinanceSubcategory = 'payment' | 'invoice' | 'accounting' | 'expense' | 'payroll' | 'tax' | 'subscription';
 
 /**
  * Integration subcategories
  */
-export type IntegrationSubcategory =
-  | 'api'
-  | 'webhook'
-  | 'oauth'
-  | 'graphql'
-  | 'grpc'
-  | 'soap'
-  | 'rpc'
+export type IntegrationSubcategory = 'api' | 'webhook' | 'oauth' | 'graphql' | 'grpc' | 'soap' | 'rpc';
 
 /**
  * Knowledge subcategories
  */
-export type KnowledgeSubcategory =
-  | 'search'
-  | 'rag'
-  | 'embedding'
-  | 'knowledge-graph'
-  | 'wiki'
-  | 'faq'
-  | 'semantic-search'
+export type KnowledgeSubcategory = 'search' | 'rag' | 'embedding' | 'knowledge-graph' | 'wiki' | 'faq' | 'semantic-search';
 
 /**
  * Media subcategories
@@ -137,55 +91,27 @@ export type MediaSubcategory =
   | 'audio-generate'
   | 'audio-transcribe'
   | 'ocr'
-  | 'screenshot'
+  | 'screenshot';
 
 /**
  * Productivity subcategories
  */
-export type ProductivitySubcategory =
-  | 'calendar'
-  | 'task'
-  | 'note'
-  | 'reminder'
-  | 'time-tracking'
-  | 'project-management'
-  | 'crm'
+export type ProductivitySubcategory = 'calendar' | 'task' | 'note' | 'reminder' | 'time-tracking' | 'project-management' | 'crm';
 
 /**
  * Security subcategories
  */
-export type SecuritySubcategory =
-  | 'auth'
-  | 'encrypt'
-  | 'hash'
-  | 'sign'
-  | 'access-control'
-  | 'secrets'
-  | 'audit'
+export type SecuritySubcategory = 'auth' | 'encrypt' | 'hash' | 'sign' | 'access-control' | 'secrets' | 'audit';
 
 /**
  * System subcategories
  */
-export type SystemSubcategory =
-  | 'shell'
-  | 'filesystem'
-  | 'process'
-  | 'network'
-  | 'environment'
-  | 'cron'
-  | 'monitor'
+export type SystemSubcategory = 'shell' | 'filesystem' | 'process' | 'network' | 'environment' | 'cron' | 'monitor';
 
 /**
  * Web subcategories
  */
-export type WebSubcategory =
-  | 'fetch'
-  | 'scrape'
-  | 'browser'
-  | 'dom'
-  | 'screenshot'
-  | 'pdf-capture'
-  | 'api-client'
+export type WebSubcategory = 'fetch' | 'scrape' | 'browser' | 'dom' | 'screenshot' | 'pdf-capture' | 'api-client';
 
 /**
  * Combined subcategory type
@@ -202,7 +128,7 @@ export type ToolSubcategory =
   | ProductivitySubcategory
   | SecuritySubcategory
   | SystemSubcategory
-  | WebSubcategory
+  | WebSubcategory;
 
 // ============================================================================
 // Tool Access & Permissions
@@ -211,37 +137,37 @@ export type ToolSubcategory =
 /**
  * Who can use this tool
  */
-export type ToolAudience = 'agent' | 'human' | 'both'
+export type ToolAudience = 'agent' | 'human' | 'both';
 
 /**
  * Permission required to use this tool
  */
 export interface ToolPermission {
   /** Permission type */
-  type: 'read' | 'write' | 'execute' | 'admin' | 'custom'
+  type: 'read' | 'write' | 'execute' | 'admin' | 'custom';
   /** Resource the permission applies to */
-  resource?: string
+  resource?: string;
   /** Custom permission name */
-  name?: string
+  name?: string;
   /** Permission scope */
-  scope?: string
+  scope?: string;
 }
 
 /**
  * Security classification for the tool
  */
-export type SecurityLevel = 'public' | 'internal' | 'confidential' | 'restricted'
+export type SecurityLevel = 'public' | 'internal' | 'confidential' | 'restricted';
 
 /**
  * Rate limiting configuration
  */
 export interface RateLimit {
   /** Maximum calls per period */
-  maxCalls: number
+  maxCalls: number;
   /** Time period in seconds */
-  periodSeconds: number
+  periodSeconds: number;
   /** Per-user or global */
-  scope?: 'user' | 'global' | 'organization'
+  scope?: 'user' | 'global' | 'organization';
 }
 
 // ============================================================================
@@ -251,24 +177,24 @@ export interface RateLimit {
 /**
  * Schema definition - supports both JSON Schema and Zod
  */
-export type Schema = JSONSchema | z.ZodType
+export type Schema = JSONSchema | z.ZodType;
 
 /**
  * Tool parameter definition
  */
 export interface ToolParameter {
   /** Parameter name */
-  name: string
+  name: string;
   /** Human-readable description */
-  description: string
+  description: string;
   /** Parameter type schema */
-  schema: Schema
+  schema: Schema;
   /** Whether parameter is required */
-  required?: boolean
+  required?: boolean;
   /** Default value */
-  default?: unknown
+  default?: unknown;
   /** Example values */
-  examples?: unknown[]
+  examples?: unknown[];
 }
 
 /**
@@ -276,11 +202,11 @@ export interface ToolParameter {
  */
 export interface ToolOutput {
   /** Output description */
-  description: string
+  description: string;
   /** Output schema */
-  schema: Schema
+  schema: Schema;
   /** Whether the tool streams output */
-  streaming?: boolean
+  streaming?: boolean;
 }
 
 // ============================================================================
@@ -295,68 +221,68 @@ export interface ToolOutput {
  */
 export interface Tool<TInput = unknown, TOutput = unknown> {
   /** Unique tool identifier (e.g., 'communication.email.send') */
-  id: string
+  id: string;
 
   /** Human-readable name */
-  name: string
+  name: string;
 
   /** Detailed description of what the tool does */
-  description: string
+  description: string;
 
   /** Tool version (semver) */
-  version?: string
+  version?: string;
 
   // Classification
   /** Primary category */
-  category: ToolCategory
+  category: ToolCategory;
 
   /** Subcategory for more specific classification */
-  subcategory?: ToolSubcategory
+  subcategory?: ToolSubcategory;
 
   /** Tags for additional classification */
-  tags?: string[]
+  tags?: string[];
 
   // Access Control
   /** Who can use this tool */
-  audience?: ToolAudience
+  audience?: ToolAudience;
 
   /** Required permissions */
-  permissions?: ToolPermission[]
+  permissions?: ToolPermission[];
 
   /** Security classification */
-  securityLevel?: SecurityLevel
+  securityLevel?: SecurityLevel;
 
   /** Rate limiting */
-  rateLimit?: RateLimit
+  rateLimit?: RateLimit;
 
   // Input/Output
   /** Input parameters */
-  parameters: ToolParameter[]
+  parameters: ToolParameter[];
 
   /** Output definition */
-  output?: ToolOutput
+  output?: ToolOutput;
 
   /** The tool implementation */
-  handler: (input: TInput) => TOutput | Promise<TOutput>
+  handler: (input: TInput) => TOutput | Promise<TOutput>;
 
   // Metadata
   /** Tool author/owner */
-  author?: string
+  author?: string;
 
   /** Documentation URL */
-  docsUrl?: string
+  docsUrl?: string;
 
   /** Whether this tool requires human confirmation */
-  requiresConfirmation?: boolean
+  requiresConfirmation?: boolean;
 
   /** Whether this tool is idempotent */
-  idempotent?: boolean
+  idempotent?: boolean;
 
   /** Estimated execution time in ms */
-  estimatedDuration?: number
+  estimatedDuration?: number;
 
   /** Cost per execution (for billing) */
-  costPerExecution?: number
+  costPerExecution?: number;
 }
 
 /**
@@ -364,7 +290,7 @@ export interface Tool<TInput = unknown, TOutput = unknown> {
  * with different input/output types
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AnyTool = Tool<any, any>
+export type AnyTool = Tool<any, any>;
 
 // ============================================================================
 // Tool Builder Types
@@ -375,23 +301,23 @@ export type AnyTool = Tool<any, any>
  */
 export interface DefineToolOptions<TInput, TOutput> {
   /** Tool ID */
-  id: string
+  id: string;
   /** Tool name */
-  name: string
+  name: string;
   /** Tool description */
-  description: string
+  description: string;
   /** Primary category */
-  category: ToolCategory
+  category: ToolCategory;
   /** Subcategory */
-  subcategory?: ToolSubcategory
+  subcategory?: ToolSubcategory;
   /** Input schema (Zod or JSON Schema) */
-  input: Schema
+  input: Schema;
   /** Output schema (optional) */
-  output?: Schema
+  output?: Schema;
   /** The handler function */
-  handler: (input: TInput) => TOutput | Promise<TOutput>
+  handler: (input: TInput) => TOutput | Promise<TOutput>;
   /** Additional options */
-  options?: Partial<Omit<Tool<TInput, TOutput>, 'id' | 'name' | 'description' | 'category' | 'parameters' | 'handler'>>
+  options?: Partial<Omit<Tool<TInput, TOutput>, 'id' | 'name' | 'description' | 'category' | 'parameters' | 'handler'>>;
 }
 
 /**
@@ -400,20 +326,20 @@ export interface DefineToolOptions<TInput, TOutput> {
 export interface ToolContext {
   /** Who is executing the tool */
   executor: {
-    type: 'agent' | 'human'
-    id: string
-    name?: string
-  }
+    type: 'agent' | 'human';
+    id: string;
+    name?: string;
+  };
   /** Request ID for tracing */
-  requestId?: string
+  requestId?: string;
   /** Organization ID */
-  organizationId?: string
+  organizationId?: string;
   /** User ID (if human or on behalf of) */
-  userId?: string
+  userId?: string;
   /** Environment */
-  environment?: 'development' | 'staging' | 'production'
+  environment?: 'development' | 'staging' | 'production';
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -421,26 +347,26 @@ export interface ToolContext {
  */
 export interface ToolResult<TOutput = unknown> {
   /** Whether execution succeeded */
-  success: boolean
+  success: boolean;
   /** Output data */
-  data?: TOutput
+  data?: TOutput;
   /** Error if failed */
   error?: {
-    code: string
-    message: string
-    details?: unknown
-  }
+    code: string;
+    message: string;
+    details?: unknown;
+  };
   /** Execution metadata */
   metadata?: {
     /** Duration in ms */
-    duration: number
+    duration: number;
     /** Tokens used (if AI tool) */
-    tokensUsed?: number
+    tokensUsed?: number;
     /** Cost incurred */
-    cost?: number
+    cost?: number;
     /** Request ID */
-    requestId?: string
-  }
+    requestId?: string;
+  };
 }
 
 // ============================================================================
@@ -452,19 +378,19 @@ export interface ToolResult<TOutput = unknown> {
  */
 export interface ToolQuery {
   /** Filter by category */
-  category?: ToolCategory
+  category?: ToolCategory;
   /** Filter by subcategory */
-  subcategory?: ToolSubcategory
+  subcategory?: ToolSubcategory;
   /** Filter by tags */
-  tags?: string[]
+  tags?: string[];
   /** Filter by audience */
-  audience?: ToolAudience
+  audience?: ToolAudience;
   /** Text search */
-  search?: string
+  search?: string;
   /** Maximum results */
-  limit?: number
+  limit?: number;
   /** Offset for pagination */
-  offset?: number
+  offset?: number;
 }
 
 /**
@@ -472,28 +398,28 @@ export interface ToolQuery {
  */
 export interface ToolRegistry {
   /** Register a tool */
-  register(tool: AnyTool): void
+  register(tool: AnyTool): void;
 
   /** Unregister a tool */
-  unregister(id: string): boolean
+  unregister(id: string): boolean;
 
   /** Get a tool by ID */
-  get(id: string): AnyTool | undefined
+  get(id: string): AnyTool | undefined;
 
   /** Check if a tool exists */
-  has(id: string): boolean
+  has(id: string): boolean;
 
   /** List all tool IDs */
-  list(): string[]
+  list(): string[];
 
   /** Query tools */
-  query(options: ToolQuery): AnyTool[]
+  query(options: ToolQuery): AnyTool[];
 
   /** Get tools by category */
-  byCategory(category: ToolCategory): AnyTool[]
+  byCategory(category: ToolCategory): AnyTool[];
 
   /** Clear all tools */
-  clear(): void
+  clear(): void;
 }
 
 // ============================================================================
@@ -506,11 +432,11 @@ export interface ToolRegistry {
  */
 export interface MCPTool {
   /** Tool name */
-  name: string
+  name: string;
   /** Tool description */
-  description: string
+  description: string;
   /** Input schema as JSON Schema */
-  inputSchema: JSONSchema
+  inputSchema: JSONSchema;
 }
 
 /**
@@ -518,9 +444,9 @@ export interface MCPTool {
  */
 export interface MCPToolCall {
   /** Tool name */
-  name: string
+  name: string;
   /** Arguments */
-  arguments: Record<string, unknown>
+  arguments: Record<string, unknown>;
 }
 
 /**
@@ -529,11 +455,11 @@ export interface MCPToolCall {
 export interface MCPToolResult {
   /** Result content */
   content: Array<{
-    type: 'text' | 'image' | 'resource'
-    text?: string
-    data?: string
-    mimeType?: string
-  }>
+    type: 'text' | 'image' | 'resource';
+    text?: string;
+    data?: string;
+    mimeType?: string;
+  }>;
   /** Whether this is an error */
-  isError?: boolean
+  isError?: boolean;
 }

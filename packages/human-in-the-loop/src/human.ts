@@ -24,8 +24,8 @@ import type {
   ApprovalWorkflow,
   Priority,
   HumanRequest,
-} from './types.js'
-import { InMemoryHumanStore } from './store.js'
+} from './types.js';
+import { InMemoryHumanStore } from './store.js';
 
 /**
  * Human-in-the-loop manager
@@ -55,27 +55,27 @@ import { InMemoryHumanStore } from './store.js'
  * ```
  */
 export class HumanManager {
-  private store: HumanStore
-  private options: Required<HumanOptions>
-  private roles = new Map<string, Role>()
-  private teams = new Map<string, Team>()
-  private humans = new Map<string, HumanType>()
-  private escalationPolicies = new Map<string, EscalationPolicy>()
-  private workflows = new Map<string, ApprovalWorkflow>()
+  private store: HumanStore;
+  private options: Required<HumanOptions>;
+  private roles = new Map<string, Role>();
+  private teams = new Map<string, Team>();
+  private humans = new Map<string, HumanType>();
+  private escalationPolicies = new Map<string, EscalationPolicy>();
+  private workflows = new Map<string, ApprovalWorkflow>();
 
   constructor(options: HumanOptions = {}) {
-    this.store = options.store || new InMemoryHumanStore()
+    this.store = options.store || new InMemoryHumanStore();
     this.options = {
       store: this.store,
       defaultTimeout: options.defaultTimeout || 0, // No timeout by default
       defaultPriority: options.defaultPriority || 'normal',
       escalationPolicies: options.escalationPolicies || [],
       autoEscalate: options.autoEscalate ?? false,
-    }
+    };
 
     // Register escalation policies
     for (const policy of this.options.escalationPolicies) {
-      this.escalationPolicies.set(policy.id, policy)
+      this.escalationPolicies.set(policy.id, policy);
     }
   }
 
@@ -83,45 +83,45 @@ export class HumanManager {
    * Define a role
    */
   defineRole(role: Role): Role {
-    this.roles.set(role.id, role)
-    return role
+    this.roles.set(role.id, role);
+    return role;
   }
 
   /**
    * Get a role by ID
    */
   getRole(id: string): Role | undefined {
-    return this.roles.get(id)
+    return this.roles.get(id);
   }
 
   /**
    * Define a team
    */
   defineTeam(team: Team): Team {
-    this.teams.set(team.id, team)
-    return team
+    this.teams.set(team.id, team);
+    return team;
   }
 
   /**
    * Get a team by ID
    */
   getTeam(id: string): Team | undefined {
-    return this.teams.get(id)
+    return this.teams.get(id);
   }
 
   /**
    * Register a human worker
    */
   registerHuman(human: HumanType): HumanType {
-    this.humans.set(human.id, human)
-    return human
+    this.humans.set(human.id, human);
+    return human;
   }
 
   /**
    * Get a human by ID
    */
   getHuman(id: string): HumanType | undefined {
-    return this.humans.get(id)
+    return this.humans.get(id);
   }
 
   /**
@@ -140,19 +140,19 @@ export class HumanManager {
    * ```
    */
   async approve<TData = unknown>(params: {
-    title: string
-    description: string
-    subject: string
-    input: TData
-    assignee?: string | string[]
-    role?: string
-    team?: string
-    priority?: Priority
-    timeout?: number
-    escalatesTo?: string | string[]
-    requiresApproval?: boolean
-    approvers?: string[]
-    metadata?: Record<string, unknown>
+    title: string;
+    description: string;
+    subject: string;
+    input: TData;
+    assignee?: string | string[];
+    role?: string;
+    team?: string;
+    priority?: Priority;
+    timeout?: number;
+    escalatesTo?: string | string[];
+    requiresApproval?: boolean;
+    approvers?: string[];
+    metadata?: Record<string, unknown>;
   }): Promise<ApprovalResponse> {
     const request = await this.store.create<ApprovalRequest<TData>>({
       type: 'approval',
@@ -171,7 +171,7 @@ export class HumanManager {
       approvers: params.approvers,
       currentApproverIndex: 0,
       metadata: params.metadata,
-    })
+    });
 
     // In a real implementation, this would:
     // 1. Send notification to assignee
@@ -180,7 +180,7 @@ export class HumanManager {
     // 4. Return the response
 
     // For now, return the request ID as a placeholder
-    return this.waitForResponse<ApprovalRequest<TData>, ApprovalResponse>(request)
+    return this.waitForResponse<ApprovalRequest<TData>, ApprovalResponse>(request);
   }
 
   /**
@@ -197,16 +197,16 @@ export class HumanManager {
    * ```
    */
   async ask(params: {
-    title: string
-    question: string
-    context?: unknown
-    assignee?: string | string[]
-    role?: string
-    team?: string
-    priority?: Priority
-    timeout?: number
-    suggestions?: string[]
-    metadata?: Record<string, unknown>
+    title: string;
+    question: string;
+    context?: unknown;
+    assignee?: string | string[];
+    role?: string;
+    team?: string;
+    priority?: Priority;
+    timeout?: number;
+    suggestions?: string[];
+    metadata?: Record<string, unknown>;
   }): Promise<string> {
     const request = await this.store.create<QuestionRequest>({
       type: 'question',
@@ -223,9 +223,9 @@ export class HumanManager {
       priority: params.priority || this.options.defaultPriority,
       timeout: params.timeout || this.options.defaultTimeout,
       metadata: params.metadata,
-    })
+    });
 
-    return this.waitForResponse<QuestionRequest, string>(request)
+    return this.waitForResponse<QuestionRequest, string>(request);
   }
 
   /**
@@ -242,17 +242,17 @@ export class HumanManager {
    * ```
    */
   async do<TInput = unknown, TOutput = unknown>(params: {
-    title: string
-    instructions: string
-    input: TInput
-    assignee?: string | string[]
-    role?: string
-    team?: string
-    priority?: Priority
-    timeout?: number
-    tools?: any[]
-    estimatedEffort?: string
-    metadata?: Record<string, unknown>
+    title: string;
+    instructions: string;
+    input: TInput;
+    assignee?: string | string[];
+    role?: string;
+    team?: string;
+    priority?: Priority;
+    timeout?: number;
+    tools?: any[];
+    estimatedEffort?: string;
+    metadata?: Record<string, unknown>;
   }): Promise<TOutput> {
     const request = await this.store.create<TaskRequest<TInput, TOutput>>({
       type: 'task',
@@ -269,9 +269,9 @@ export class HumanManager {
       tools: params.tools,
       estimatedEffort: params.estimatedEffort,
       metadata: params.metadata,
-    })
+    });
 
-    return this.waitForResponse<TaskRequest<TInput, TOutput>, TOutput>(request)
+    return this.waitForResponse<TaskRequest<TInput, TOutput>, TOutput>(request);
   }
 
   /**
@@ -288,17 +288,17 @@ export class HumanManager {
    * ```
    */
   async decide<TOptions extends string = string>(params: {
-    title: string
-    description?: string
-    options: TOptions[]
-    context?: unknown
-    assignee?: string | string[]
-    role?: string
-    team?: string
-    priority?: Priority
-    timeout?: number
-    criteria?: string[]
-    metadata?: Record<string, unknown>
+    title: string;
+    description?: string;
+    options: TOptions[];
+    context?: unknown;
+    assignee?: string | string[];
+    role?: string;
+    team?: string;
+    priority?: Priority;
+    timeout?: number;
+    criteria?: string[];
+    metadata?: Record<string, unknown>;
   }): Promise<TOptions> {
     const request = await this.store.create<DecisionRequest<TOptions>>({
       type: 'decision',
@@ -315,9 +315,9 @@ export class HumanManager {
       priority: params.priority || this.options.defaultPriority,
       timeout: params.timeout || this.options.defaultTimeout,
       metadata: params.metadata,
-    })
+    });
 
-    return this.waitForResponse<DecisionRequest<TOptions>, TOptions>(request)
+    return this.waitForResponse<DecisionRequest<TOptions>, TOptions>(request);
   }
 
   /**
@@ -335,17 +335,17 @@ export class HumanManager {
    * ```
    */
   async review<TContent = unknown>(params: {
-    title: string
-    description?: string
-    content: TContent
-    reviewType?: 'code' | 'content' | 'design' | 'data' | 'other'
-    criteria?: string[]
-    assignee?: string | string[]
-    role?: string
-    team?: string
-    priority?: Priority
-    timeout?: number
-    metadata?: Record<string, unknown>
+    title: string;
+    description?: string;
+    content: TContent;
+    reviewType?: 'code' | 'content' | 'design' | 'data' | 'other';
+    criteria?: string[];
+    assignee?: string | string[];
+    role?: string;
+    team?: string;
+    priority?: Priority;
+    timeout?: number;
+    metadata?: Record<string, unknown>;
   }): Promise<ReviewResponse> {
     const request = await this.store.create<ReviewRequest<TContent>>({
       type: 'review',
@@ -362,9 +362,9 @@ export class HumanManager {
       priority: params.priority || this.options.defaultPriority,
       timeout: params.timeout || this.options.defaultTimeout,
       metadata: params.metadata,
-    })
+    });
 
-    return this.waitForResponse<ReviewRequest<TContent>, ReviewResponse>(request)
+    return this.waitForResponse<ReviewRequest<TContent>, ReviewResponse>(request);
   }
 
   /**
@@ -382,13 +382,13 @@ export class HumanManager {
    * ```
    */
   async notify(params: {
-    type: 'info' | 'warning' | 'error' | 'success'
-    title: string
-    message: string
-    recipient: string | string[]
-    channels?: ('slack' | 'email' | 'sms' | 'web')[]
-    priority?: Priority
-    data?: unknown
+    type: 'info' | 'warning' | 'error' | 'success';
+    title: string;
+    message: string;
+    recipient: string | string[];
+    channels?: ('slack' | 'email' | 'sms' | 'web')[];
+    priority?: Priority;
+    data?: unknown;
   }): Promise<Notification> {
     const notification: Notification = {
       id: `notif_${Date.now()}_${Math.random().toString(36).slice(2)}`,
@@ -400,14 +400,14 @@ export class HumanManager {
       priority: params.priority,
       data: params.data,
       createdAt: new Date(),
-    }
+    };
 
     // In a real implementation, this would:
     // 1. Send the notification via specified channels
     // 2. Track delivery status
     // 3. Handle failures and retries
 
-    return notification
+    return notification;
   }
 
   /**
@@ -425,14 +425,14 @@ export class HumanManager {
    * ```
    */
   async getQueue(params: {
-    name: string
-    description?: string
-    filters?: ReviewQueue['filters']
-    sortBy?: 'createdAt' | 'priority' | 'updatedAt'
-    sortDirection?: 'asc' | 'desc'
-    limit?: number
+    name: string;
+    description?: string;
+    filters?: ReviewQueue['filters'];
+    sortBy?: 'createdAt' | 'priority' | 'updatedAt';
+    sortDirection?: 'asc' | 'desc';
+    limit?: number;
   }): Promise<ReviewQueue> {
-    const items = await this.store.list(params.filters, params.limit)
+    const items = await this.store.list(params.filters, params.limit);
 
     return {
       id: `queue_${Date.now()}`,
@@ -442,45 +442,42 @@ export class HumanManager {
       filters: params.filters,
       sortBy: params.sortBy,
       sortDirection: params.sortDirection,
-    }
+    };
   }
 
   /**
    * Get a request by ID
    */
   async getRequest<T extends HumanRequest = HumanRequest>(id: string): Promise<T | null> {
-    return this.store.get<T>(id)
+    return this.store.get<T>(id);
   }
 
   /**
    * Complete a request with a response
    */
-  async completeRequest<T extends HumanRequest = HumanRequest>(
-    id: string,
-    response: T['response']
-  ): Promise<T> {
-    return this.store.complete<T>(id, response)
+  async completeRequest<T extends HumanRequest = HumanRequest>(id: string, response: T['response']): Promise<T> {
+    return this.store.complete<T>(id, response);
   }
 
   /**
    * Reject a request
    */
   async rejectRequest(id: string, reason: string): Promise<HumanRequest> {
-    return this.store.reject(id, reason)
+    return this.store.reject(id, reason);
   }
 
   /**
    * Escalate a request
    */
   async escalateRequest(id: string, to: string): Promise<HumanRequest> {
-    return this.store.escalate(id, to)
+    return this.store.escalate(id, to);
   }
 
   /**
    * Cancel a request
    */
   async cancelRequest(id: string): Promise<HumanRequest> {
-    return this.store.cancel(id)
+    return this.store.cancel(id);
   }
 
   /**
@@ -488,7 +485,7 @@ export class HumanManager {
    */
   defineGoals(goals: Goals): Goals {
     // In a real implementation, this would persist goals
-    return goals
+    return goals;
   }
 
   /**
@@ -496,7 +493,7 @@ export class HumanManager {
    */
   trackKPIs(kpis: KPIs): KPIs {
     // In a real implementation, this would persist KPIs
-    return kpis
+    return kpis;
   }
 
   /**
@@ -504,22 +501,22 @@ export class HumanManager {
    */
   defineOKRs(okrs: OKRs): OKRs {
     // In a real implementation, this would persist OKRs
-    return okrs
+    return okrs;
   }
 
   /**
    * Create an approval workflow
    */
   createWorkflow(workflow: ApprovalWorkflow): ApprovalWorkflow {
-    this.workflows.set(workflow.id, workflow)
-    return workflow
+    this.workflows.set(workflow.id, workflow);
+    return workflow;
   }
 
   /**
    * Get a workflow by ID
    */
   getWorkflow(id: string): ApprovalWorkflow | undefined {
-    return this.workflows.get(id)
+    return this.workflows.get(id);
   }
 
   /**
@@ -533,77 +530,71 @@ export class HumanManager {
    *
    * For now, this throws an error to indicate manual completion is needed
    */
-  private async waitForResponse<TRequest extends HumanRequest, TResponse>(
-    request: TRequest
-  ): Promise<TResponse> {
+  private async waitForResponse<TRequest extends HumanRequest, TResponse>(request: TRequest): Promise<TResponse> {
     // Check if there's a timeout
     if (request.timeout && request.timeout > 0) {
       // Set up timeout handler
       const timeoutPromise = new Promise<never>((_, reject) => {
         setTimeout(() => {
-          reject(new Error(`Request ${request.id} timed out after ${request.timeout}ms`))
-        }, request.timeout)
-      })
+          reject(new Error(`Request ${request.id} timed out after ${request.timeout}ms`));
+        }, request.timeout);
+      });
 
       // Poll for completion
-      const pollPromise = this.pollForCompletion<TRequest, TResponse>(request.id)
+      const pollPromise = this.pollForCompletion<TRequest, TResponse>(request.id);
 
       // Race between timeout and completion
       try {
-        return await Promise.race([pollPromise, timeoutPromise])
+        return await Promise.race([pollPromise, timeoutPromise]);
       } catch (error) {
         // On timeout, escalate if configured
         if (this.options.autoEscalate && request.escalatesTo) {
-          const escalateTo = Array.isArray(request.escalatesTo)
-            ? request.escalatesTo[0]
-            : request.escalatesTo
+          const escalateTo = Array.isArray(request.escalatesTo) ? request.escalatesTo[0] : request.escalatesTo;
           if (escalateTo) {
-            await this.store.escalate(request.id, escalateTo)
+            await this.store.escalate(request.id, escalateTo);
           } else {
-            await this.store.update(request.id, { status: 'timeout' })
+            await this.store.update(request.id, { status: 'timeout' });
           }
         } else {
-          await this.store.update(request.id, { status: 'timeout' })
+          await this.store.update(request.id, { status: 'timeout' });
         }
-        throw error
+        throw error;
       }
     }
 
     // No timeout, just poll indefinitely
-    return this.pollForCompletion<TRequest, TResponse>(request.id)
+    return this.pollForCompletion<TRequest, TResponse>(request.id);
   }
 
   /**
    * Poll for request completion
    */
-  private async pollForCompletion<TRequest extends HumanRequest, TResponse>(
-    requestId: string
-  ): Promise<TResponse> {
+  private async pollForCompletion<TRequest extends HumanRequest, TResponse>(requestId: string): Promise<TResponse> {
     // In a real implementation, use webhooks, WebSockets, or event emitters
     // This is a simplified polling implementation
-    const pollInterval = 1000 // 1 second
+    const pollInterval = 1000; // 1 second
 
     while (true) {
-      const request = await this.store.get<TRequest>(requestId)
+      const request = await this.store.get<TRequest>(requestId);
 
       if (!request) {
-        throw new Error(`Request ${requestId} not found`)
+        throw new Error(`Request ${requestId} not found`);
       }
 
       if (request.status === 'completed' && request.response) {
-        return request.response as TResponse
+        return request.response as TResponse;
       }
 
       if (request.status === 'rejected') {
-        throw new Error(`Request ${requestId} was rejected: ${request.rejectionReason}`)
+        throw new Error(`Request ${requestId} was rejected: ${request.rejectionReason}`);
       }
 
       if (request.status === 'cancelled') {
-        throw new Error(`Request ${requestId} was cancelled`)
+        throw new Error(`Request ${requestId} was cancelled`);
       }
 
       // Wait before polling again
-      await new Promise((resolve) => setTimeout(resolve, pollInterval))
+      await new Promise((resolve) => setTimeout(resolve, pollInterval));
     }
   }
 }
@@ -622,5 +613,5 @@ export class HumanManager {
  * ```
  */
 export function Human(options?: HumanOptions): HumanManager {
-  return new HumanManager(options)
+  return new HumanManager(options);
 }

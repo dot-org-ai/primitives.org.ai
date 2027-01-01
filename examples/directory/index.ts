@@ -15,36 +15,36 @@
  */
 
 // Use any for flexibility - these examples define the ideal API shape
-const Business = (def: any) => def
-const Product = (def: any) => def
-const Service = (def: any) => def
-const Goals = (defs: any[]) => defs
-const Vision = (def: any) => def
-const kpis = (defs: any[]) => defs
-const okrs = (defs: any[]) => defs
-const financials = (def: any) => def
-const Process = (def: any) => def
-const Workflow = (def: any) => def
-const createBusinessRole = (def: any) => def
+const Business = (def: any) => def;
+const Product = (def: any) => def;
+const Service = (def: any) => def;
+const Goals = (defs: any[]) => defs;
+const Vision = (def: any) => def;
+const kpis = (defs: any[]) => defs;
+const okrs = (defs: any[]) => defs;
+const financials = (def: any) => def;
+const Process = (def: any) => def;
+const Workflow = (def: any) => def;
+const createBusinessRole = (def: any) => def;
 
 // Re-export Organization type placeholder
 export interface Organization {
-  id: string
-  name: string
-  settings?: any
-  departments?: any[]
-  teams?: any[]
-  roles?: any[]
-  approvalChains?: any[]
-  routingRules?: any[]
+  id: string;
+  name: string;
+  settings?: any;
+  departments?: any[];
+  teams?: any[];
+  roles?: any[];
+  approvalChains?: any[];
+  routingRules?: any[];
 }
 
 // $ helper placeholder
 const $ = {
   format: (n: number) => `$${n.toLocaleString()}`,
-  growth: (current: number, previous: number) => ((current - previous) / previous * 100).toFixed(1),
-  margin: (revenue: number, cost: number) => ((revenue - cost) / revenue * 100).toFixed(1),
-}
+  growth: (current: number, previous: number) => (((current - previous) / previous) * 100).toFixed(1),
+  margin: (revenue: number, cost: number) => (((revenue - cost) / revenue) * 100).toFixed(1),
+};
 
 // =============================================================================
 // 1. BUSINESS DEFINITION
@@ -104,7 +104,7 @@ export const TechDirectoryBusiness = Business({
       },
     ],
   },
-})
+});
 
 // =============================================================================
 // 2. VISION & GOALS
@@ -113,19 +113,14 @@ export const TechDirectoryBusiness = Business({
 export const TechDirectoryVision = Vision({
   statement: 'Be the most trusted source for software discovery worldwide',
   timeHorizon: '2027',
-  pillars: [
-    'Content Quality',
-    'User Trust',
-    'Vendor Ecosystem',
-    'Data Excellence',
-  ],
+  pillars: ['Content Quality', 'User Trust', 'Vendor Ecosystem', 'Data Excellence'],
   successIndicators: [
     { name: 'Monthly Visitors', target: 10000000 },
     { name: 'Listed Tools', target: 50000 },
     { name: 'Verified Reviews', target: 500000 },
     { name: 'Vendor NPS', target: 50 },
   ],
-})
+});
 
 export const TechDirectoryGoals = Goals([
   {
@@ -168,7 +163,7 @@ export const TechDirectoryGoals = Goals([
     dueDate: new Date('2024-12-31'),
     owner: 'CEO',
   },
-])
+]);
 
 // =============================================================================
 // 3. PRODUCTS & SERVICES
@@ -192,7 +187,7 @@ export const DirectoryPlatform = Product({
     { name: 'Integration Directory', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q3') },
     { name: 'Pricing Intelligence', status: 'planned', priority: 'high', targetDate: new Date('2024-Q4') },
   ],
-})
+});
 
 /**
  * Vendor Products (B2B Revenue)
@@ -202,13 +197,7 @@ export const VendorProducts = {
     name: 'Basic Listing',
     description: 'Free listing with verified profile',
     pricingModel: 'free',
-    features: [
-      'Basic profile',
-      'Logo & description',
-      'Category listing',
-      'User reviews',
-      'Basic analytics',
-    ],
+    features: ['Basic profile', 'Logo & description', 'Category listing', 'User reviews', 'Basic analytics'],
   }),
   premiumListing: Product({
     name: 'Premium Listing',
@@ -230,12 +219,7 @@ export const VendorProducts = {
     description: 'Top visibility in search and categories',
     pricingModel: 'usage-based',
     price: 5, // per click
-    features: [
-      'Category top placement',
-      'Search result boost',
-      'Comparison table feature',
-      'Homepage showcase',
-    ],
+    features: ['Category top placement', 'Search result boost', 'Comparison table feature', 'Homepage showcase'],
   }),
   enterpriseProfile: Product({
     name: 'Enterprise Profile',
@@ -252,7 +236,7 @@ export const VendorProducts = {
       'Dedicated support',
     ],
   }),
-}
+};
 
 /**
  * Affiliate & Lead Services
@@ -261,13 +245,8 @@ export const AffiliateServices = Service({
   name: 'Affiliate Partnerships',
   description: 'Revenue share on qualified leads',
   pricingModel: 'performance-based',
-  deliverables: [
-    'Click tracking',
-    'Conversion attribution',
-    'Monthly reporting',
-    'Dedicated affiliate link',
-  ],
-})
+  deliverables: ['Click tracking', 'Conversion attribution', 'Monthly reporting', 'Dedicated affiliate link'],
+});
 
 // =============================================================================
 // 4. ORGANIZATION & ROLES
@@ -422,7 +401,7 @@ export const TechDirectoryOrg: Organization = {
       assignTo: { roleId: 'vendor-success' },
     },
   ],
-}
+};
 
 // =============================================================================
 // 5. KPIs & METRICS
@@ -544,7 +523,7 @@ export const TechDirectoryKPIs = kpis([
     frequency: 'monthly',
     owner: 'SEO Lead',
   },
-])
+]);
 
 // =============================================================================
 // 6. OKRs
@@ -655,7 +634,7 @@ export const TechDirectoryOKRs = okrs([
       },
     ],
   },
-])
+]);
 
 // =============================================================================
 // 7. PROCESSES
@@ -723,7 +702,7 @@ export const ListingSubmissionProcess = Process({
     { name: 'Approval Rate', target: 85, unit: '%' },
     { name: 'Data Quality Score', target: 90, unit: '%' },
   ],
-})
+});
 
 export const ReviewModerationProcess = Process({
   name: 'Review Moderation',
@@ -779,7 +758,7 @@ export const ReviewModerationProcess = Process({
     { name: 'Moderation Time', target: 2, unit: 'hours' },
     { name: 'Fake Review Detection', target: 99, unit: '%' },
   ],
-})
+});
 
 export const VendorOnboardingProcess = Process({
   name: 'Vendor Onboarding',
@@ -837,7 +816,7 @@ export const VendorOnboardingProcess = Process({
     { name: 'Profile Completion Rate', target: 95, unit: '%' },
     { name: 'Vendor CSAT', target: 90, unit: '%' },
   ],
-})
+});
 
 // =============================================================================
 // 8. WORKFLOWS
@@ -897,7 +876,7 @@ export const NewListingWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const ReviewVerificationWorkflow = Workflow({
   name: 'Review Verification',
@@ -958,7 +937,7 @@ export const ReviewVerificationWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const VendorEngagementWorkflow = Workflow({
   name: 'Vendor Engagement',
@@ -1011,7 +990,7 @@ export const VendorEngagementWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 // =============================================================================
 // 9. FINANCIALS
@@ -1025,7 +1004,7 @@ export const TechDirectoryFinancials = financials({
   interestExpense: 0,
   otherIncome: 30000,
   taxes: 100000,
-})
+});
 
 export const DirectoryMetrics = {
   mrr: 275000,
@@ -1056,7 +1035,7 @@ export const DirectoryMetrics = {
   vendorChurn: 4.5, // %
   cac: 1200,
   ltv: 9500, // 22 months avg
-}
+};
 
 // =============================================================================
 // 10. UTILITY FUNCTIONS
@@ -1072,7 +1051,7 @@ export function getBusinessSummary() {
     okrs: TechDirectoryOKRs,
     financials: TechDirectoryFinancials,
     metrics: DirectoryMetrics,
-  }
+  };
 }
 
 export function getTrafficMetrics() {
@@ -1081,7 +1060,7 @@ export function getTrafficMetrics() {
     organic: `${((DirectoryMetrics.visitors.organic / DirectoryMetrics.visitors.monthly) * 100).toFixed(0)}%`,
     pagesPerSession: DirectoryMetrics.visitors.pagesPerSession,
     bounceRate: `${DirectoryMetrics.visitors.bounceRate}%`,
-  }
+  };
 }
 
 export function getVendorMetrics() {
@@ -1091,7 +1070,7 @@ export function getVendorMetrics() {
     conversionRate: `${DirectoryMetrics.vendors.conversionRate}%`,
     mrr: $.format(DirectoryMetrics.mrr),
     arpu: $.format(DirectoryMetrics.arpu),
-  }
+  };
 }
 
 export default {
@@ -1115,4 +1094,4 @@ export default {
   },
   financials: TechDirectoryFinancials,
   metrics: DirectoryMetrics,
-}
+};

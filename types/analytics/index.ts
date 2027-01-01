@@ -7,16 +7,7 @@
  * @module analytics
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Metric - Metric Definition
@@ -25,17 +16,17 @@ import type {
 /**
  * Metric type.
  */
-export type MetricType = 'count' | 'sum' | 'average' | 'min' | 'max' | 'ratio' | 'percentage' | 'custom'
+export type MetricType = 'count' | 'sum' | 'average' | 'min' | 'max' | 'ratio' | 'percentage' | 'custom';
 
 /**
  * Aggregation type.
  */
-export type AggregationType = 'sum' | 'count' | 'avg' | 'min' | 'max' | 'median' | 'percentile' | 'distinct_count'
+export type AggregationType = 'sum' | 'count' | 'avg' | 'min' | 'max' | 'median' | 'percentile' | 'distinct_count';
 
 /**
  * Time granularity for metrics.
  */
-export type TimeGranularity = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year'
+export type TimeGranularity = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 /**
  * Metric definition for tracking KPIs and measurements.
@@ -64,87 +55,87 @@ export type TimeGranularity = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'qu
  */
 export interface Metric {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Metric name */
-  name: string
+  name: string;
 
   /** Metric type */
-  type: MetricType
+  type: MetricType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Unit of measurement */
-  unit?: string
+  unit?: string;
 
   /** Aggregation method */
-  aggregation: AggregationType
+  aggregation: AggregationType;
 
   /** Calculation formula/expression */
-  formula?: string
+  formula?: string;
 
   /** SQL query (if applicable) */
-  query?: string
+  query?: string;
 
   /** Source dataset ID */
-  datasetId?: string
+  datasetId?: string;
 
   /** Dimension IDs for slicing */
-  dimensionIds?: string[]
+  dimensionIds?: string[];
 
   /** Filter conditions */
-  filters?: Record<string, unknown>
+  filters?: Record<string, unknown>;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Display format */
   format?: {
-    decimals?: number
-    prefix?: string
-    suffix?: string
-    compact?: boolean
-  }
+    decimals?: number;
+    prefix?: string;
+    suffix?: string;
+    compact?: boolean;
+  };
 
   /** Target/goal value */
-  target?: number
+  target?: number;
 
   /** Threshold configuration */
   thresholds?: {
-    critical?: number
-    warning?: number
-    good?: number
-  }
+    critical?: number;
+    warning?: number;
+    good?: number;
+  };
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Is this a critical metric? */
-  isCritical?: boolean
+  isCritical?: boolean;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MetricInput = Input<Metric>
-export type MetricOutput = Output<Metric>
+export type MetricInput = Input<Metric>;
+export type MetricOutput = Output<Metric>;
 
 // =============================================================================
 // MetricValue - Metric Data Point
@@ -168,45 +159,45 @@ export type MetricOutput = Output<Metric>
  */
 export interface MetricValue {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Metric ID */
-  metricId: string
+  metricId: string;
 
   /** Measured value */
-  value: number
+  value: number;
 
   /** Timestamp of measurement */
-  timestamp: Date
+  timestamp: Date;
 
   /** Dimension values */
-  dimensions?: Record<string, string | number>
+  dimensions?: Record<string, string | number>;
 
   /** Additional context */
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MetricValueInput = Input<MetricValue>
-export type MetricValueOutput = Output<MetricValue>
+export type MetricValueInput = Input<MetricValue>;
+export type MetricValueOutput = Output<MetricValue>;
 
 // =============================================================================
 // Dimension - Analytics Dimension
@@ -215,7 +206,7 @@ export type MetricValueOutput = Output<MetricValue>
 /**
  * Dimension type.
  */
-export type DimensionType = 'string' | 'number' | 'date' | 'boolean' | 'category' | 'geography'
+export type DimensionType = 'string' | 'number' | 'date' | 'boolean' | 'category' | 'geography';
 
 /**
  * A dimension for slicing and dicing data.
@@ -235,51 +226,51 @@ export type DimensionType = 'string' | 'number' | 'date' | 'boolean' | 'category
  */
 export interface Dimension {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Dimension name */
-  name: string
+  name: string;
 
   /** Dimension type */
-  type: DimensionType
+  type: DimensionType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Column/field name in dataset */
-  fieldName?: string
+  fieldName?: string;
 
   /** Possible values (for categories) */
-  values?: string[]
+  values?: string[];
 
   /** Hierarchical parent dimension ID */
-  parentDimensionId?: string
+  parentDimensionId?: string;
 
   /** Sort order */
-  sortOrder?: number
+  sortOrder?: number;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DimensionInput = Input<Dimension>
-export type DimensionOutput = Output<Dimension>
+export type DimensionInput = Input<Dimension>;
+export type DimensionOutput = Output<Dimension>;
 
 // =============================================================================
 // Measure - Analytics Measure
@@ -303,52 +294,52 @@ export type DimensionOutput = Output<Dimension>
  */
 export interface Measure {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Measure name */
-  name: string
+  name: string;
 
   /** Aggregation type */
-  aggregation: AggregationType
+  aggregation: AggregationType;
 
   /** Field name in dataset */
-  fieldName: string
+  fieldName: string;
 
   /** Source dataset ID */
-  datasetId: string
+  datasetId: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Display format */
   format?: {
-    decimals?: number
-    prefix?: string
-    suffix?: string
-  }
+    decimals?: number;
+    prefix?: string;
+    suffix?: string;
+  };
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MeasureInput = Input<Measure>
-export type MeasureOutput = Output<Measure>
+export type MeasureInput = Input<Measure>;
+export type MeasureOutput = Output<Measure>;
 
 // =============================================================================
 // Dashboard - Analytics Dashboard
@@ -357,12 +348,12 @@ export type MeasureOutput = Output<Measure>
 /**
  * Dashboard visibility.
  */
-export type DashboardVisibility = 'private' | 'shared' | 'public'
+export type DashboardVisibility = 'private' | 'shared' | 'public';
 
 /**
  * Dashboard layout type.
  */
-export type DashboardLayout = 'grid' | 'freeform' | 'responsive'
+export type DashboardLayout = 'grid' | 'freeform' | 'responsive';
 
 /**
  * Analytics dashboard for visualizing metrics.
@@ -384,80 +375,80 @@ export type DashboardLayout = 'grid' | 'freeform' | 'responsive'
  */
 export interface Dashboard {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Dashboard name */
-  name: string
+  name: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Layout type */
-  layout: DashboardLayout
+  layout: DashboardLayout;
 
   /** Visibility setting */
-  visibility: DashboardVisibility
+  visibility: DashboardVisibility;
 
   /** Widget IDs in order */
-  widgetIds?: string[]
+  widgetIds?: string[];
 
   /** Layout configuration */
   layoutConfig?: {
-    columns?: number
-    rowHeight?: number
-    margins?: { x: number; y: number }
-  }
+    columns?: number;
+    rowHeight?: number;
+    margins?: { x: number; y: number };
+  };
 
   /** Time range */
   timeRange?: {
-    from?: Date
-    to?: Date
-    relative?: string
-  }
+    from?: Date;
+    to?: Date;
+    relative?: string;
+  };
 
   /** Auto-refresh interval (seconds) */
-  refreshInterval?: number
+  refreshInterval?: number;
 
   /** Filters applied to all widgets */
-  globalFilters?: Record<string, unknown>
+  globalFilters?: Record<string, unknown>;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Shared with user/team IDs */
-  sharedWith?: string[]
+  sharedWith?: string[];
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Is this dashboard favorited? */
-  isFavorite?: boolean
+  isFavorite?: boolean;
 
   /** View count */
-  viewCount?: number
+  viewCount?: number;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DashboardInput = Input<Dashboard>
-export type DashboardOutput = Output<Dashboard>
+export type DashboardInput = Input<Dashboard>;
+export type DashboardOutput = Output<Dashboard>;
 
 // =============================================================================
 // DashboardWidget - Dashboard Widget
@@ -478,7 +469,7 @@ export type WidgetType =
   | 'gauge'
   | 'funnel'
   | 'heatmap'
-  | 'custom'
+  | 'custom';
 
 /**
  * A widget on a dashboard.
@@ -499,72 +490,72 @@ export type WidgetType =
  */
 export interface DashboardWidget {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Dashboard ID */
-  dashboardId: string
+  dashboardId: string;
 
   /** Widget type */
-  type: WidgetType
+  type: WidgetType;
 
   /** Widget title */
-  title: string
+  title: string;
 
   /** Widget description */
-  description?: string
+  description?: string;
 
   /** Metric IDs to display */
-  metricIds?: string[]
+  metricIds?: string[];
 
   /** Query ID (alternative to metrics) */
-  queryId?: string
+  queryId?: string;
 
   /** Chart ID (alternative to metrics) */
-  chartId?: string
+  chartId?: string;
 
   /** Position and size */
   position?: {
-    x: number
-    y: number
-    w: number
-    h: number
-  }
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  };
 
   /** Widget-specific configuration */
   config?: {
-    colors?: string[]
-    showLegend?: boolean
-    showAxes?: boolean
-    comparison?: 'previous_period' | 'year_over_year'
-    goal?: number
-    [key: string]: unknown
-  }
+    colors?: string[];
+    showLegend?: boolean;
+    showAxes?: boolean;
+    comparison?: 'previous_period' | 'year_over_year';
+    goal?: number;
+    [key: string]: unknown;
+  };
 
   /** Widget filters */
-  filters?: Record<string, unknown>
+  filters?: Record<string, unknown>;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DashboardWidgetInput = Input<DashboardWidget>
-export type DashboardWidgetOutput = Output<DashboardWidget>
+export type DashboardWidgetInput = Input<DashboardWidget>;
+export type DashboardWidgetOutput = Output<DashboardWidget>;
 
 // =============================================================================
 // Report - Scheduled Report
@@ -573,17 +564,17 @@ export type DashboardWidgetOutput = Output<DashboardWidget>
 /**
  * Report format.
  */
-export type ReportFormat = 'pdf' | 'excel' | 'csv' | 'html' | 'json'
+export type ReportFormat = 'pdf' | 'excel' | 'csv' | 'html' | 'json';
 
 /**
  * Report frequency.
  */
-export type ReportFrequency = 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'quarterly'
+export type ReportFrequency = 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'quarterly';
 
 /**
  * Report status.
  */
-export type ReportStatus = 'draft' | 'active' | 'paused' | 'archived'
+export type ReportStatus = 'draft' | 'active' | 'paused' | 'archived';
 
 /**
  * Scheduled or on-demand report.
@@ -607,88 +598,88 @@ export type ReportStatus = 'draft' | 'active' | 'paused' | 'archived'
  */
 export interface Report {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Report name */
-  name: string
+  name: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Report frequency */
-  frequency: ReportFrequency
+  frequency: ReportFrequency;
 
   /** Output format */
-  format: ReportFormat
+  format: ReportFormat;
 
   /** Current status */
-  status: ReportStatus
+  status: ReportStatus;
 
   /** Dashboard ID to report on */
-  dashboardId?: string
+  dashboardId?: string;
 
   /** Metric IDs to include */
-  metricIds?: string[]
+  metricIds?: string[];
 
   /** Query IDs to include */
-  queryIds?: string[]
+  queryIds?: string[];
 
   /** Recipient email addresses */
-  recipients?: string[]
+  recipients?: string[];
 
   /** Schedule configuration */
   scheduleConfig?: {
-    dayOfWeek?: number
-    dayOfMonth?: number
-    hour?: number
-    minute?: number
-    timezone?: string
-  }
+    dayOfWeek?: number;
+    dayOfMonth?: number;
+    hour?: number;
+    minute?: number;
+    timezone?: string;
+  };
 
   /** Time range for report data */
   timeRange?: {
-    from?: Date
-    to?: Date
-    relative?: string
-  }
+    from?: Date;
+    to?: Date;
+    relative?: string;
+  };
 
   /** Filters for report data */
-  filters?: Record<string, unknown>
+  filters?: Record<string, unknown>;
 
   /** Template ID */
-  templateId?: string
+  templateId?: string;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Last run timestamp */
-  lastRunAt?: Date
+  lastRunAt?: Date;
 
   /** Next scheduled run */
-  nextRunAt?: Date
+  nextRunAt?: Date;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReportInput = Input<Report>
-export type ReportOutput = Output<Report>
+export type ReportInput = Input<Report>;
+export type ReportOutput = Output<Report>;
 
 // =============================================================================
 // ReportSchedule - Report Schedule Record
@@ -697,7 +688,7 @@ export type ReportOutput = Output<Report>
 /**
  * Run status.
  */
-export type RunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type RunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 /**
  * A scheduled report execution record.
@@ -719,57 +710,57 @@ export type RunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancel
  */
 export interface ReportSchedule {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Report ID */
-  reportId: string
+  reportId: string;
 
   /** Execution status */
-  status: RunStatus
+  status: RunStatus;
 
   /** Scheduled time */
-  scheduledAt: Date
+  scheduledAt: Date;
 
   /** Actual start time */
-  startedAt?: Date
+  startedAt?: Date;
 
   /** Completion time */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Output file URL */
-  outputUrl?: string
+  outputUrl?: string;
 
   /** File size (bytes) */
-  fileSize?: number
+  fileSize?: number;
 
   /** Error message (if failed) */
-  error?: string
+  error?: string;
 
   /** Recipients who received this */
-  recipients?: string[]
+  recipients?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReportScheduleInput = Input<ReportSchedule>
-export type ReportScheduleOutput = Output<ReportSchedule>
+export type ReportScheduleInput = Input<ReportSchedule>;
+export type ReportScheduleOutput = Output<ReportSchedule>;
 
 // =============================================================================
 // Chart - Chart Configuration
@@ -778,19 +769,7 @@ export type ReportScheduleOutput = Output<ReportSchedule>
 /**
  * Chart type.
  */
-export type ChartType =
-  | 'line'
-  | 'bar'
-  | 'column'
-  | 'area'
-  | 'pie'
-  | 'donut'
-  | 'scatter'
-  | 'bubble'
-  | 'heatmap'
-  | 'funnel'
-  | 'gauge'
-  | 'table'
+export type ChartType = 'line' | 'bar' | 'column' | 'area' | 'pie' | 'donut' | 'scatter' | 'bubble' | 'heatmap' | 'funnel' | 'gauge' | 'table';
 
 /**
  * A reusable chart configuration.
@@ -815,67 +794,67 @@ export type ChartType =
  */
 export interface Chart {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Chart name */
-  name: string
+  name: string;
 
   /** Chart type */
-  type: ChartType
+  type: ChartType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Query ID for data */
-  queryId?: string
+  queryId?: string;
 
   /** Dataset ID (alternative to query) */
-  datasetId?: string
+  datasetId?: string;
 
   /** Metric IDs (alternative to query) */
-  metricIds?: string[]
+  metricIds?: string[];
 
   /** Chart configuration */
   config?: {
-    xAxis?: string
-    yAxis?: string | string[]
-    colors?: string[]
-    showLegend?: boolean
-    showAxes?: boolean
-    stacked?: boolean
-    smooth?: boolean
-    goal?: number
-    [key: string]: unknown
-  }
+    xAxis?: string;
+    yAxis?: string | string[];
+    colors?: string[];
+    showLegend?: boolean;
+    showAxes?: boolean;
+    stacked?: boolean;
+    smooth?: boolean;
+    goal?: number;
+    [key: string]: unknown;
+  };
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ChartInput = Input<Chart>
-export type ChartOutput = Output<Chart>
+export type ChartInput = Input<Chart>;
+export type ChartOutput = Output<Chart>;
 
 // =============================================================================
 // Query - Saved Query
@@ -884,7 +863,7 @@ export type ChartOutput = Output<Chart>
 /**
  * Query language/type.
  */
-export type QueryLanguage = 'sql' | 'graphql' | 'mongodb' | 'elasticsearch' | 'custom'
+export type QueryLanguage = 'sql' | 'graphql' | 'mongodb' | 'elasticsearch' | 'custom';
 
 /**
  * A saved query for analytics.
@@ -905,77 +884,77 @@ export type QueryLanguage = 'sql' | 'graphql' | 'mongodb' | 'elasticsearch' | 'c
  */
 export interface Query {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Query name */
-  name: string
+  name: string;
 
   /** Query language */
-  language: QueryLanguage
+  language: QueryLanguage;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Query string */
-  query: string
+  query: string;
 
   /** Source dataset ID */
-  datasetId?: string
+  datasetId?: string;
 
   /** Query parameters */
   parameters?: Array<{
-    name: string
-    type: string
-    defaultValue?: unknown
-    required?: boolean
-  }>
+    name: string;
+    type: string;
+    defaultValue?: unknown;
+    required?: boolean;
+  }>;
 
   /** Result schema */
   schema?: Array<{
-    name: string
-    type: string
-  }>
+    name: string;
+    type: string;
+  }>;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Is this query verified/trusted? */
-  isVerified?: boolean
+  isVerified?: boolean;
 
   /** Last run timestamp */
-  lastRunAt?: Date
+  lastRunAt?: Date;
 
   /** Execution count */
-  runCount?: number
+  runCount?: number;
 
   /** Average execution time (ms) */
-  avgExecutionTime?: number
+  avgExecutionTime?: number;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type QueryInput = Input<Query>
-export type QueryOutput = Output<Query>
+export type QueryInput = Input<Query>;
+export type QueryOutput = Output<Query>;
 
 // =============================================================================
 // Dataset - Data Source/Table
@@ -984,12 +963,12 @@ export type QueryOutput = Output<Query>
 /**
  * Dataset type.
  */
-export type DatasetType = 'table' | 'view' | 'materialized_view' | 'external' | 'virtual'
+export type DatasetType = 'table' | 'view' | 'materialized_view' | 'external' | 'virtual';
 
 /**
  * Update frequency.
  */
-export type UpdateFrequency = 'realtime' | 'streaming' | 'batch' | 'scheduled' | 'manual'
+export type UpdateFrequency = 'realtime' | 'streaming' | 'batch' | 'scheduled' | 'manual';
 
 /**
  * A dataset/table in the analytics system.
@@ -1016,79 +995,79 @@ export type UpdateFrequency = 'realtime' | 'streaming' | 'batch' | 'scheduled' |
  */
 export interface Dataset {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Dataset name */
-  name: string
+  name: string;
 
   /** Dataset type */
-  type: DatasetType
+  type: DatasetType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Data source ID */
-  dataSourceId?: string
+  dataSourceId?: string;
 
   /** Table/collection name */
-  tableName?: string
+  tableName?: string;
 
   /** Schema definition */
   schema?: Array<{
-    name: string
-    type: string
-    description?: string
-    isPrimaryKey?: boolean
-    isNullable?: boolean
-  }>
+    name: string;
+    type: string;
+    description?: string;
+    isPrimaryKey?: boolean;
+    isNullable?: boolean;
+  }>;
 
   /** Row count */
-  rowCount?: number
+  rowCount?: number;
 
   /** Data size (bytes) */
-  dataSize?: number
+  dataSize?: number;
 
   /** Update frequency */
-  updateFrequency?: UpdateFrequency
+  updateFrequency?: UpdateFrequency;
 
   /** Last updated timestamp */
-  lastUpdatedAt?: Date
+  lastUpdatedAt?: Date;
 
   /** Partition configuration */
   partitioning?: {
-    type: 'range' | 'hash' | 'list'
-    column: string
-    interval?: string
-  }
+    type: 'range' | 'hash' | 'list';
+    column: string;
+    interval?: string;
+  };
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DatasetInput = Input<Dataset>
-export type DatasetOutput = Output<Dataset>
+export type DatasetInput = Input<Dataset>;
+export type DatasetOutput = Output<Dataset>;
 
 // =============================================================================
 // DataSource - External Data Connection
@@ -1108,12 +1087,12 @@ export type DataSourceType =
   | 'elasticsearch'
   | 's3'
   | 'api'
-  | 'custom'
+  | 'custom';
 
 /**
  * Connection status.
  */
-export type ConnectionStatus = 'connected' | 'disconnected' | 'error' | 'testing'
+export type ConnectionStatus = 'connected' | 'disconnected' | 'error' | 'testing';
 
 /**
  * An external data source connection.
@@ -1138,67 +1117,67 @@ export type ConnectionStatus = 'connected' | 'disconnected' | 'error' | 'testing
  */
 export interface DataSource {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Data source name */
-  name: string
+  name: string;
 
   /** Data source type */
-  type: DataSourceType
+  type: DataSourceType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Connection status */
-  status: ConnectionStatus
+  status: ConnectionStatus;
 
   /** Connection configuration */
   config?: {
-    host?: string
-    port?: number
-    database?: string
-    username?: string
-    ssl?: boolean
-    [key: string]: unknown
-  }
+    host?: string;
+    port?: number;
+    database?: string;
+    username?: string;
+    ssl?: boolean;
+    [key: string]: unknown;
+  };
 
   /** Credentials reference (encrypted) */
-  credentialsId?: string
+  credentialsId?: string;
 
   /** Last connection test */
-  lastTestedAt?: Date
+  lastTestedAt?: Date;
 
   /** Last sync timestamp */
-  lastSyncedAt?: Date
+  lastSyncedAt?: Date;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DataSourceInput = Input<DataSource>
-export type DataSourceOutput = Output<DataSource>
+export type DataSourceInput = Input<DataSource>;
+export type DataSourceOutput = Output<DataSource>;
 
 // =============================================================================
 // ETLJob - ETL/Data Pipeline Job
@@ -1207,12 +1186,12 @@ export type DataSourceOutput = Output<DataSource>
 /**
  * ETL job type.
  */
-export type ETLJobType = 'extract' | 'transform' | 'load' | 'full_pipeline'
+export type ETLJobType = 'extract' | 'transform' | 'load' | 'full_pipeline';
 
 /**
  * ETL status.
  */
-export type ETLStatus = 'idle' | 'scheduled' | 'running' | 'completed' | 'failed' | 'paused'
+export type ETLStatus = 'idle' | 'scheduled' | 'running' | 'completed' | 'failed' | 'paused';
 
 /**
  * An ETL/data pipeline job definition.
@@ -1235,92 +1214,92 @@ export type ETLStatus = 'idle' | 'scheduled' | 'running' | 'completed' | 'failed
  */
 export interface ETLJob {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Job name */
-  name: string
+  name: string;
 
   /** Job type */
-  type: ETLJobType
+  type: ETLJobType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Current status */
-  status: ETLStatus
+  status: ETLStatus;
 
   /** Source data source ID */
-  sourceDataSourceId?: string
+  sourceDataSourceId?: string;
 
   /** Target data source ID */
-  targetDataSourceId?: string
+  targetDataSourceId?: string;
 
   /** Source query/table */
-  sourceQuery?: string
+  sourceQuery?: string;
 
   /** Target table */
-  targetTable?: string
+  targetTable?: string;
 
   /** Schedule (cron expression) */
-  schedule?: string
+  schedule?: string;
 
   /** Transformation IDs to apply */
-  transformations?: string[]
+  transformations?: string[];
 
   /** Job configuration */
   config?: {
-    batchSize?: number
-    parallelism?: number
-    retryAttempts?: number
-    timeout?: number
-    [key: string]: unknown
-  }
+    batchSize?: number;
+    parallelism?: number;
+    retryAttempts?: number;
+    timeout?: number;
+    [key: string]: unknown;
+  };
 
   /** Last run timestamp */
-  lastRunAt?: Date
+  lastRunAt?: Date;
 
   /** Next scheduled run */
-  nextRunAt?: Date
+  nextRunAt?: Date;
 
   /** Run count */
-  runCount?: number
+  runCount?: number;
 
   /** Success rate (0-1) */
-  successRate?: number
+  successRate?: number;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Is job enabled? */
-  isEnabled?: boolean
+  isEnabled?: boolean;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    airflow?: string
-    prefect?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    airflow?: string;
+    prefect?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ETLJobInput = Input<ETLJob>
-export type ETLJobOutput = Output<ETLJob>
+export type ETLJobInput = Input<ETLJob>;
+export type ETLJobOutput = Output<ETLJob>;
 
 // =============================================================================
 // ETLRun - ETL Run Record
@@ -1346,69 +1325,69 @@ export type ETLJobOutput = Output<ETLJob>
  */
 export interface ETLRun {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** ETL job ID */
-  jobId: string
+  jobId: string;
 
   /** Run status */
-  status: RunStatus
+  status: RunStatus;
 
   /** Start time */
-  startedAt: Date
+  startedAt: Date;
 
   /** Completion time */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Duration (seconds) */
-  duration?: number
+  duration?: number;
 
   /** Records processed */
-  recordsProcessed?: number
+  recordsProcessed?: number;
 
   /** Records failed */
-  recordsFailed?: number
+  recordsFailed?: number;
 
   /** Bytes processed */
-  bytesProcessed?: number
+  bytesProcessed?: number;
 
   /** Error message (if failed) */
-  error?: string
+  error?: string;
 
   /** Error stack trace */
-  errorStack?: string
+  errorStack?: string;
 
   /** Run logs */
   logs?: Array<{
-    timestamp: Date
-    level: 'debug' | 'info' | 'warn' | 'error'
-    message: string
-  }>
+    timestamp: Date;
+    level: 'debug' | 'info' | 'warn' | 'error';
+    message: string;
+  }>;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    airflow?: string
-    prefect?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    airflow?: string;
+    prefect?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ETLRunInput = Input<ETLRun>
-export type ETLRunOutput = Output<ETLRun>
+export type ETLRunInput = Input<ETLRun>;
+export type ETLRunOutput = Output<ETLRun>;
 
 // =============================================================================
 // Transformation - Data Transformation
@@ -1417,16 +1396,7 @@ export type ETLRunOutput = Output<ETLRun>
 /**
  * Transformation type.
  */
-export type TransformationType =
-  | 'filter'
-  | 'map'
-  | 'aggregate'
-  | 'join'
-  | 'pivot'
-  | 'unpivot'
-  | 'normalize'
-  | 'denormalize'
-  | 'custom'
+export type TransformationType = 'filter' | 'map' | 'aggregate' | 'join' | 'pivot' | 'unpivot' | 'normalize' | 'denormalize' | 'custom';
 
 /**
  * A data transformation definition.
@@ -1446,69 +1416,69 @@ export type TransformationType =
  */
 export interface Transformation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Transformation name */
-  name: string
+  name: string;
 
   /** Transformation type */
-  type: TransformationType
+  type: TransformationType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Transformation code/expression */
-  code?: string
+  code?: string;
 
   /** SQL expression (if applicable) */
-  sql?: string
+  sql?: string;
 
   /** Configuration */
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>;
 
   /** Input schema */
   inputSchema?: Array<{
-    name: string
-    type: string
-  }>
+    name: string;
+    type: string;
+  }>;
 
   /** Output schema */
   outputSchema?: Array<{
-    name: string
-    type: string
-  }>
+    name: string;
+    type: string;
+  }>;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Is this transformation verified? */
-  isVerified?: boolean
+  isVerified?: boolean;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TransformationInput = Input<Transformation>
-export type TransformationOutput = Output<Transformation>
+export type TransformationInput = Input<Transformation>;
+export type TransformationOutput = Output<Transformation>;
 
 // =============================================================================
 // Event - Analytics Event (Product Event)
@@ -1517,7 +1487,7 @@ export type TransformationOutput = Output<Transformation>
 /**
  * Event type.
  */
-export type EventType = 'track' | 'page' | 'screen' | 'identify' | 'group' | 'alias'
+export type EventType = 'track' | 'page' | 'screen' | 'identify' | 'group' | 'alias';
 
 /**
  * An analytics event (product event).
@@ -1545,86 +1515,86 @@ export type EventType = 'track' | 'page' | 'screen' | 'identify' | 'group' | 'al
  */
 export interface Event {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Event type */
-  type: EventType
+  type: EventType;
 
   /** Event name */
-  name: string
+  name: string;
 
   /** User ID */
-  userId?: string
+  userId?: string;
 
   /** Anonymous ID */
-  anonymousId?: string
+  anonymousId?: string;
 
   /** Session ID */
-  sessionId?: string
+  sessionId?: string;
 
   /** Event timestamp */
-  timestamp: Date
+  timestamp: Date;
 
   /** Event properties */
-  properties?: Record<string, unknown>
+  properties?: Record<string, unknown>;
 
   /** User traits (for identify events) */
-  traits?: Record<string, unknown>
+  traits?: Record<string, unknown>;
 
   /** Context information */
   context?: {
-    ip?: string
-    userAgent?: string
-    locale?: string
-    timezone?: string
+    ip?: string;
+    userAgent?: string;
+    locale?: string;
+    timezone?: string;
     page?: {
-      url?: string
-      path?: string
-      referrer?: string
-      title?: string
-    }
+      url?: string;
+      path?: string;
+      referrer?: string;
+      title?: string;
+    };
     device?: {
-      type?: string
-      manufacturer?: string
-      model?: string
-    }
+      type?: string;
+      manufacturer?: string;
+      model?: string;
+    };
     os?: {
-      name?: string
-      version?: string
-    }
+      name?: string;
+      version?: string;
+    };
     app?: {
-      name?: string
-      version?: string
-      build?: string
-    }
-    [key: string]: unknown
-  }
+      name?: string;
+      version?: string;
+      build?: string;
+    };
+    [key: string]: unknown;
+  };
 
   /** Event property IDs */
-  eventPropertyIds?: string[]
+  eventPropertyIds?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    heap?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    heap?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EventInput = Input<Event>
-export type EventOutput = Output<Event>
+export type EventInput = Input<Event>;
+export type EventOutput = Output<Event>;
 
 // =============================================================================
 // EventProperty - Event Property Definition
@@ -1633,7 +1603,7 @@ export type EventOutput = Output<Event>
 /**
  * Property data type.
  */
-export type PropertyDataType = 'string' | 'number' | 'boolean' | 'date' | 'object' | 'array'
+export type PropertyDataType = 'string' | 'number' | 'boolean' | 'date' | 'object' | 'array';
 
 /**
  * An event property definition.
@@ -1653,50 +1623,50 @@ export type PropertyDataType = 'string' | 'number' | 'boolean' | 'date' | 'objec
  */
 export interface EventProperty {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Property name */
-  name: string
+  name: string;
 
   /** Data type */
-  dataType: PropertyDataType
+  dataType: PropertyDataType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Possible values (for enums) */
-  possibleValues?: string[]
+  possibleValues?: string[];
 
   /** Is this property required? */
-  isRequired?: boolean
+  isRequired?: boolean;
 
   /** Example value */
-  example?: unknown
+  example?: unknown;
 
   /** Related event names */
-  eventNames?: string[]
+  eventNames?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EventPropertyInput = Input<EventProperty>
-export type EventPropertyOutput = Output<EventProperty>
+export type EventPropertyInput = Input<EventProperty>;
+export type EventPropertyOutput = Output<EventProperty>;
 
 // =============================================================================
 // UserProfile - Analytics User Profile
@@ -1705,7 +1675,7 @@ export type EventPropertyOutput = Output<EventProperty>
 /**
  * User lifecycle stage.
  */
-export type UserLifecycleStage = 'new' | 'active' | 'engaged' | 'power_user' | 'at_risk' | 'dormant' | 'churned'
+export type UserLifecycleStage = 'new' | 'active' | 'engaged' | 'power_user' | 'at_risk' | 'dormant' | 'churned';
 
 /**
  * An analytics user profile.
@@ -1728,78 +1698,78 @@ export type UserLifecycleStage = 'new' | 'active' | 'engaged' | 'power_user' | '
  */
 export interface UserProfile {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId?: string
+  userId?: string;
 
   /** Anonymous ID */
-  anonymousId?: string
+  anonymousId?: string;
 
   /** Email address */
-  email?: string
+  email?: string;
 
   /** Display name */
-  name?: string
+  name?: string;
 
   /** Lifecycle stage */
-  lifecycleStage?: UserLifecycleStage
+  lifecycleStage?: UserLifecycleStage;
 
   /** First seen timestamp */
-  firstSeenAt?: Date
+  firstSeenAt?: Date;
 
   /** Last seen timestamp */
-  lastSeenAt?: Date
+  lastSeenAt?: Date;
 
   /** Total event count */
-  eventCount?: number
+  eventCount?: number;
 
   /** Session count */
-  sessionCount?: number
+  sessionCount?: number;
 
   /** User traits/properties */
-  traits?: Record<string, unknown>
+  traits?: Record<string, unknown>;
 
   /** UTM parameters */
   utm?: {
-    source?: string
-    medium?: string
-    campaign?: string
-    term?: string
-    content?: string
-  }
+    source?: string;
+    medium?: string;
+    campaign?: string;
+    term?: string;
+    content?: string;
+  };
 
   /** Referrer */
-  referrer?: string
+  referrer?: string;
 
   /** Segment IDs */
-  segmentIds?: string[]
+  segmentIds?: string[];
 
   /** Cohort IDs */
-  cohortIds?: string[]
+  cohortIds?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    intercom?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    intercom?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type UserProfileInput = Input<UserProfile>
-export type UserProfileOutput = Output<UserProfile>
+export type UserProfileInput = Input<UserProfile>;
+export type UserProfileOutput = Output<UserProfile>;
 
 // =============================================================================
 // Segment - User/Data Segment
@@ -1808,7 +1778,7 @@ export type UserProfileOutput = Output<UserProfile>
 /**
  * Segment type.
  */
-export type SegmentType = 'static' | 'dynamic' | 'behavioral' | 'demographic'
+export type SegmentType = 'static' | 'dynamic' | 'behavioral' | 'demographic';
 
 /**
  * A user or data segment.
@@ -1833,67 +1803,67 @@ export type SegmentType = 'static' | 'dynamic' | 'behavioral' | 'demographic'
  */
 export interface Segment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Segment name */
-  name: string
+  name: string;
 
   /** Segment type */
-  type: SegmentType
+  type: SegmentType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Segment conditions/filters */
   conditions?: {
     all?: Array<{
-      property: string
-      operator: string
-      value: unknown
-    }>
+      property: string;
+      operator: string;
+      value: unknown;
+    }>;
     any?: Array<{
-      property: string
-      operator: string
-      value: unknown
-    }>
-  }
+      property: string;
+      operator: string;
+      value: unknown;
+    }>;
+  };
 
   /** Static user IDs (for static segments) */
-  userIds?: string[]
+  userIds?: string[];
 
   /** User count */
-  userCount?: number
+  userCount?: number;
 
   /** Last computed timestamp */
-  lastComputedAt?: Date
+  lastComputedAt?: Date;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SegmentInput = Input<Segment>
-export type SegmentOutput = Output<Segment>
+export type SegmentInput = Input<Segment>;
+export type SegmentOutput = Output<Segment>;
 
 // =============================================================================
 // Cohort - User Cohort
@@ -1902,7 +1872,7 @@ export type SegmentOutput = Output<Segment>
 /**
  * Cohort type.
  */
-export type CohortType = 'acquisition' | 'behavioral' | 'custom'
+export type CohortType = 'acquisition' | 'behavioral' | 'custom';
 
 /**
  * A user cohort grouped by time or behavior.
@@ -1923,71 +1893,71 @@ export type CohortType = 'acquisition' | 'behavioral' | 'custom'
  */
 export interface Cohort {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Cohort name */
-  name: string
+  name: string;
 
   /** Cohort type */
-  type: CohortType
+  type: CohortType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Cohort start date */
-  startDate?: Date
+  startDate?: Date;
 
   /** Cohort end date */
-  endDate?: Date
+  endDate?: Date;
 
   /** Criteria for cohort membership */
   criteria?: {
-    event?: string
-    property?: string
-    value?: unknown
-    filters?: Record<string, unknown>
-  }
+    event?: string;
+    property?: string;
+    value?: unknown;
+    filters?: Record<string, unknown>;
+  };
 
   /** User count */
-  userCount?: number
+  userCount?: number;
 
   /** User IDs */
-  userIds?: string[]
+  userIds?: string[];
 
   /** Retention data */
   retention?: Array<{
-    period: number
-    rate: number
-    userCount: number
-  }>
+    period: number;
+    rate: number;
+    userCount: number;
+  }>;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CohortInput = Input<Cohort>
-export type CohortOutput = Output<Cohort>
+export type CohortInput = Input<Cohort>;
+export type CohortOutput = Output<Cohort>;
 
 // =============================================================================
 // Funnel - Conversion Funnel
@@ -2011,56 +1981,56 @@ export type CohortOutput = Output<Cohort>
  */
 export interface Funnel {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Funnel name */
-  name: string
+  name: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Funnel step IDs in order */
-  stepIds: string[]
+  stepIds: string[];
 
   /** Time window for completion */
   timeWindow?: {
-    value: number
-    unit: 'minutes' | 'hours' | 'days' | 'weeks'
-  }
+    value: number;
+    unit: 'minutes' | 'hours' | 'days' | 'weeks';
+  };
 
   /** Overall conversion rate (0-1) */
-  conversionRate?: number
+  conversionRate?: number;
 
   /** Filters applied to funnel */
-  filters?: Record<string, unknown>
+  filters?: Record<string, unknown>;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FunnelInput = Input<Funnel>
-export type FunnelOutput = Output<Funnel>
+export type FunnelInput = Input<Funnel>;
+export type FunnelOutput = Output<Funnel>;
 
 // =============================================================================
 // FunnelStep - Funnel Step
@@ -2087,56 +2057,56 @@ export type FunnelOutput = Output<Funnel>
  */
 export interface FunnelStep {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Funnel ID */
-  funnelId: string
+  funnelId: string;
 
   /** Step name */
-  name: string
+  name: string;
 
   /** Step order/position */
-  order: number
+  order: number;
 
   /** Event name for this step */
-  eventName: string
+  eventName: string;
 
   /** Event filters */
-  filters?: Record<string, unknown>
+  filters?: Record<string, unknown>;
 
   /** User count at this step */
-  userCount?: number
+  userCount?: number;
 
   /** Conversion rate to next step (0-1) */
-  conversionRate?: number
+  conversionRate?: number;
 
   /** Dropoff rate from previous step (0-1) */
-  dropoffRate?: number
+  dropoffRate?: number;
 
   /** Average time to next step (seconds) */
-  avgTimeToNext?: number
+  avgTimeToNext?: number;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FunnelStepInput = Input<FunnelStep>
-export type FunnelStepOutput = Output<FunnelStep>
+export type FunnelStepInput = Input<FunnelStep>;
+export type FunnelStepOutput = Output<FunnelStep>;
 
 // =============================================================================
 // Experiment - A/B Experiment
@@ -2145,12 +2115,12 @@ export type FunnelStepOutput = Output<FunnelStep>
 /**
  * Experiment status.
  */
-export type ExperimentStatus = 'draft' | 'running' | 'paused' | 'completed' | 'archived'
+export type ExperimentStatus = 'draft' | 'running' | 'paused' | 'completed' | 'archived';
 
 /**
  * Experiment type.
  */
-export type ExperimentType = 'ab_test' | 'multivariate' | 'feature_flag' | 'personalization'
+export type ExperimentType = 'ab_test' | 'multivariate' | 'feature_flag' | 'personalization';
 
 /**
  * An A/B test or experiment.
@@ -2174,82 +2144,82 @@ export type ExperimentType = 'ab_test' | 'multivariate' | 'feature_flag' | 'pers
  */
 export interface Experiment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Experiment name */
-  name: string
+  name: string;
 
   /** Experiment type */
-  type: ExperimentType
+  type: ExperimentType;
 
   /** Current status */
-  status: ExperimentStatus
+  status: ExperimentStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Hypothesis being tested */
-  hypothesis?: string
+  hypothesis?: string;
 
   /** Variant IDs */
-  variantIds: string[]
+  variantIds: string[];
 
   /** Metric IDs being tracked */
-  metricIds?: string[]
+  metricIds?: string[];
 
   /** Goal metric ID */
-  goalMetricId?: string
+  goalMetricId?: string;
 
   /** Target audience/segment */
-  segmentId?: string
+  segmentId?: string;
 
   /** Traffic allocation (0-1) */
-  trafficAllocation?: number
+  trafficAllocation?: number;
 
   /** Start date */
-  startDate?: Date
+  startDate?: Date;
 
   /** End date */
-  endDate?: Date
+  endDate?: Date;
 
   /** Minimum sample size */
-  minSampleSize?: number
+  minSampleSize?: number;
 
   /** Confidence level required */
-  confidenceLevel?: number
+  confidenceLevel?: number;
 
   /** Winner variant ID */
-  winnerId?: string
+  winnerId?: string;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    optimizely?: string
-    launchdarkly?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    optimizely?: string;
+    launchdarkly?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ExperimentInput = Input<Experiment>
-export type ExperimentOutput = Output<Experiment>
+export type ExperimentInput = Input<Experiment>;
+export type ExperimentOutput = Output<Experiment>;
 
 // =============================================================================
 // ExperimentVariant - Experiment Variant
@@ -2275,52 +2245,52 @@ export type ExperimentOutput = Output<Experiment>
  */
 export interface ExperimentVariant {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Experiment ID */
-  experimentId: string
+  experimentId: string;
 
   /** Variant name */
-  name: string
+  name: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Is this the control variant? */
-  isControl: boolean
+  isControl: boolean;
 
   /** Traffic allocation (0-1) */
-  allocation: number
+  allocation: number;
 
   /** User count */
-  userCount?: number
+  userCount?: number;
 
   /** Variant configuration */
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    optimizely?: string
-    launchdarkly?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    optimizely?: string;
+    launchdarkly?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ExperimentVariantInput = Input<ExperimentVariant>
-export type ExperimentVariantOutput = Output<ExperimentVariant>
+export type ExperimentVariantInput = Input<ExperimentVariant>;
+export type ExperimentVariantOutput = Output<ExperimentVariant>;
 
 // =============================================================================
 // ExperimentResult - Experiment Result
@@ -2329,7 +2299,7 @@ export type ExperimentVariantOutput = Output<ExperimentVariant>
 /**
  * Statistical significance.
  */
-export type StatisticalSignificance = 'not_significant' | 'trending' | 'significant' | 'highly_significant'
+export type StatisticalSignificance = 'not_significant' | 'trending' | 'significant' | 'highly_significant';
 
 /**
  * Results for an experiment variant.
@@ -2353,63 +2323,63 @@ export type StatisticalSignificance = 'not_significant' | 'trending' | 'signific
  */
 export interface ExperimentResult {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Experiment ID */
-  experimentId: string
+  experimentId: string;
 
   /** Variant ID */
-  variantId: string
+  variantId: string;
 
   /** Metric ID */
-  metricId: string
+  metricId: string;
 
   /** Metric value */
-  value: number
+  value: number;
 
   /** Improvement over control */
-  improvement?: number
+  improvement?: number;
 
   /** Statistical significance */
-  significance?: StatisticalSignificance
+  significance?: StatisticalSignificance;
 
   /** P-value */
-  pValue?: number
+  pValue?: number;
 
   /** Confidence interval */
   confidenceInterval?: {
-    lower: number
-    upper: number
-  }
+    lower: number;
+    upper: number;
+  };
 
   /** Sample size */
-  sampleSize?: number
+  sampleSize?: number;
 
   /** Computed timestamp */
-  computedAt?: Date
+  computedAt?: Date;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    optimizely?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    optimizely?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ExperimentResultInput = Input<ExperimentResult>
-export type ExperimentResultOutput = Output<ExperimentResult>
+export type ExperimentResultInput = Input<ExperimentResult>;
+export type ExperimentResultOutput = Output<ExperimentResult>;
 
 // =============================================================================
 // Goal - Analytics Goal
@@ -2418,12 +2388,12 @@ export type ExperimentResultOutput = Output<ExperimentResult>
 /**
  * Goal type.
  */
-export type GoalType = 'event' | 'metric' | 'funnel' | 'revenue'
+export type GoalType = 'event' | 'metric' | 'funnel' | 'revenue';
 
 /**
  * Goal status.
  */
-export type GoalStatus = 'active' | 'achieved' | 'missed' | 'archived'
+export type GoalStatus = 'active' | 'achieved' | 'missed' | 'archived';
 
 /**
  * A business or product goal.
@@ -2446,71 +2416,71 @@ export type GoalStatus = 'active' | 'achieved' | 'missed' | 'archived'
  */
 export interface Goal {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Goal name */
-  name: string
+  name: string;
 
   /** Goal type */
-  type: GoalType
+  type: GoalType;
 
   /** Current status */
-  status: GoalStatus
+  status: GoalStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Target metric ID */
-  metricId?: string
+  metricId?: string;
 
   /** Target event name */
-  eventName?: string
+  eventName?: string;
 
   /** Target funnel ID */
-  funnelId?: string
+  funnelId?: string;
 
   /** Target value */
-  targetValue?: number
+  targetValue?: number;
 
   /** Current value */
-  currentValue?: number
+  currentValue?: number;
 
   /** Progress percentage (0-1) */
-  progress?: number
+  progress?: number;
 
   /** Deadline */
-  deadline?: Date
+  deadline?: Date;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Team/department */
-  team?: string
+  team?: string;
 
   /** Tags for organization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type GoalInput = Input<Goal>
-export type GoalOutput = Output<Goal>
+export type GoalInput = Input<Goal>;
+export type GoalOutput = Output<Goal>;
 
 // =============================================================================
 // Alert - Metric Alert
@@ -2519,17 +2489,17 @@ export type GoalOutput = Output<Goal>
 /**
  * Alert severity.
  */
-export type AlertSeverity = 'info' | 'warning' | 'critical'
+export type AlertSeverity = 'info' | 'warning' | 'critical';
 
 /**
  * Alert status.
  */
-export type AlertStatus = 'active' | 'acknowledged' | 'resolved' | 'muted'
+export type AlertStatus = 'active' | 'acknowledged' | 'resolved' | 'muted';
 
 /**
  * Condition operator.
  */
-export type ConditionOperator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | 'change_gt' | 'change_lt'
+export type ConditionOperator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | 'change_gt' | 'change_lt';
 
 /**
  * A metric alert configuration.
@@ -2554,86 +2524,86 @@ export type ConditionOperator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq' | 'ch
  */
 export interface Alert {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Alert name */
-  name: string
+  name: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Metric ID to monitor */
-  metricId: string
+  metricId: string;
 
   /** Alert condition */
   condition: {
-    operator: ConditionOperator
-    value: number
-    duration?: number
-  }
+    operator: ConditionOperator;
+    value: number;
+    duration?: number;
+  };
 
   /** Alert severity */
-  severity: AlertSeverity
+  severity: AlertSeverity;
 
   /** Current status */
-  status: AlertStatus
+  status: AlertStatus;
 
   /** Notification recipients */
-  recipients?: string[]
+  recipients?: string[];
 
   /** Notification channels */
-  channels?: Array<'email' | 'slack' | 'pagerduty' | 'webhook'>
+  channels?: Array<'email' | 'slack' | 'pagerduty' | 'webhook'>;
 
   /** Webhook URL */
-  webhookUrl?: string
+  webhookUrl?: string;
 
   /** Check frequency (minutes) */
-  checkFrequency?: number
+  checkFrequency?: number;
 
   /** Last triggered timestamp */
-  lastTriggeredAt?: Date
+  lastTriggeredAt?: Date;
 
   /** Trigger count */
-  triggerCount?: number
+  triggerCount?: number;
 
   /** Acknowledged by */
-  acknowledgedBy?: string
+  acknowledgedBy?: string;
 
   /** Acknowledged at */
-  acknowledgedAt?: Date
+  acknowledgedAt?: Date;
 
   /** Resolved at */
-  resolvedAt?: Date
+  resolvedAt?: Date;
 
   /** Muted until */
-  mutedUntil?: Date
+  mutedUntil?: Date;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    pagerduty?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    pagerduty?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AlertInput = Input<Alert>
-export type AlertOutput = Output<Alert>
+export type AlertInput = Input<Alert>;
+export type AlertOutput = Output<Alert>;
 
 // =============================================================================
 // Anomaly - Detected Anomaly
@@ -2642,7 +2612,7 @@ export type AlertOutput = Output<Alert>
 /**
  * Anomaly type.
  */
-export type AnomalyType = 'spike' | 'drop' | 'trend_change' | 'outlier' | 'missing_data'
+export type AnomalyType = 'spike' | 'drop' | 'trend_change' | 'outlier' | 'missing_data';
 
 /**
  * A detected anomaly in metrics.
@@ -2666,63 +2636,63 @@ export type AnomalyType = 'spike' | 'drop' | 'trend_change' | 'outlier' | 'missi
  */
 export interface Anomaly {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Metric ID */
-  metricId: string
+  metricId: string;
 
   /** Anomaly type */
-  type: AnomalyType
+  type: AnomalyType;
 
   /** Severity level */
-  severity: AlertSeverity
+  severity: AlertSeverity;
 
   /** Anomaly timestamp */
-  timestamp: Date
+  timestamp: Date;
 
   /** Expected value */
-  expectedValue?: number
+  expectedValue?: number;
 
   /** Actual value */
-  actualValue?: number
+  actualValue?: number;
 
   /** Deviation from expected */
-  deviation?: number
+  deviation?: number;
 
   /** Confidence score (0-1) */
-  confidence?: number
+  confidence?: number;
 
   /** Explanation/reason */
-  explanation?: string
+  explanation?: string;
 
   /** Is this a false positive? */
-  isFalsePositive?: boolean
+  isFalsePositive?: boolean;
 
   /** Marked as false positive by */
-  falsePositiveMarkedBy?: string
+  falsePositiveMarkedBy?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    amplitude?: string
-    mixpanel?: string
-    segment?: string
-    googleAnalytics?: string
-    datadog?: string
-    [key: string]: string | undefined
-  }
+    amplitude?: string;
+    mixpanel?: string;
+    segment?: string;
+    googleAnalytics?: string;
+    datadog?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AnomalyInput = Input<Anomaly>
-export type AnomalyOutput = Output<Anomaly>
+export type AnomalyInput = Input<Anomaly>;
+export type AnomalyOutput = Output<Anomaly>;
 
 // =============================================================================
 // Actions Interfaces
@@ -2730,319 +2700,319 @@ export type AnomalyOutput = Output<Anomaly>
 
 export interface MetricActions extends CRUDResource<Metric, MetricInput> {
   /** Calculate metric value */
-  calculate: Action<{ id: string; startDate?: Date; endDate?: Date; dimensions?: Record<string, string> }, MetricValue>
+  calculate: Action<{ id: string; startDate?: Date; endDate?: Date; dimensions?: Record<string, string> }, MetricValue>;
 
   /** Get metric values over time */
-  getValues: Action<{ id: string; startDate: Date; endDate: Date; granularity?: TimeGranularity } & ListParams, PaginatedResult<MetricValue>>
+  getValues: Action<{ id: string; startDate: Date; endDate: Date; granularity?: TimeGranularity } & ListParams, PaginatedResult<MetricValue>>;
 
   /** Add target/goal */
-  setTarget: Action<{ id: string; target: number }, Metric>
+  setTarget: Action<{ id: string; target: number }, Metric>;
 
   /** Compare periods */
-  compare: Action<{ id: string; period1: { from: Date; to: Date }; period2: { from: Date; to: Date } }, MetricComparison>
+  compare: Action<{ id: string; period1: { from: Date; to: Date }; period2: { from: Date; to: Date } }, MetricComparison>;
 }
 
 export interface MetricValueActions extends CRUDResource<MetricValue, MetricValueInput> {
   /** Record value */
-  record: Action<MetricValueInput, MetricValue>
+  record: Action<MetricValueInput, MetricValue>;
 
   /** Bulk record values */
-  recordBatch: Action<{ values: MetricValueInput[] }, MetricValue[]>
+  recordBatch: Action<{ values: MetricValueInput[] }, MetricValue[]>;
 }
 
 export interface DimensionActions extends CRUDResource<Dimension, DimensionInput> {
   /** Get dimension values */
-  getValues: Action<{ id: string }, string[]>
+  getValues: Action<{ id: string }, string[]>;
 
   /** Get hierarchy */
-  getHierarchy: Action<{ id: string }, Dimension[]>
+  getHierarchy: Action<{ id: string }, Dimension[]>;
 }
 
 export interface MeasureActions extends CRUDResource<Measure, MeasureInput> {
   /** Calculate measure */
-  calculate: Action<{ id: string; filters?: Record<string, unknown> }, number>
+  calculate: Action<{ id: string; filters?: Record<string, unknown> }, number>;
 }
 
 export interface DashboardActions extends CRUDResource<Dashboard, DashboardInput> {
   /** Clone dashboard */
-  clone: Action<{ id: string; name: string }, Dashboard>
+  clone: Action<{ id: string; name: string }, Dashboard>;
 
   /** Add widget */
-  addWidget: Action<{ id: string; widget: DashboardWidgetInput }, DashboardWidget>
+  addWidget: Action<{ id: string; widget: DashboardWidgetInput }, DashboardWidget>;
 
   /** Remove widget */
-  removeWidget: Action<{ id: string; widgetId: string }, void>
+  removeWidget: Action<{ id: string; widgetId: string }, void>;
 
   /** Reorder widgets */
-  reorderWidgets: Action<{ id: string; widgetIds: string[] }, Dashboard>
+  reorderWidgets: Action<{ id: string; widgetIds: string[] }, Dashboard>;
 
   /** Share with users */
-  share: Action<{ id: string; userIds: string[] }, Dashboard>
+  share: Action<{ id: string; userIds: string[] }, Dashboard>;
 
   /** Unshare */
-  unshare: Action<{ id: string; userIds: string[] }, Dashboard>
+  unshare: Action<{ id: string; userIds: string[] }, Dashboard>;
 
   /** Get snapshot */
-  getSnapshot: Action<{ id: string }, { url: string }>
+  getSnapshot: Action<{ id: string }, { url: string }>;
 }
 
 export interface DashboardWidgetActions extends CRUDResource<DashboardWidget, DashboardWidgetInput> {
   /** Get widget data */
-  getData: Action<{ id: string; timeRange?: { from: Date; to: Date } }, WidgetData>
+  getData: Action<{ id: string; timeRange?: { from: Date; to: Date } }, WidgetData>;
 
   /** Refresh widget */
-  refresh: Action<{ id: string }, DashboardWidget>
+  refresh: Action<{ id: string }, DashboardWidget>;
 }
 
 export interface ReportActions extends CRUDResource<Report, ReportInput> {
   /** Generate report now */
-  generate: Action<{ id: string }, ReportSchedule>
+  generate: Action<{ id: string }, ReportSchedule>;
 
   /** Pause report */
-  pause: Action<{ id: string }, Report>
+  pause: Action<{ id: string }, Report>;
 
   /** Resume report */
-  resume: Action<{ id: string }, Report>
+  resume: Action<{ id: string }, Report>;
 
   /** Send test */
-  sendTest: Action<{ id: string; recipients?: string[] }, void>
+  sendTest: Action<{ id: string; recipients?: string[] }, void>;
 
   /** Get schedules */
-  getSchedules: Action<{ id: string } & ListParams, PaginatedResult<ReportSchedule>>
+  getSchedules: Action<{ id: string } & ListParams, PaginatedResult<ReportSchedule>>;
 }
 
 export interface ReportScheduleActions extends CRUDResource<ReportSchedule, ReportScheduleInput> {
   /** Download report */
-  download: Action<{ id: string }, { url: string; contentType: string }>
+  download: Action<{ id: string }, { url: string; contentType: string }>;
 
   /** Retry failed report */
-  retry: Action<{ id: string }, ReportSchedule>
+  retry: Action<{ id: string }, ReportSchedule>;
 }
 
 export interface ChartActions extends CRUDResource<Chart, ChartInput> {
   /** Get chart data */
-  getData: Action<{ id: string; timeRange?: { from: Date; to: Date }; filters?: Record<string, unknown> }, ChartData>
+  getData: Action<{ id: string; timeRange?: { from: Date; to: Date }; filters?: Record<string, unknown> }, ChartData>;
 
   /** Clone chart */
-  clone: Action<{ id: string; name: string }, Chart>
+  clone: Action<{ id: string; name: string }, Chart>;
 }
 
 export interface QueryActions extends CRUDResource<Query, QueryInput> {
   /** Execute query */
-  execute: Action<{ id: string; parameters?: Record<string, unknown>; limit?: number }, QueryResult>
+  execute: Action<{ id: string; parameters?: Record<string, unknown>; limit?: number }, QueryResult>;
 
   /** Validate query */
-  validate: Action<{ id: string }, { valid: boolean; errors?: string[] }>
+  validate: Action<{ id: string }, { valid: boolean; errors?: string[] }>;
 
   /** Get execution history */
-  getHistory: Action<{ id: string } & ListParams, PaginatedResult<QueryExecution>>
+  getHistory: Action<{ id: string } & ListParams, PaginatedResult<QueryExecution>>;
 
   /** Clone query */
-  clone: Action<{ id: string; name: string }, Query>
+  clone: Action<{ id: string; name: string }, Query>;
 }
 
 export interface DatasetActions extends CRUDResource<Dataset, DatasetInput> {
   /** Preview data */
-  preview: Action<{ id: string; limit?: number }, { rows: unknown[]; schema: Dataset['schema'] }>
+  preview: Action<{ id: string; limit?: number }, { rows: unknown[]; schema: Dataset['schema'] }>;
 
   /** Get statistics */
-  getStats: Action<{ id: string }, DatasetStats>
+  getStats: Action<{ id: string }, DatasetStats>;
 
   /** Refresh dataset */
-  refresh: Action<{ id: string }, Dataset>
+  refresh: Action<{ id: string }, Dataset>;
 
   /** Get lineage */
-  getLineage: Action<{ id: string }, DataLineage>
+  getLineage: Action<{ id: string }, DataLineage>;
 }
 
 export interface DataSourceActions extends CRUDResource<DataSource, DataSourceInput> {
   /** Test connection */
-  test: Action<{ id: string }, { success: boolean; message?: string; latency?: number }>
+  test: Action<{ id: string }, { success: boolean; message?: string; latency?: number }>;
 
   /** Sync schemas */
-  sync: Action<{ id: string }, { datasets: Dataset[] }>
+  sync: Action<{ id: string }, { datasets: Dataset[] }>;
 
   /** Get datasets */
-  getDatasets: Action<{ id: string } & ListParams, PaginatedResult<Dataset>>
+  getDatasets: Action<{ id: string } & ListParams, PaginatedResult<Dataset>>;
 }
 
 export interface ETLJobActions extends CRUDResource<ETLJob, ETLJobInput> {
   /** Run job now */
-  run: Action<{ id: string }, ETLRun>
+  run: Action<{ id: string }, ETLRun>;
 
   /** Enable job */
-  enable: Action<{ id: string }, ETLJob>
+  enable: Action<{ id: string }, ETLJob>;
 
   /** Disable job */
-  disable: Action<{ id: string }, ETLJob>
+  disable: Action<{ id: string }, ETLJob>;
 
   /** Get runs */
-  getRuns: Action<{ id: string } & ListParams, PaginatedResult<ETLRun>>
+  getRuns: Action<{ id: string } & ListParams, PaginatedResult<ETLRun>>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string; from?: Date; to?: Date }, ETLMetrics>
+  getMetrics: Action<{ id: string; from?: Date; to?: Date }, ETLMetrics>;
 }
 
 export interface ETLRunActions extends CRUDResource<ETLRun, ETLRunInput> {
   /** Cancel run */
-  cancel: Action<{ id: string }, ETLRun>
+  cancel: Action<{ id: string }, ETLRun>;
 
   /** Retry run */
-  retry: Action<{ id: string }, ETLRun>
+  retry: Action<{ id: string }, ETLRun>;
 
   /** Get logs */
-  getLogs: Action<{ id: string; limit?: number }, { logs: ETLRun['logs'] }>
+  getLogs: Action<{ id: string; limit?: number }, { logs: ETLRun['logs'] }>;
 }
 
 export interface TransformationActions extends CRUDResource<Transformation, TransformationInput> {
   /** Test transformation */
-  test: Action<{ id: string; sampleData: unknown[] }, { output: unknown[]; errors?: string[] }>
+  test: Action<{ id: string; sampleData: unknown[] }, { output: unknown[]; errors?: string[] }>;
 
   /** Verify transformation */
-  verify: Action<{ id: string }, Transformation>
+  verify: Action<{ id: string }, Transformation>;
 }
 
 export interface EventActions extends CRUDResource<Event, EventInput> {
   /** Track event */
-  track: Action<Omit<EventInput, 'type'> & { type?: EventType }, Event>
+  track: Action<Omit<EventInput, 'type'> & { type?: EventType }, Event>;
 
   /** Identify user */
-  identify: Action<{ userId: string; traits: Record<string, unknown> }, Event>
+  identify: Action<{ userId: string; traits: Record<string, unknown> }, Event>;
 
   /** Get event counts */
-  getCounts: Action<{ name?: string; startDate: Date; endDate: Date; granularity?: TimeGranularity }, EventCounts>
+  getCounts: Action<{ name?: string; startDate: Date; endDate: Date; granularity?: TimeGranularity }, EventCounts>;
 
   /** Get top events */
-  getTop: Action<{ startDate: Date; endDate: Date; limit?: number }, Array<{ name: string; count: number }>>
+  getTop: Action<{ startDate: Date; endDate: Date; limit?: number }, Array<{ name: string; count: number }>>;
 }
 
 export interface EventPropertyActions extends CRUDResource<EventProperty, EventPropertyInput> {
   /** Get property values */
-  getValues: Action<{ id: string; limit?: number }, string[]>
+  getValues: Action<{ id: string; limit?: number }, string[]>;
 }
 
 export interface UserProfileActions extends CRUDResource<UserProfile, UserProfileInput> {
   /** Update traits */
-  updateTraits: Action<{ id: string; traits: Record<string, unknown> }, UserProfile>
+  updateTraits: Action<{ id: string; traits: Record<string, unknown> }, UserProfile>;
 
   /** Get events */
-  getEvents: Action<{ id: string } & ListParams, PaginatedResult<Event>>
+  getEvents: Action<{ id: string } & ListParams, PaginatedResult<Event>>;
 
   /** Get activity timeline */
-  getTimeline: Action<{ id: string; from?: Date; to?: Date }, ActivityTimeline>
+  getTimeline: Action<{ id: string; from?: Date; to?: Date }, ActivityTimeline>;
 
   /** Merge profiles */
-  merge: Action<{ sourceId: string; targetId: string }, UserProfile>
+  merge: Action<{ sourceId: string; targetId: string }, UserProfile>;
 }
 
 export interface SegmentActions extends CRUDResource<Segment, SegmentInput> {
   /** Compute segment */
-  compute: Action<{ id: string }, Segment>
+  compute: Action<{ id: string }, Segment>;
 
   /** Get users */
-  getUsers: Action<{ id: string } & ListParams, PaginatedResult<UserProfile>>
+  getUsers: Action<{ id: string } & ListParams, PaginatedResult<UserProfile>>;
 
   /** Export users */
-  export: Action<{ id: string; format: 'csv' | 'json' }, { url: string }>
+  export: Action<{ id: string; format: 'csv' | 'json' }, { url: string }>;
 }
 
 export interface CohortActions extends CRUDResource<Cohort, CohortInput> {
   /** Compute cohort */
-  compute: Action<{ id: string }, Cohort>
+  compute: Action<{ id: string }, Cohort>;
 
   /** Get users */
-  getUsers: Action<{ id: string } & ListParams, PaginatedResult<UserProfile>>
+  getUsers: Action<{ id: string } & ListParams, PaginatedResult<UserProfile>>;
 
   /** Get retention */
-  getRetention: Action<{ id: string; periods: number }, CohortRetention>
+  getRetention: Action<{ id: string; periods: number }, CohortRetention>;
 }
 
 export interface FunnelActions extends CRUDResource<Funnel, FunnelInput> {
   /** Add step */
-  addStep: Action<{ id: string; step: FunnelStepInput }, FunnelStep>
+  addStep: Action<{ id: string; step: FunnelStepInput }, FunnelStep>;
 
   /** Remove step */
-  removeStep: Action<{ id: string; stepId: string }, void>
+  removeStep: Action<{ id: string; stepId: string }, void>;
 
   /** Reorder steps */
-  reorderSteps: Action<{ id: string; stepIds: string[] }, Funnel>
+  reorderSteps: Action<{ id: string; stepIds: string[] }, Funnel>;
 
   /** Get analysis */
-  getAnalysis: Action<{ id: string; startDate: Date; endDate: Date }, FunnelAnalysis>
+  getAnalysis: Action<{ id: string; startDate: Date; endDate: Date }, FunnelAnalysis>;
 }
 
 export interface FunnelStepActions extends CRUDResource<FunnelStep, FunnelStepInput> {
   /** Get users */
-  getUsers: Action<{ id: string; limit?: number }, string[]>
+  getUsers: Action<{ id: string; limit?: number }, string[]>;
 
   /** Get dropoff reasons */
-  getDropoffReasons: Action<{ id: string }, Array<{ reason: string; count: number }>>
+  getDropoffReasons: Action<{ id: string }, Array<{ reason: string; count: number }>>;
 }
 
 export interface ExperimentActions extends CRUDResource<Experiment, ExperimentInput> {
   /** Start experiment */
-  start: Action<{ id: string }, Experiment>
+  start: Action<{ id: string }, Experiment>;
 
   /** Pause experiment */
-  pause: Action<{ id: string }, Experiment>
+  pause: Action<{ id: string }, Experiment>;
 
   /** Complete experiment */
-  complete: Action<{ id: string; winnerId?: string }, Experiment>
+  complete: Action<{ id: string; winnerId?: string }, Experiment>;
 
   /** Get results */
-  getResults: Action<{ id: string }, ExperimentResult[]>
+  getResults: Action<{ id: string }, ExperimentResult[]>;
 
   /** Assign user to variant */
-  assignUser: Action<{ id: string; userId: string }, { variantId: string }>
+  assignUser: Action<{ id: string; userId: string }, { variantId: string }>;
 }
 
 export interface ExperimentVariantActions extends CRUDResource<ExperimentVariant, ExperimentVariantInput> {
   /** Get users */
-  getUsers: Action<{ id: string } & ListParams, PaginatedResult<string>>
+  getUsers: Action<{ id: string } & ListParams, PaginatedResult<string>>;
 }
 
 export interface ExperimentResultActions extends CRUDResource<ExperimentResult, ExperimentResultInput> {
   /** Compute results */
-  compute: Action<{ experimentId: string; variantId: string; metricId: string }, ExperimentResult>
+  compute: Action<{ experimentId: string; variantId: string; metricId: string }, ExperimentResult>;
 }
 
 export interface GoalActions extends CRUDResource<Goal, GoalInput> {
   /** Update progress */
-  updateProgress: Action<{ id: string }, Goal>
+  updateProgress: Action<{ id: string }, Goal>;
 
   /** Mark as achieved */
-  achieve: Action<{ id: string }, Goal>
+  achieve: Action<{ id: string }, Goal>;
 
   /** Mark as missed */
-  miss: Action<{ id: string }, Goal>
+  miss: Action<{ id: string }, Goal>;
 }
 
 export interface AlertActions extends CRUDResource<Alert, AlertInput> {
   /** Acknowledge alert */
-  acknowledge: Action<{ id: string }, Alert>
+  acknowledge: Action<{ id: string }, Alert>;
 
   /** Resolve alert */
-  resolve: Action<{ id: string }, Alert>
+  resolve: Action<{ id: string }, Alert>;
 
   /** Mute alert */
-  mute: Action<{ id: string; duration?: number }, Alert>
+  mute: Action<{ id: string; duration?: number }, Alert>;
 
   /** Unmute alert */
-  unmute: Action<{ id: string }, Alert>
+  unmute: Action<{ id: string }, Alert>;
 
   /** Test alert */
-  test: Action<{ id: string }, void>
+  test: Action<{ id: string }, void>;
 
   /** Get history */
-  getHistory: Action<{ id: string } & ListParams, PaginatedResult<AlertHistory>>
+  getHistory: Action<{ id: string } & ListParams, PaginatedResult<AlertHistory>>;
 }
 
 export interface AnomalyActions extends CRUDResource<Anomaly, AnomalyInput> {
   /** Mark as false positive */
-  markFalsePositive: Action<{ id: string }, Anomaly>
+  markFalsePositive: Action<{ id: string }, Anomaly>;
 
   /** Get for metric */
-  getForMetric: Action<{ metricId: string; from?: Date; to?: Date } & ListParams, PaginatedResult<Anomaly>>
+  getForMetric: Action<{ metricId: string; from?: Date; to?: Date } & ListParams, PaginatedResult<Anomaly>>;
 }
 
 // =============================================================================
@@ -3050,133 +3020,133 @@ export interface AnomalyActions extends CRUDResource<Anomaly, AnomalyInput> {
 // =============================================================================
 
 export interface MetricComparison {
-  metricId: string
+  metricId: string;
   period1: {
-    from: Date
-    to: Date
-    value: number
-  }
+    from: Date;
+    to: Date;
+    value: number;
+  };
   period2: {
-    from: Date
-    to: Date
-    value: number
-  }
-  change: number
-  changePercent: number
+    from: Date;
+    to: Date;
+    value: number;
+  };
+  change: number;
+  changePercent: number;
 }
 
 export interface WidgetData {
-  widgetId: string
-  data: unknown
-  timestamp: Date
+  widgetId: string;
+  data: unknown;
+  timestamp: Date;
 }
 
 export interface ChartData {
-  chartId: string
-  data: unknown[]
-  schema?: Array<{ name: string; type: string }>
-  timestamp: Date
+  chartId: string;
+  data: unknown[];
+  schema?: Array<{ name: string; type: string }>;
+  timestamp: Date;
 }
 
 export interface QueryResult {
-  queryId: string
-  rows: unknown[]
-  rowCount: number
-  schema?: Array<{ name: string; type: string }>
-  executionTime: number
-  timestamp: Date
+  queryId: string;
+  rows: unknown[];
+  rowCount: number;
+  schema?: Array<{ name: string; type: string }>;
+  executionTime: number;
+  timestamp: Date;
 }
 
 export interface QueryExecution {
-  id: string
-  queryId: string
-  startedAt: Date
-  completedAt?: Date
-  duration?: number
-  rowCount?: number
-  error?: string
-  userId?: string
+  id: string;
+  queryId: string;
+  startedAt: Date;
+  completedAt?: Date;
+  duration?: number;
+  rowCount?: number;
+  error?: string;
+  userId?: string;
 }
 
 export interface DatasetStats {
-  datasetId: string
-  rowCount: number
-  dataSize: number
-  nullCounts?: Record<string, number>
-  distinctCounts?: Record<string, number>
-  minValues?: Record<string, unknown>
-  maxValues?: Record<string, unknown>
-  avgValues?: Record<string, number>
-  computedAt: Date
+  datasetId: string;
+  rowCount: number;
+  dataSize: number;
+  nullCounts?: Record<string, number>;
+  distinctCounts?: Record<string, number>;
+  minValues?: Record<string, unknown>;
+  maxValues?: Record<string, unknown>;
+  avgValues?: Record<string, number>;
+  computedAt: Date;
 }
 
 export interface DataLineage {
-  datasetId: string
-  upstream: Array<{ id: string; name: string; type: string }>
-  downstream: Array<{ id: string; name: string; type: string }>
+  datasetId: string;
+  upstream: Array<{ id: string; name: string; type: string }>;
+  downstream: Array<{ id: string; name: string; type: string }>;
 }
 
 export interface ETLMetrics {
-  jobId: string
-  period: { from: Date; to: Date }
-  runsTotal: number
-  runsSucceeded: number
-  runsFailed: number
-  avgDuration: number
-  totalRecordsProcessed: number
-  successRate: number
+  jobId: string;
+  period: { from: Date; to: Date };
+  runsTotal: number;
+  runsSucceeded: number;
+  runsFailed: number;
+  avgDuration: number;
+  totalRecordsProcessed: number;
+  successRate: number;
 }
 
 export interface EventCounts {
-  eventName?: string
+  eventName?: string;
   counts: Array<{
-    timestamp: Date
-    count: number
-  }>
+    timestamp: Date;
+    count: number;
+  }>;
 }
 
 export interface ActivityTimeline {
-  userId: string
+  userId: string;
   events: Array<{
-    timestamp: Date
-    eventName: string
-    properties?: Record<string, unknown>
-  }>
+    timestamp: Date;
+    eventName: string;
+    properties?: Record<string, unknown>;
+  }>;
 }
 
 export interface CohortRetention {
-  cohortId: string
+  cohortId: string;
   periods: Array<{
-    period: number
-    retentionRate: number
-    userCount: number
-    retainedUsers: number
-  }>
+    period: number;
+    retentionRate: number;
+    userCount: number;
+    retainedUsers: number;
+  }>;
 }
 
 export interface FunnelAnalysis {
-  funnelId: string
-  period: { from: Date; to: Date }
-  totalUsers: number
-  conversionRate: number
+  funnelId: string;
+  period: { from: Date; to: Date };
+  totalUsers: number;
+  conversionRate: number;
   steps: Array<{
-    stepId: string
-    name: string
-    userCount: number
-    conversionRate: number
-    dropoffRate: number
-    avgTimeToNext?: number
-  }>
+    stepId: string;
+    name: string;
+    userCount: number;
+    conversionRate: number;
+    dropoffRate: number;
+    avgTimeToNext?: number;
+  }>;
 }
 
 export interface AlertHistory {
-  id: string
-  alertId: string
-  triggeredAt: Date
-  metricValue: number
-  condition: Alert['condition']
-  acknowledgedAt?: Date
-  resolvedAt?: Date
+  id: string;
+  alertId: string;
+  triggeredAt: Date;
+  metricValue: number;
+  condition: Alert['condition'];
+  acknowledgedAt?: Date;
+  resolvedAt?: Date;
 }
 
 // =============================================================================
@@ -3184,53 +3154,53 @@ export interface AlertHistory {
 // =============================================================================
 
 export interface MetricEvents {
-  created: BaseEvent<'metric.created', Metric>
-  updated: BaseEvent<'metric.updated', Metric>
-  deleted: BaseEvent<'metric.deleted', { id: string }>
-  target_set: BaseEvent<'metric.target_set', { metricId: string; target: number }>
-  threshold_exceeded: BaseEvent<'metric.threshold_exceeded', { metricId: string; threshold: string; value: number }>
+  created: BaseEvent<'metric.created', Metric>;
+  updated: BaseEvent<'metric.updated', Metric>;
+  deleted: BaseEvent<'metric.deleted', { id: string }>;
+  target_set: BaseEvent<'metric.target_set', { metricId: string; target: number }>;
+  threshold_exceeded: BaseEvent<'metric.threshold_exceeded', { metricId: string; threshold: string; value: number }>;
 }
 
 export interface DashboardEvents {
-  created: BaseEvent<'dashboard.created', Dashboard>
-  updated: BaseEvent<'dashboard.updated', Dashboard>
-  deleted: BaseEvent<'dashboard.deleted', { id: string }>
-  widget_added: BaseEvent<'dashboard.widget_added', { dashboardId: string; widget: DashboardWidget }>
-  widget_removed: BaseEvent<'dashboard.widget_removed', { dashboardId: string; widgetId: string }>
-  shared: BaseEvent<'dashboard.shared', { dashboardId: string; userIds: string[] }>
+  created: BaseEvent<'dashboard.created', Dashboard>;
+  updated: BaseEvent<'dashboard.updated', Dashboard>;
+  deleted: BaseEvent<'dashboard.deleted', { id: string }>;
+  widget_added: BaseEvent<'dashboard.widget_added', { dashboardId: string; widget: DashboardWidget }>;
+  widget_removed: BaseEvent<'dashboard.widget_removed', { dashboardId: string; widgetId: string }>;
+  shared: BaseEvent<'dashboard.shared', { dashboardId: string; userIds: string[] }>;
 }
 
 export interface ReportEvents {
-  created: BaseEvent<'report.created', Report>
-  updated: BaseEvent<'report.updated', Report>
-  deleted: BaseEvent<'report.deleted', { id: string }>
-  generated: BaseEvent<'report.generated', ReportSchedule>
-  failed: BaseEvent<'report.failed', { reportId: string; error: string }>
+  created: BaseEvent<'report.created', Report>;
+  updated: BaseEvent<'report.updated', Report>;
+  deleted: BaseEvent<'report.deleted', { id: string }>;
+  generated: BaseEvent<'report.generated', ReportSchedule>;
+  failed: BaseEvent<'report.failed', { reportId: string; error: string }>;
 }
 
 export interface ExperimentEvents {
-  created: BaseEvent<'experiment.created', Experiment>
-  updated: BaseEvent<'experiment.updated', Experiment>
-  deleted: BaseEvent<'experiment.deleted', { id: string }>
-  started: BaseEvent<'experiment.started', Experiment>
-  paused: BaseEvent<'experiment.paused', { id: string }>
-  completed: BaseEvent<'experiment.completed', { experimentId: string; winnerId?: string }>
-  user_assigned: BaseEvent<'experiment.user_assigned', { experimentId: string; userId: string; variantId: string }>
+  created: BaseEvent<'experiment.created', Experiment>;
+  updated: BaseEvent<'experiment.updated', Experiment>;
+  deleted: BaseEvent<'experiment.deleted', { id: string }>;
+  started: BaseEvent<'experiment.started', Experiment>;
+  paused: BaseEvent<'experiment.paused', { id: string }>;
+  completed: BaseEvent<'experiment.completed', { experimentId: string; winnerId?: string }>;
+  user_assigned: BaseEvent<'experiment.user_assigned', { experimentId: string; userId: string; variantId: string }>;
 }
 
 export interface AlertEvents {
-  created: BaseEvent<'alert.created', Alert>
-  updated: BaseEvent<'alert.updated', Alert>
-  deleted: BaseEvent<'alert.deleted', { id: string }>
-  triggered: BaseEvent<'alert.triggered', { alertId: string; metricValue: number }>
-  acknowledged: BaseEvent<'alert.acknowledged', { alertId: string; acknowledgedBy: string }>
-  resolved: BaseEvent<'alert.resolved', { alertId: string }>
-  muted: BaseEvent<'alert.muted', { alertId: string; until?: Date }>
+  created: BaseEvent<'alert.created', Alert>;
+  updated: BaseEvent<'alert.updated', Alert>;
+  deleted: BaseEvent<'alert.deleted', { id: string }>;
+  triggered: BaseEvent<'alert.triggered', { alertId: string; metricValue: number }>;
+  acknowledged: BaseEvent<'alert.acknowledged', { alertId: string; acknowledgedBy: string }>;
+  resolved: BaseEvent<'alert.resolved', { alertId: string }>;
+  muted: BaseEvent<'alert.muted', { alertId: string; until?: Date }>;
 }
 
 export interface AnomalyEvents {
-  detected: BaseEvent<'anomaly.detected', Anomaly>
-  false_positive_marked: BaseEvent<'anomaly.false_positive_marked', { anomalyId: string; markedBy: string }>
+  detected: BaseEvent<'anomaly.detected', Anomaly>;
+  false_positive_marked: BaseEvent<'anomaly.false_positive_marked', { anomalyId: string; markedBy: string }>;
 }
 
 // =============================================================================
@@ -3238,199 +3208,115 @@ export interface AnomalyEvents {
 // =============================================================================
 
 export interface MetricResource extends MetricActions {
-  on: <K extends keyof MetricEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<MetricEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof MetricEvents, TProxy = unknown>(event: K, handler: EventHandler<MetricEvents[K], TProxy>) => () => void;
 }
 
 export interface MetricValueResource extends MetricValueActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface DimensionResource extends DimensionActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface MeasureResource extends MeasureActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface DashboardResource extends DashboardActions {
-  on: <K extends keyof DashboardEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<DashboardEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof DashboardEvents, TProxy = unknown>(event: K, handler: EventHandler<DashboardEvents[K], TProxy>) => () => void;
 }
 
 export interface DashboardWidgetResource extends DashboardWidgetActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface ReportResource extends ReportActions {
-  on: <K extends keyof ReportEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ReportEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ReportEvents, TProxy = unknown>(event: K, handler: EventHandler<ReportEvents[K], TProxy>) => () => void;
 }
 
 export interface ReportScheduleResource extends ReportScheduleActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface ChartResource extends ChartActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface QueryResource extends QueryActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface DatasetResource extends DatasetActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface DataSourceResource extends DataSourceActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface ETLJobResource extends ETLJobActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface ETLRunResource extends ETLRunActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface TransformationResource extends TransformationActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface EventResource extends EventActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface EventPropertyResource extends EventPropertyActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface UserProfileResource extends UserProfileActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface SegmentResource extends SegmentActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface CohortResource extends CohortActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface FunnelResource extends FunnelActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface FunnelStepResource extends FunnelStepActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface ExperimentResource extends ExperimentActions {
-  on: <K extends keyof ExperimentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ExperimentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ExperimentEvents, TProxy = unknown>(event: K, handler: EventHandler<ExperimentEvents[K], TProxy>) => () => void;
 }
 
 export interface ExperimentVariantResource extends ExperimentVariantActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface ExperimentResultResource extends ExperimentResultActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface GoalResource extends GoalActions {
-  on: <K extends keyof never, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<never, TProxy>
-  ) => () => void
+  on: <K extends keyof never, TProxy = unknown>(event: K, handler: EventHandler<never, TProxy>) => () => void;
 }
 
 export interface AlertResource extends AlertActions {
-  on: <K extends keyof AlertEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AlertEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AlertEvents, TProxy = unknown>(event: K, handler: EventHandler<AlertEvents[K], TProxy>) => () => void;
 }
 
 export interface AnomalyResource extends AnomalyActions {
-  on: <K extends keyof AnomalyEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AnomalyEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AnomalyEvents, TProxy = unknown>(event: K, handler: EventHandler<AnomalyEvents[K], TProxy>) => () => void;
 }
 
 // =============================================================================
@@ -3476,32 +3362,32 @@ export interface AnomalyResource extends AnomalyActions {
  * ```
  */
 export interface AnalyticsProxy {
-  metrics: MetricResource
-  metricValues: MetricValueResource
-  dimensions: DimensionResource
-  measures: MeasureResource
-  dashboards: DashboardResource
-  dashboardWidgets: DashboardWidgetResource
-  reports: ReportResource
-  reportSchedules: ReportScheduleResource
-  charts: ChartResource
-  queries: QueryResource
-  datasets: DatasetResource
-  dataSources: DataSourceResource
-  etlJobs: ETLJobResource
-  etlRuns: ETLRunResource
-  transformations: TransformationResource
-  events: EventResource
-  eventProperties: EventPropertyResource
-  userProfiles: UserProfileResource
-  segments: SegmentResource
-  cohorts: CohortResource
-  funnels: FunnelResource
-  funnelSteps: FunnelStepResource
-  experiments: ExperimentResource
-  experimentVariants: ExperimentVariantResource
-  experimentResults: ExperimentResultResource
-  goals: GoalResource
-  alerts: AlertResource
-  anomalies: AnomalyResource
+  metrics: MetricResource;
+  metricValues: MetricValueResource;
+  dimensions: DimensionResource;
+  measures: MeasureResource;
+  dashboards: DashboardResource;
+  dashboardWidgets: DashboardWidgetResource;
+  reports: ReportResource;
+  reportSchedules: ReportScheduleResource;
+  charts: ChartResource;
+  queries: QueryResource;
+  datasets: DatasetResource;
+  dataSources: DataSourceResource;
+  etlJobs: ETLJobResource;
+  etlRuns: ETLRunResource;
+  transformations: TransformationResource;
+  events: EventResource;
+  eventProperties: EventPropertyResource;
+  userProfiles: UserProfileResource;
+  segments: SegmentResource;
+  cohorts: CohortResource;
+  funnels: FunnelResource;
+  funnelSteps: FunnelStepResource;
+  experiments: ExperimentResource;
+  experimentVariants: ExperimentVariantResource;
+  experimentResults: ExperimentResultResource;
+  goals: GoalResource;
+  alerts: AlertResource;
+  anomalies: AnomalyResource;
 }

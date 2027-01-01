@@ -26,51 +26,51 @@
 // =============================================================================
 
 /** Symbol to identify DBPromise instances */
-export const DB_PROMISE_SYMBOL = Symbol.for('db-promise')
+export const DB_PROMISE_SYMBOL = Symbol.for('db-promise');
 
 /** Symbol to get raw promise */
-export const RAW_DB_PROMISE_SYMBOL = Symbol.for('db-promise-raw')
+export const RAW_DB_PROMISE_SYMBOL = Symbol.for('db-promise-raw');
 
 /** Dependency for batch loading */
 interface DBDependency {
-  type: string
-  ids: string[]
-  relation?: string
+  type: string;
+  ids: string[];
+  relation?: string;
 }
 
 /** Options for DBPromise creation */
 export interface DBPromiseOptions<T> {
   /** The entity type */
-  type?: string
+  type?: string;
   /** Parent promise (for relationship chains) */
-  parent?: DBPromise<unknown>
+  parent?: DBPromise<unknown>;
   /** Property path from parent */
-  propertyPath?: string[]
+  propertyPath?: string[];
   /** Executor function */
-  executor: () => Promise<T>
+  executor: () => Promise<T>;
   /** Batch context for .map() */
-  batchContext?: BatchContext
+  batchContext?: BatchContext;
   /** Actions API for persistence (injected by wrapEntityOperations) */
-  actionsAPI?: ForEachActionsAPI
+  actionsAPI?: ForEachActionsAPI;
 }
 
 /** Batch context for recording map operations */
 interface BatchContext {
-  items: unknown[]
-  recordings: Map<string, PropertyRecording>
+  items: unknown[];
+  recordings: Map<string, PropertyRecording>;
 }
 
 /** Recording of property accesses */
 interface PropertyRecording {
-  paths: Set<string>
-  relations: Map<string, RelationRecording>
+  paths: Set<string>;
+  relations: Map<string, RelationRecording>;
 }
 
 /** Recording of relation accesses */
 interface RelationRecording {
-  type: string
-  isArray: boolean
-  nestedPaths: Set<string>
+  type: string;
+  isArray: boolean;
+  nestedPaths: Set<string>;
 }
 
 // =============================================================================
@@ -82,55 +82,55 @@ interface RelationRecording {
  */
 export interface ForEachProgress {
   /** Current item index (0-based) */
-  index: number
+  index: number;
   /** Total items (if known) */
-  total?: number
+  total?: number;
   /** Number of items completed */
-  completed: number
+  completed: number;
   /** Number of items failed */
-  failed: number
+  failed: number;
   /** Number of items skipped */
-  skipped: number
+  skipped: number;
   /** Current item being processed */
-  current?: unknown
+  current?: unknown;
   /** Elapsed time in ms */
-  elapsed: number
+  elapsed: number;
   /** Estimated time remaining in ms (if total known) */
-  remaining?: number
+  remaining?: number;
   /** Items per second */
-  rate: number
+  rate: number;
 }
 
 /**
  * Error handling result
  */
-export type ForEachErrorAction = 'continue' | 'retry' | 'skip' | 'stop'
+export type ForEachErrorAction = 'continue' | 'retry' | 'skip' | 'stop';
 
 /**
  * Actions API interface for persistence (internal)
  */
 export interface ForEachActionsAPI {
-  create(data: { type: string; data: unknown; total?: number }): Promise<{ id: string }>
-  get(id: string): Promise<ForEachActionState | null>
-  update(id: string, updates: Partial<ForEachActionState>): Promise<unknown>
+  create(data: { type: string; data: unknown; total?: number }): Promise<{ id: string }>;
+  get(id: string): Promise<ForEachActionState | null>;
+  update(id: string, updates: Partial<ForEachActionState>): Promise<unknown>;
 }
 
 /**
  * Action state for forEach persistence
  */
 export interface ForEachActionState {
-  id: string
-  type: string
-  status: 'pending' | 'active' | 'completed' | 'failed'
-  progress?: number
-  total?: number
+  id: string;
+  type: string;
+  status: 'pending' | 'active' | 'completed' | 'failed';
+  progress?: number;
+  total?: number;
   data: {
     /** IDs of items that have been processed */
-    processedIds?: string[]
-    [key: string]: unknown
-  }
-  result?: ForEachResult
-  error?: string
+    processedIds?: string[];
+    [key: string]: unknown;
+  };
+  result?: ForEachResult;
+  error?: string;
 }
 
 /**
@@ -157,64 +157,64 @@ export interface ForEachOptions<T = unknown> {
   /**
    * Maximum concurrent operations (default: 1)
    */
-  concurrency?: number
+  concurrency?: number;
 
   /**
    * Batch size for fetching items (default: 100)
    */
-  batchSize?: number
+  batchSize?: number;
 
   /**
    * Maximum retries per item (default: 0)
    */
-  maxRetries?: number
+  maxRetries?: number;
 
   /**
    * Delay between retries in ms, or function for backoff (default: 1000)
    */
-  retryDelay?: number | ((attempt: number) => number)
+  retryDelay?: number | ((attempt: number) => number);
 
   /**
    * Progress callback
    */
-  onProgress?: (progress: ForEachProgress) => void
+  onProgress?: (progress: ForEachProgress) => void;
 
   /**
    * Error handling: 'continue' | 'retry' | 'skip' | 'stop' (default: 'continue')
    */
-  onError?: ForEachErrorAction | ((error: Error, item: T, attempt: number) => ForEachErrorAction | Promise<ForEachErrorAction>)
+  onError?: ForEachErrorAction | ((error: Error, item: T, attempt: number) => ForEachErrorAction | Promise<ForEachErrorAction>);
 
   /**
    * Called when an item completes
    */
-  onComplete?: (item: T, result: unknown, index: number) => void | Promise<void>
+  onComplete?: (item: T, result: unknown, index: number) => void | Promise<void>;
 
   /**
    * AbortController signal
    */
-  signal?: AbortSignal
+  signal?: AbortSignal;
 
   /**
    * Timeout per item in ms
    */
-  timeout?: number
+  timeout?: number;
 
   /**
    * Persist progress to actions (survives crashes)
    * - `true`: Auto-name action as "{Entity}.forEach"
    * - `string`: Custom action name
    */
-  persist?: boolean | string
+  persist?: boolean | string;
 
   /**
    * Resume from existing action ID (skips already-processed items)
    */
-  resume?: string
+  resume?: string;
 
   /**
    * Filter entities before processing
    */
-  where?: Record<string, unknown>
+  where?: Record<string, unknown>;
 }
 
 /**
@@ -222,21 +222,21 @@ export interface ForEachOptions<T = unknown> {
  */
 export interface ForEachResult {
   /** Total items processed */
-  total: number
+  total: number;
   /** Items completed successfully */
-  completed: number
+  completed: number;
   /** Items that failed */
-  failed: number
+  failed: number;
   /** Items skipped */
-  skipped: number
+  skipped: number;
   /** Total elapsed time in ms */
-  elapsed: number
+  elapsed: number;
   /** Errors encountered (if any) */
-  errors: Array<{ item: unknown; error: Error; index: number }>
+  errors: Array<{ item: unknown; error: Error; index: number }>;
   /** Was the operation cancelled? */
-  cancelled: boolean
+  cancelled: boolean;
   /** Action ID if persistence was enabled */
-  actionId?: string
+  actionId?: string;
 }
 
 // =============================================================================
@@ -252,39 +252,39 @@ export interface ForEachResult {
  * - .map() for processing arrays efficiently
  */
 export class DBPromise<T> implements PromiseLike<T> {
-  readonly [DB_PROMISE_SYMBOL] = true
+  readonly [DB_PROMISE_SYMBOL] = true;
 
-  private _options: DBPromiseOptions<T>
-  private _accessedProps = new Set<string>()
-  private _propertyPath: string[]
-  private _parent: DBPromise<unknown> | null
-  private _resolver: Promise<T> | null = null
-  private _resolvedValue: T | undefined
-  private _isResolved = false
-  private _pendingRelations = new Map<string, DBDependency>()
+  private _options: DBPromiseOptions<T>;
+  private _accessedProps = new Set<string>();
+  private _propertyPath: string[];
+  private _parent: DBPromise<unknown> | null;
+  private _resolver: Promise<T> | null = null;
+  private _resolvedValue: T | undefined;
+  private _isResolved = false;
+  private _pendingRelations = new Map<string, DBDependency>();
 
   constructor(options: DBPromiseOptions<T>) {
-    this._options = options
-    this._propertyPath = options.propertyPath || []
-    this._parent = options.parent || null
+    this._options = options;
+    this._propertyPath = options.propertyPath || [];
+    this._parent = options.parent || null;
 
     // Return proxy for property tracking
-    return new Proxy(this, DB_PROXY_HANDLERS) as DBPromise<T>
+    return new Proxy(this, DB_PROXY_HANDLERS) as DBPromise<T>;
   }
 
   /** Get accessed properties */
   get accessedProps(): Set<string> {
-    return this._accessedProps
+    return this._accessedProps;
   }
 
   /** Get property path */
   get path(): string[] {
-    return this._propertyPath
+    return this._propertyPath;
   }
 
   /** Check if resolved */
   get isResolved(): boolean {
-    return this._isResolved
+    return this._isResolved;
   }
 
   /**
@@ -292,24 +292,24 @@ export class DBPromise<T> implements PromiseLike<T> {
    */
   async resolve(): Promise<T> {
     if (this._isResolved) {
-      return this._resolvedValue as T
+      return this._resolvedValue as T;
     }
 
     // If this is a property access on parent, resolve parent first
     if (this._parent && this._propertyPath.length > 0) {
-      const parentValue = await this._parent.resolve()
-      const value = getNestedValue(parentValue, this._propertyPath)
-      this._resolvedValue = value as T
-      this._isResolved = true
-      return this._resolvedValue
+      const parentValue = await this._parent.resolve();
+      const value = getNestedValue(parentValue, this._propertyPath);
+      this._resolvedValue = value as T;
+      this._isResolved = true;
+      return this._resolvedValue;
     }
 
     // Execute the query
-    const result = await this._options.executor()
-    this._resolvedValue = result
-    this._isResolved = true
+    const result = await this._options.executor();
+    this._resolvedValue = result;
+    this._isResolved = true;
 
-    return this._resolvedValue
+    return this._resolvedValue;
   }
 
   /**
@@ -325,128 +325,122 @@ export class DBPromise<T> implements PromiseLike<T> {
    * }))
    * ```
    */
-  map<U>(
-    callback: (item: DBPromise<T extends (infer I)[] ? I : T>, index: number) => U
-  ): DBPromise<U[]> {
-    const parentPromise = this
+  map<U>(callback: (item: DBPromise<T extends (infer I)[] ? I : T>, index: number) => U): DBPromise<U[]> {
+    const parentPromise = this;
 
     return new DBPromise<U[]>({
       type: this._options.type,
       executor: async () => {
         // Resolve the parent array
-        const items = await parentPromise.resolve()
+        const items = await parentPromise.resolve();
         if (!Array.isArray(items)) {
-          throw new Error('Cannot map over non-array result')
+          throw new Error('Cannot map over non-array result');
         }
 
         // Create recording context
-        const recordings: PropertyRecording[] = []
+        const recordings: PropertyRecording[] = [];
 
         // Record what the callback accesses for each item
-        const recordedResults: U[] = []
+        const recordedResults: U[] = [];
 
         for (let i = 0; i < items.length; i++) {
-          const item = items[i]
+          const item = items[i];
           const recording: PropertyRecording = {
             paths: new Set(),
             relations: new Map(),
-          }
+          };
 
           // Create a recording proxy for this item
-          const recordingProxy = createRecordingProxy(item, recording)
+          const recordingProxy = createRecordingProxy(item, recording);
 
           // Execute callback with recording proxy
-          const result = callback(recordingProxy as any, i)
-          recordedResults.push(result)
-          recordings.push(recording)
+          const result = callback(recordingProxy as any, i);
+          recordedResults.push(result);
+          recordings.push(recording);
         }
 
         // Analyze recordings to find batch-loadable relations
-        const batchLoads = analyzeBatchLoads(recordings, items)
+        const batchLoads = analyzeBatchLoads(recordings, items);
 
         // Execute batch loads
-        const loadedRelations = await executeBatchLoads(batchLoads)
+        const loadedRelations = await executeBatchLoads(batchLoads);
 
         // Apply loaded relations to results
-        return applyBatchResults(recordedResults, loadedRelations, items)
+        return applyBatchResults(recordedResults, loadedRelations, items);
       },
-    })
+    });
   }
 
   /**
    * Filter results
    */
-  filter(
-    predicate: (item: T extends (infer I)[] ? I : T, index: number) => boolean
-  ): DBPromise<T> {
-    const parentPromise = this
+  filter(predicate: (item: T extends (infer I)[] ? I : T, index: number) => boolean): DBPromise<T> {
+    const parentPromise = this;
 
     return new DBPromise<T>({
       type: this._options.type,
       executor: async () => {
-        const items = await parentPromise.resolve()
+        const items = await parentPromise.resolve();
         if (!Array.isArray(items)) {
-          return items
+          return items;
         }
-        return items.filter(predicate as any) as T
+        return items.filter(predicate as any) as T;
       },
-    })
+    });
   }
 
   /**
    * Sort results
    */
-  sort(
-    compareFn?: (a: T extends (infer I)[] ? I : T, b: T extends (infer I)[] ? I : T) => number
-  ): DBPromise<T> {
-    const parentPromise = this
+  sort(compareFn?: (a: T extends (infer I)[] ? I : T, b: T extends (infer I)[] ? I : T) => number): DBPromise<T> {
+    const parentPromise = this;
 
     return new DBPromise<T>({
       type: this._options.type,
       executor: async () => {
-        const items = await parentPromise.resolve()
+        const items = await parentPromise.resolve();
         if (!Array.isArray(items)) {
-          return items
+          return items;
         }
-        return [...items].sort(compareFn as any) as T
+        return [...items].sort(compareFn as any) as T;
       },
-    })
+    });
   }
 
   /**
    * Limit results
    */
   limit(n: number): DBPromise<T> {
-    const parentPromise = this
+    const parentPromise = this;
 
     return new DBPromise<T>({
       type: this._options.type,
       executor: async () => {
-        const items = await parentPromise.resolve()
+        const items = await parentPromise.resolve();
         if (!Array.isArray(items)) {
-          return items
+          return items;
         }
-        return items.slice(0, n) as T
+        return items.slice(0, n) as T;
       },
-    })
+    });
   }
 
   /**
    * Get first item
    */
   first(): DBPromise<T extends (infer I)[] ? I | null : T> {
-    const parentPromise = this
+    const parentPromise = this;
 
     return new DBPromise({
       type: this._options.type,
       executor: async () => {
-        const items = await parentPromise.resolve()
+        const items = await parentPromise.resolve();
         if (Array.isArray(items)) {
-          return items[0] ?? null
+          return items[0] ?? null;
         }
-        return items
+        return items;
       },
-    }) as DBPromise<T extends (infer I)[] ? I | null : T>
+    }) as DBPromise<T extends (infer I)[] ? I | null : T>;
   }
 
   /**
@@ -499,72 +493,72 @@ export class DBPromise<T> implements PromiseLike<T> {
       timeout,
       persist,
       resume,
-    } = options
+    } = options;
 
-    const startTime = Date.now()
-    const errors: ForEachResult['errors'] = []
-    let completed = 0
-    let failed = 0
-    let skipped = 0
-    let cancelled = false
-    let actionId: string | undefined
+    const startTime = Date.now();
+    const errors: ForEachResult['errors'] = [];
+    let completed = 0;
+    let failed = 0;
+    let skipped = 0;
+    let cancelled = false;
+    let actionId: string | undefined;
 
     // Persistence state
-    let processedIds = new Set<string>()
-    let persistCounter = 0
-    const getItemId = (item: any) => item?.$id ?? item?.id ?? String(item)
+    let processedIds = new Set<string>();
+    let persistCounter = 0;
+    const getItemId = (item: any) => item?.$id ?? item?.id ?? String(item);
 
     // Get actions API from options (injected by wrapEntityOperations)
-    const actionsAPI = this._options.actionsAPI
+    const actionsAPI = this._options.actionsAPI;
 
     // Initialize persistence if enabled
     if (persist || resume) {
       if (!actionsAPI) {
-        throw new Error('Persistence requires actions API - use db.Entity.forEach instead of db.Entity.list().forEach')
+        throw new Error('Persistence requires actions API - use db.Entity.forEach instead of db.Entity.list().forEach');
       }
 
       // Auto-generate action type from entity name
-      const actionType = typeof persist === 'string' ? persist : `${this._options.type ?? 'unknown'}.forEach`
+      const actionType = typeof persist === 'string' ? persist : `${this._options.type ?? 'unknown'}.forEach`;
 
       if (resume) {
         // Resume from existing action
-        const existingAction = await actionsAPI.get(resume)
+        const existingAction = await actionsAPI.get(resume);
         if (existingAction) {
-          actionId = existingAction.id
-          processedIds = new Set(existingAction.data?.processedIds ?? [])
-          await actionsAPI.update(actionId, { status: 'active' })
+          actionId = existingAction.id;
+          processedIds = new Set(existingAction.data?.processedIds ?? []);
+          await actionsAPI.update(actionId, { status: 'active' });
         } else {
-          throw new Error(`Action ${resume} not found`)
+          throw new Error(`Action ${resume} not found`);
         }
       } else {
         // Create new action
         const action = await actionsAPI.create({
           type: actionType,
           data: { processedIds: [] },
-        })
-        actionId = action.id
+        });
+        actionId = action.id;
       }
     }
 
     // Resolve the items
-    const items = await this.resolve()
+    const items = await this.resolve();
     if (!Array.isArray(items)) {
-      throw new Error('forEach can only be called on array results')
+      throw new Error('forEach can only be called on array results');
     }
 
-    const total = items.length
+    const total = items.length;
 
     // Update action with total if persistence is enabled
     if ((persist || resume) && actionId && actionsAPI) {
-      await actionsAPI.update(actionId, { total, status: 'active' })
+      await actionsAPI.update(actionId, { total, status: 'active' });
     }
 
     // Helper to calculate progress
     const getProgress = (index: number, current?: unknown): ForEachProgress => {
-      const elapsed = Date.now() - startTime
-      const processed = completed + failed + skipped
-      const rate = processed > 0 ? (processed / elapsed) * 1000 : 0
-      const remaining = rate > 0 && total ? ((total - processed) / rate) * 1000 : undefined
+      const elapsed = Date.now() - startTime;
+      const processed = completed + failed + skipped;
+      const rate = processed > 0 ? (processed / elapsed) * 1000 : 0;
+      const remaining = rate > 0 && total ? ((total - processed) / rate) * 1000 : undefined;
 
       return {
         index,
@@ -576,120 +570,112 @@ export class DBPromise<T> implements PromiseLike<T> {
         elapsed,
         remaining,
         rate,
-      }
-    }
+      };
+    };
 
     // Helper to persist progress
     const persistProgress = async (itemId: string): Promise<void> => {
-      if ((!persist && !resume) || !actionId || !actionsAPI) return
+      if ((!persist && !resume) || !actionId || !actionsAPI) return;
 
-      processedIds.add(itemId)
-      persistCounter++
+      processedIds.add(itemId);
+      persistCounter++;
 
       // Persist every 10 items to reduce overhead
       if (persistCounter % 10 === 0) {
         await actionsAPI.update(actionId, {
           progress: completed + failed + skipped,
           data: { processedIds: Array.from(processedIds) },
-        })
+        });
       }
-    }
+    };
 
     // Helper to get retry delay
     const getRetryDelay = (attempt: number): number => {
-      return typeof retryDelay === 'function' ? retryDelay(attempt) : retryDelay
-    }
+      return typeof retryDelay === 'function' ? retryDelay(attempt) : retryDelay;
+    };
 
     // Helper to handle error
-    const handleError = async (
-      error: Error,
-      item: unknown,
-      attempt: number
-    ): Promise<ForEachErrorAction> => {
+    const handleError = async (error: Error, item: unknown, attempt: number): Promise<ForEachErrorAction> => {
       if (typeof onError === 'function') {
-        return onError(error, item as any, attempt)
+        return onError(error, item as any, attempt);
       }
-      return onError
-    }
+      return onError;
+    };
 
     // Process a single item with retries
     const processItem = async (item: unknown, index: number): Promise<void> => {
       if (cancelled || signal?.aborted) {
-        cancelled = true
-        return
+        cancelled = true;
+        return;
       }
 
       // Check if already processed (for resume)
-      const itemId = getItemId(item as any)
+      const itemId = getItemId(item as any);
       if (processedIds.has(itemId)) {
-        skipped++
-        return
+        skipped++;
+        return;
       }
 
-      let attempt = 0
+      let attempt = 0;
       while (true) {
         try {
           // Create timeout wrapper if needed
-          let result: U
+          let result: U;
           if (timeout) {
             const timeoutPromise = new Promise<never>((_, reject) => {
-              setTimeout(() => reject(new Error(`Timeout after ${timeout}ms`)), timeout)
-            })
-            result = await Promise.race([
-              Promise.resolve(callback(item as any, index)),
-              timeoutPromise,
-            ])
+              setTimeout(() => reject(new Error(`Timeout after ${timeout}ms`)), timeout);
+            });
+            result = await Promise.race([Promise.resolve(callback(item as any, index)), timeoutPromise]);
           } else {
-            result = await callback(item as any, index)
+            result = await callback(item as any, index);
           }
 
           // Success
-          completed++
-          await persistProgress(itemId)
-          await onComplete?.(item as any, result, index)
-          onProgress?.(getProgress(index, item))
-          return
-
+          completed++;
+          await persistProgress(itemId);
+          await onComplete?.(item as any, result, index);
+          onProgress?.(getProgress(index, item));
+          return;
         } catch (error) {
-          attempt++
-          const action = await handleError(error as Error, item, attempt)
+          attempt++;
+          const action = await handleError(error as Error, item, attempt);
 
           switch (action) {
             case 'retry':
               if (attempt <= maxRetries) {
-                await sleep(getRetryDelay(attempt))
-                continue // Retry
+                await sleep(getRetryDelay(attempt));
+                continue; // Retry
               }
               // Fall through to continue if max retries exceeded
-              failed++
-              await persistProgress(itemId) // Still mark as processed
-              errors.push({ item, error: error as Error, index })
-              onProgress?.(getProgress(index, item))
-              return
+              failed++;
+              await persistProgress(itemId); // Still mark as processed
+              errors.push({ item, error: error as Error, index });
+              onProgress?.(getProgress(index, item));
+              return;
 
             case 'skip':
-              skipped++
-              onProgress?.(getProgress(index, item))
-              return
+              skipped++;
+              onProgress?.(getProgress(index, item));
+              return;
 
             case 'stop':
-              failed++
-              await persistProgress(itemId)
-              errors.push({ item, error: error as Error, index })
-              cancelled = true
-              return
+              failed++;
+              await persistProgress(itemId);
+              errors.push({ item, error: error as Error, index });
+              cancelled = true;
+              return;
 
             case 'continue':
             default:
-              failed++
-              await persistProgress(itemId)
-              errors.push({ item, error: error as Error, index })
-              onProgress?.(getProgress(index, item))
-              return
+              failed++;
+              await persistProgress(itemId);
+              errors.push({ item, error: error as Error, index });
+              onProgress?.(getProgress(index, item));
+              return;
           }
         }
       }
-    }
+    };
 
     // Process items with concurrency
     try {
@@ -697,37 +683,37 @@ export class DBPromise<T> implements PromiseLike<T> {
         // Sequential processing
         for (let i = 0; i < items.length; i++) {
           if (cancelled || signal?.aborted) {
-            cancelled = true
-            break
+            cancelled = true;
+            break;
           }
-          await processItem(items[i], i)
+          await processItem(items[i], i);
         }
       } else {
         // Concurrent processing with semaphore
-        const semaphore = new Semaphore(concurrency)
-        const promises: Promise<void>[] = []
+        const semaphore = new Semaphore(concurrency);
+        const promises: Promise<void>[] = [];
 
         for (let i = 0; i < items.length; i++) {
           if (cancelled || signal?.aborted) {
-            cancelled = true
-            break
+            cancelled = true;
+            break;
           }
 
-          const itemIndex = i
-          const item = items[i]
+          const itemIndex = i;
+          const item = items[i];
 
           promises.push(
             semaphore.acquire().then(async (release) => {
               try {
-                await processItem(item, itemIndex)
+                await processItem(item, itemIndex);
               } finally {
-                release()
+                release();
               }
             })
-          )
+          );
         }
 
-        await Promise.all(promises)
+        await Promise.all(promises);
       }
     } finally {
       // Final persistence update
@@ -741,7 +727,7 @@ export class DBPromise<T> implements PromiseLike<T> {
           errors,
           cancelled,
           actionId,
-        }
+        };
 
         await actionsAPI.update(actionId, {
           status: cancelled ? 'failed' : 'completed',
@@ -749,7 +735,7 @@ export class DBPromise<T> implements PromiseLike<T> {
           data: { processedIds: Array.from(processedIds) },
           result: finalResult,
           error: cancelled ? 'Cancelled' : errors.length > 0 ? `${errors.length} items failed` : undefined,
-        })
+        });
       }
     }
 
@@ -762,20 +748,20 @@ export class DBPromise<T> implements PromiseLike<T> {
       errors,
       cancelled,
       actionId,
-    }
+    };
   }
 
   /**
    * Async iteration
    */
   async *[Symbol.asyncIterator](): AsyncIterator<T extends (infer I)[] ? I : T> {
-    const items = await this.resolve()
+    const items = await this.resolve();
     if (Array.isArray(items)) {
       for (const item of items) {
-        yield item as any
+        yield item as any;
       }
     } else {
-      yield items as any
+      yield items as any;
     }
   }
 
@@ -790,25 +776,23 @@ export class DBPromise<T> implements PromiseLike<T> {
       this._resolver = new Promise<T>((resolve, reject) => {
         queueMicrotask(async () => {
           try {
-            const value = await this.resolve()
-            resolve(value)
+            const value = await this.resolve();
+            resolve(value);
           } catch (error) {
-            reject(error)
+            reject(error);
           }
-        })
-      })
+        });
+      });
     }
 
-    return this._resolver.then(onfulfilled, onrejected)
+    return this._resolver.then(onfulfilled, onrejected);
   }
 
   /**
    * Promise interface - catch()
    */
-  catch<TResult = never>(
-    onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null
-  ): Promise<T | TResult> {
-    return this.then(null, onrejected)
+  catch<TResult = never>(onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null): Promise<T | TResult> {
+    return this.then(null, onrejected);
   }
 
   /**
@@ -817,14 +801,14 @@ export class DBPromise<T> implements PromiseLike<T> {
   finally(onfinally?: (() => void) | null): Promise<T> {
     return this.then(
       (value) => {
-        onfinally?.()
-        return value
+        onfinally?.();
+        return value;
       },
       (reason) => {
-        onfinally?.()
-        throw reason
+        onfinally?.();
+        throw reason;
       }
-    )
+    );
   }
 }
 
@@ -836,29 +820,29 @@ const DB_PROXY_HANDLERS: ProxyHandler<DBPromise<unknown>> = {
   get(target, prop: string | symbol, receiver) {
     // Handle symbols
     if (typeof prop === 'symbol') {
-      if (prop === DB_PROMISE_SYMBOL) return true
-      if (prop === RAW_DB_PROMISE_SYMBOL) return target
-      if (prop === Symbol.asyncIterator) return target[Symbol.asyncIterator].bind(target)
-      return (target as any)[prop]
+      if (prop === DB_PROMISE_SYMBOL) return true;
+      if (prop === RAW_DB_PROMISE_SYMBOL) return target;
+      if (prop === Symbol.asyncIterator) return target[Symbol.asyncIterator].bind(target);
+      return (target as any)[prop];
     }
 
     // Handle promise methods
     if (prop === 'then' || prop === 'catch' || prop === 'finally') {
-      return (target as any)[prop].bind(target)
+      return (target as any)[prop].bind(target);
     }
 
     // Handle DBPromise methods
     if (['map', 'filter', 'sort', 'limit', 'first', 'forEach', 'resolve'].includes(prop)) {
-      return (target as any)[prop].bind(target)
+      return (target as any)[prop].bind(target);
     }
 
     // Handle internal properties
     if (prop.startsWith('_') || ['accessedProps', 'path', 'isResolved'].includes(prop)) {
-      return (target as any)[prop]
+      return (target as any)[prop];
     }
 
     // Track property access
-    target.accessedProps.add(prop)
+    target.accessedProps.add(prop);
 
     // Return a new DBPromise for the property path
     return new DBPromise<unknown>({
@@ -866,20 +850,20 @@ const DB_PROXY_HANDLERS: ProxyHandler<DBPromise<unknown>> = {
       parent: target,
       propertyPath: [...target.path, prop],
       executor: async () => {
-        const parentValue = await target.resolve()
-        return getNestedValue(parentValue, [prop])
+        const parentValue = await target.resolve();
+        return getNestedValue(parentValue, [prop]);
       },
-    })
+    });
   },
 
   set() {
-    throw new Error('DBPromise properties are read-only')
+    throw new Error('DBPromise properties are read-only');
   },
 
   deleteProperty() {
-    throw new Error('DBPromise properties cannot be deleted')
+    throw new Error('DBPromise properties cannot be deleted');
   },
-}
+};
 
 // =============================================================================
 // Helper Functions
@@ -889,39 +873,39 @@ const DB_PROXY_HANDLERS: ProxyHandler<DBPromise<unknown>> = {
  * Sleep helper
  */
 function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
  * Simple semaphore for concurrency control
  */
 class Semaphore {
-  private permits: number
-  private queue: Array<() => void> = []
+  private permits: number;
+  private queue: Array<() => void> = [];
 
   constructor(permits: number) {
-    this.permits = permits
+    this.permits = permits;
   }
 
   async acquire(): Promise<() => void> {
     if (this.permits > 0) {
-      this.permits--
-      return () => this.release()
+      this.permits--;
+      return () => this.release();
     }
 
     return new Promise((resolve) => {
       this.queue.push(() => {
-        this.permits--
-        resolve(() => this.release())
-      })
-    })
+        this.permits--;
+        resolve(() => this.release());
+      });
+    });
   }
 
   private release(): void {
-    this.permits++
-    const next = this.queue.shift()
+    this.permits++;
+    const next = this.queue.shift();
     if (next) {
-      next()
+      next();
     }
   }
 }
@@ -930,34 +914,31 @@ class Semaphore {
  * Get nested value from object
  */
 function getNestedValue(obj: unknown, path: string[]): unknown {
-  let current = obj
+  let current = obj;
   for (const key of path) {
-    if (current === null || current === undefined) return undefined
-    current = (current as Record<string, unknown>)[key]
+    if (current === null || current === undefined) return undefined;
+    current = (current as Record<string, unknown>)[key];
   }
-  return current
+  return current;
 }
 
 /**
  * Create a proxy that records property accesses
  */
-function createRecordingProxy(
-  item: unknown,
-  recording: PropertyRecording
-): unknown {
+function createRecordingProxy(item: unknown, recording: PropertyRecording): unknown {
   if (typeof item !== 'object' || item === null) {
-    return item
+    return item;
   }
 
   return new Proxy(item as Record<string, unknown>, {
     get(target, prop: string | symbol) {
       if (typeof prop === 'symbol') {
-        return target[prop as any]
+        return target[prop as any];
       }
 
-      recording.paths.add(prop)
+      recording.paths.add(prop);
 
-      const value = target[prop]
+      const value = target[prop];
 
       // If accessing a relation (identified by $id or Promise), record it
       if (value && typeof value === 'object' && '$type' in (value as any)) {
@@ -965,34 +946,31 @@ function createRecordingProxy(
           type: (value as any).$type,
           isArray: Array.isArray(value),
           nestedPaths: new Set(),
-        })
+        });
       }
 
       // Return a nested recording proxy for objects
       if (value && typeof value === 'object') {
-        return createRecordingProxy(value, recording)
+        return createRecordingProxy(value, recording);
       }
 
-      return value
+      return value;
     },
-  })
+  });
 }
 
 /**
  * Analyze recordings to find batch-loadable relations
  */
-function analyzeBatchLoads(
-  recordings: PropertyRecording[],
-  items: unknown[]
-): Map<string, { type: string; ids: string[] }> {
-  const batchLoads = new Map<string, { type: string; ids: string[] }>()
+function analyzeBatchLoads(recordings: PropertyRecording[], items: unknown[]): Map<string, { type: string; ids: string[] }> {
+  const batchLoads = new Map<string, { type: string; ids: string[] }>();
 
   // Find common relations across all recordings
-  const relationCounts = new Map<string, number>()
+  const relationCounts = new Map<string, number>();
 
   for (const recording of recordings) {
     for (const [relationName, relation] of recording.relations) {
-      relationCounts.set(relationName, (relationCounts.get(relationName) || 0) + 1)
+      relationCounts.set(relationName, (relationCounts.get(relationName) || 0) + 1);
     }
   }
 
@@ -1000,59 +978,53 @@ function analyzeBatchLoads(
   for (const [relationName, count] of relationCounts) {
     if (count >= recordings.length * 0.5) {
       // At least 50% of items access this relation
-      const ids: string[] = []
+      const ids: string[] = [];
 
       for (let i = 0; i < items.length; i++) {
-        const item = items[i] as Record<string, unknown>
-        const relationId = item[relationName]
+        const item = items[i] as Record<string, unknown>;
+        const relationId = item[relationName];
         if (typeof relationId === 'string') {
-          ids.push(relationId)
+          ids.push(relationId);
         } else if (relationId && typeof relationId === 'object' && '$id' in relationId) {
-          ids.push((relationId as any).$id)
+          ids.push((relationId as any).$id);
         }
       }
 
       if (ids.length > 0) {
-        const relation = recordings[0]?.relations.get(relationName)
+        const relation = recordings[0]?.relations.get(relationName);
         if (relation) {
-          batchLoads.set(relationName, { type: relation.type, ids })
+          batchLoads.set(relationName, { type: relation.type, ids });
         }
       }
     }
   }
 
-  return batchLoads
+  return batchLoads;
 }
 
 /**
  * Execute batch loads for relations
  */
-async function executeBatchLoads(
-  batchLoads: Map<string, { type: string; ids: string[] }>
-): Promise<Map<string, Map<string, unknown>>> {
-  const results = new Map<string, Map<string, unknown>>()
+async function executeBatchLoads(batchLoads: Map<string, { type: string; ids: string[] }>): Promise<Map<string, Map<string, unknown>>> {
+  const results = new Map<string, Map<string, unknown>>();
 
   // For now, return empty - actual implementation would batch query
   // This is a placeholder that will be filled in by the actual DB integration
 
   for (const [relationName, { type, ids }] of batchLoads) {
-    results.set(relationName, new Map())
+    results.set(relationName, new Map());
   }
 
-  return results
+  return results;
 }
 
 /**
  * Apply batch-loaded results to the mapped results
  */
-function applyBatchResults<U>(
-  results: U[],
-  loadedRelations: Map<string, Map<string, unknown>>,
-  originalItems: unknown[]
-): U[] {
+function applyBatchResults<U>(results: U[], loadedRelations: Map<string, Map<string, unknown>>, originalItems: unknown[]): U[] {
   // For now, return results as-is
   // Actual implementation would inject loaded relations
-  return results
+  return results;
 }
 
 // =============================================================================
@@ -1063,12 +1035,7 @@ function applyBatchResults<U>(
  * Check if a value is a DBPromise
  */
 export function isDBPromise(value: unknown): value is DBPromise<unknown> {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    DB_PROMISE_SYMBOL in value &&
-    (value as any)[DB_PROMISE_SYMBOL] === true
-  )
+  return value !== null && typeof value === 'object' && DB_PROMISE_SYMBOL in value && (value as any)[DB_PROMISE_SYMBOL] === true;
 }
 
 /**
@@ -1076,9 +1043,9 @@ export function isDBPromise(value: unknown): value is DBPromise<unknown> {
  */
 export function getRawDBPromise<T>(value: DBPromise<T>): DBPromise<T> {
   if (RAW_DB_PROMISE_SYMBOL in value) {
-    return (value as any)[RAW_DB_PROMISE_SYMBOL]
+    return (value as any)[RAW_DB_PROMISE_SYMBOL];
   }
-  return value
+  return value;
 }
 
 // =============================================================================
@@ -1088,31 +1055,22 @@ export function getRawDBPromise<T>(value: DBPromise<T>): DBPromise<T> {
 /**
  * Create a DBPromise for a list query
  */
-export function createListPromise<T>(
-  type: string,
-  executor: () => Promise<T[]>
-): DBPromise<T[]> {
-  return new DBPromise<T[]>({ type, executor })
+export function createListPromise<T>(type: string, executor: () => Promise<T[]>): DBPromise<T[]> {
+  return new DBPromise<T[]>({ type, executor });
 }
 
 /**
  * Create a DBPromise for a single entity query
  */
-export function createEntityPromise<T>(
-  type: string,
-  executor: () => Promise<T | null>
-): DBPromise<T | null> {
-  return new DBPromise<T | null>({ type, executor })
+export function createEntityPromise<T>(type: string, executor: () => Promise<T | null>): DBPromise<T | null> {
+  return new DBPromise<T | null>({ type, executor });
 }
 
 /**
  * Create a DBPromise for a search query
  */
-export function createSearchPromise<T>(
-  type: string,
-  executor: () => Promise<T[]>
-): DBPromise<T[]> {
-  return new DBPromise<T[]>({ type, executor })
+export function createSearchPromise<T>(type: string, executor: () => Promise<T[]>): DBPromise<T[]> {
+  return new DBPromise<T[]>({ type, executor });
 }
 
 // =============================================================================
@@ -1125,28 +1083,28 @@ export function createSearchPromise<T>(
 export function wrapEntityOperations<T>(
   typeName: string,
   operations: {
-    get: (id: string) => Promise<T | null>
-    list: (options?: any) => Promise<T[]>
-    find: (where: any) => Promise<T[]>
-    search: (query: string, options?: any) => Promise<T[]>
-    create: (...args: any[]) => Promise<T>
-    update: (id: string, data: any) => Promise<T>
-    upsert: (id: string, data: any) => Promise<T>
-    delete: (id: string) => Promise<boolean>
-    forEach: (...args: any[]) => Promise<void>
+    get: (id: string) => Promise<T | null>;
+    list: (options?: any) => Promise<T[]>;
+    find: (where: any) => Promise<T[]>;
+    search: (query: string, options?: any) => Promise<T[]>;
+    create: (...args: any[]) => Promise<T>;
+    update: (id: string, data: any) => Promise<T>;
+    upsert: (id: string, data: any) => Promise<T>;
+    delete: (id: string) => Promise<boolean>;
+    forEach: (...args: any[]) => Promise<void>;
   },
   actionsAPI?: ForEachActionsAPI
 ): {
-  get: (id: string) => DBPromise<T | null>
-  list: (options?: any) => DBPromise<T[]>
-  find: (where: any) => DBPromise<T[]>
-  search: (query: string, options?: any) => DBPromise<T[]>
-  create: (...args: any[]) => Promise<T>
-  update: (id: string, data: any) => Promise<T>
-  upsert: (id: string, data: any) => Promise<T>
-  delete: (id: string) => Promise<boolean>
-  forEach: <U>(callback: (item: T, index: number) => U | Promise<U>, options?: ForEachOptions<T>) => Promise<ForEachResult>
-  first: () => DBPromise<T | null>
+  get: (id: string) => DBPromise<T | null>;
+  list: (options?: any) => DBPromise<T[]>;
+  find: (where: any) => DBPromise<T[]>;
+  search: (query: string, options?: any) => DBPromise<T[]>;
+  create: (...args: any[]) => Promise<T>;
+  update: (id: string, data: any) => Promise<T>;
+  upsert: (id: string, data: any) => Promise<T>;
+  delete: (id: string) => Promise<boolean>;
+  forEach: <U>(callback: (item: T, index: number) => U | Promise<U>, options?: ForEachOptions<T>) => Promise<ForEachResult>;
+  first: () => DBPromise<T | null>;
 } {
   return {
     get(id: string): DBPromise<T | null> {
@@ -1154,7 +1112,7 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.get(id),
         actionsAPI,
-      })
+      });
     },
 
     list(options?: any): DBPromise<T[]> {
@@ -1162,7 +1120,7 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.list(options),
         actionsAPI,
-      })
+      });
     },
 
     find(where: any): DBPromise<T[]> {
@@ -1170,7 +1128,7 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.find(where),
         actionsAPI,
-      })
+      });
     },
 
     search(query: string, options?: any): DBPromise<T[]> {
@@ -1178,18 +1136,18 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.search(query, options),
         actionsAPI,
-      })
+      });
     },
 
     first(): DBPromise<T | null> {
       return new DBPromise({
         type: typeName,
         executor: async () => {
-          const items = await operations.list({ limit: 1 })
-          return items[0] ?? null
+          const items = await operations.list({ limit: 1 });
+          return items[0] ?? null;
         },
         actionsAPI,
-      })
+      });
     },
 
     /**
@@ -1213,25 +1171,23 @@ export function wrapEntityOperations<T>(
       callbackOrOpts?: ((item: T, index: number) => U | Promise<U>) | ForEachOptions<T>
     ): Promise<ForEachResult> {
       // Detect which calling style is being used
-      const isOptionsFirst = typeof callbackOrOptions === 'object' && callbackOrOptions !== null && !('call' in callbackOrOptions)
+      const isOptionsFirst = typeof callbackOrOptions === 'object' && callbackOrOptions !== null && !('call' in callbackOrOptions);
 
       const callback = isOptionsFirst
         ? (callbackOrOpts as (item: T, index: number) => U | Promise<U>)
-        : (callbackOrOptions as (item: T, index: number) => U | Promise<U>)
+        : (callbackOrOptions as (item: T, index: number) => U | Promise<U>);
 
-      const options = isOptionsFirst
-        ? (callbackOrOptions as ForEachOptions<T>)
-        : ((callbackOrOpts ?? {}) as ForEachOptions<T>)
+      const options = isOptionsFirst ? (callbackOrOptions as ForEachOptions<T>) : ((callbackOrOpts ?? {}) as ForEachOptions<T>);
 
       // Extract where filter and pass to list
-      const listOptions = options.where ? { where: options.where } : undefined
+      const listOptions = options.where ? { where: options.where } : undefined;
 
       const listPromise = new DBPromise<T[]>({
         type: typeName,
         executor: () => operations.list(listOptions),
         actionsAPI,
-      })
-      return listPromise.forEach(callback as any, options as any)
+      });
+      return listPromise.forEach(callback as any, options as any);
     },
 
     // Mutations don't need wrapping
@@ -1239,5 +1195,5 @@ export function wrapEntityOperations<T>(
     update: operations.update,
     upsert: operations.upsert,
     delete: operations.delete,
-  }
+  };
 }

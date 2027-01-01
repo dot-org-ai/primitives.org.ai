@@ -2,8 +2,8 @@
  * API() - Define an API
  */
 
-import type { APIDefinition, EndpointDefinition, APIAuthConfig, RateLimitConfig } from './types.js'
-import { registerProduct } from './product.js'
+import type { APIDefinition, EndpointDefinition, APIAuthConfig, RateLimitConfig } from './types.js';
+import { registerProduct } from './product.js';
 
 /**
  * Create an API definition
@@ -64,9 +64,9 @@ export function API(config: Omit<APIDefinition, 'type'>): APIDefinition {
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return registerProduct(api)
+  return registerProduct(api);
 }
 
 /**
@@ -96,7 +96,7 @@ export function Endpoint(
     path,
     description,
     ...options,
-  }
+  };
 }
 
 /**
@@ -120,7 +120,7 @@ export function Endpoint(
  * ```
  */
 export function APIAuth(config: APIAuthConfig): APIAuthConfig {
-  return config
+  return config;
 }
 
 /**
@@ -136,5 +136,5 @@ export function APIAuth(config: APIAuthConfig): APIAuthConfig {
  * ```
  */
 export function RateLimit(config: RateLimitConfig): RateLimitConfig {
-  return config
+  return config;
 }

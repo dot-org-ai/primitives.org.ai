@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Shipment
@@ -162,26 +162,10 @@ export const Shipment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'ship',
-    'cancel',
-    'track',
-    'requestReturn',
-  ],
+  actions: ['create', 'update', 'ship', 'cancel', 'track', 'requestReturn'],
 
-  events: [
-    'created',
-    'shipped',
-    'inTransit',
-    'outForDelivery',
-    'delivered',
-    'failed',
-    'returned',
-    'cancelled',
-  ],
-}
+  events: ['created', 'shipped', 'inTransit', 'outForDelivery', 'delivered', 'failed', 'returned', 'cancelled'],
+};
 
 // =============================================================================
 // Package
@@ -278,20 +262,10 @@ export const Package: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'weigh',
-    'measure',
-  ],
+  actions: ['create', 'update', 'weigh', 'measure'],
 
-  events: [
-    'created',
-    'updated',
-    'weighed',
-    'measured',
-  ],
-}
+  events: ['created', 'updated', 'weighed', 'measured'],
+};
 
 // =============================================================================
 // TrackingEvent
@@ -386,7 +360,7 @@ export const TrackingEvent: Noun = {
   actions: ['create'],
 
   events: ['created'],
-}
+};
 
 // =============================================================================
 // Carrier
@@ -454,21 +428,10 @@ export const Carrier: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'deactivate',
-    'getRates',
-  ],
+  actions: ['create', 'update', 'activate', 'deactivate', 'getRates'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deactivated',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deactivated'],
+};
 
 // =============================================================================
 // Rate
@@ -545,7 +508,7 @@ export const Rate: Noun = {
   actions: ['get', 'select'],
 
   events: ['retrieved', 'selected'],
-}
+};
 
 // =============================================================================
 // Exports
@@ -557,10 +520,10 @@ export const ShippingEntities = {
   TrackingEvent,
   Carrier,
   Rate,
-}
+};
 
 export const ShippingCategories = {
   shipments: ['Shipment', 'Package'],
   tracking: ['TrackingEvent'],
   carriers: ['Carrier', 'Rate'],
-} as const
+} as const;

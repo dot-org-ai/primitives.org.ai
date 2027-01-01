@@ -11,5 +11,5 @@ export {
   cloudflareEmbedding,
   DEFAULT_CF_EMBEDDING_MODEL,
   type CloudflareConfig,
-  type CloudflareEmbeddingModel
-} from 'ai-providers/cloudflare'
+  type CloudflareEmbeddingModel,
+} from 'ai-providers/cloudflare';

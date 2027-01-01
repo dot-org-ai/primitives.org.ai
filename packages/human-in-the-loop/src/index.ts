@@ -44,28 +44,13 @@
  */
 
 // Export main Human constructor and manager
-export { Human, HumanManager } from './human.js'
+export { Human, HumanManager } from './human.js';
 
 // Export helper functions (convenience API)
-export {
-  Role,
-  Team,
-  Goals,
-  approve,
-  ask,
-  do,
-  decide,
-  generate,
-  is,
-  notify,
-  kpis,
-  okrs,
-  registerHuman,
-  getDefaultHuman,
-} from './helpers.js'
+export { Role, Team, Goals, approve, ask, do, decide, generate, is, notify, kpis, okrs, registerHuman, getDefaultHuman } from './helpers.js';
 
 // Export store implementations
-export { InMemoryHumanStore } from './store.js'
+export { InMemoryHumanStore } from './store.js';
 
 // Export all types
 export type {
@@ -100,4 +85,4 @@ export type {
   // Store interface
   HumanStore,
   HumanOptions,
-} from './types.js'
+} from './types.js';

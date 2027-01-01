@@ -8,16 +8,7 @@
  * @module ops
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Product
@@ -26,7 +17,7 @@ import type {
 /**
  * Product status.
  */
-export type ProductStatus = 'active' | 'inactive' | 'archived' | 'discontinued'
+export type ProductStatus = 'active' | 'inactive' | 'archived' | 'discontinued';
 
 /**
  * Physical or digital product tracked in inventory.
@@ -55,112 +46,112 @@ export type ProductStatus = 'active' | 'inactive' | 'archived' | 'discontinued'
  */
 export interface Product {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Stock keeping unit */
-  sku: string
+  sku: string;
 
   /** Product name */
-  name: string
+  name: string;
 
   /** Product description */
-  description?: string
+  description?: string;
 
   /** Product status */
-  status: ProductStatus
+  status: ProductStatus;
 
   /** Product type */
-  type: 'physical' | 'digital' | 'service' | 'bundle'
+  type: 'physical' | 'digital' | 'service' | 'bundle';
 
   /** Category */
-  category?: string
+  category?: string;
 
   /** Brand */
-  brand?: string
+  brand?: string;
 
   /** Manufacturer */
-  manufacturer?: string
+  manufacturer?: string;
 
   /** UPC/EAN barcode */
-  barcode?: string
+  barcode?: string;
 
   /** Weight */
-  weight?: number
+  weight?: number;
 
   /** Weight unit */
-  weightUnit?: 'kg' | 'lb' | 'oz' | 'g'
+  weightUnit?: 'kg' | 'lb' | 'oz' | 'g';
 
   /** Dimensions */
   dimensions?: {
-    length: number
-    width: number
-    height: number
-    unit: 'cm' | 'in' | 'm'
-  }
+    length: number;
+    width: number;
+    height: number;
+    unit: 'cm' | 'in' | 'm';
+  };
 
   /** Selling price (in cents) */
-  price?: number
+  price?: number;
 
   /** Currency */
-  currency?: string
+  currency?: string;
 
   /** Cost price (in cents) */
-  costPrice?: number
+  costPrice?: number;
 
   /** Compare at price (MSRP) */
-  compareAtPrice?: number
+  compareAtPrice?: number;
 
   /** Requires shipping */
-  requiresShipping?: boolean
+  requiresShipping?: boolean;
 
   /** Taxable */
-  taxable?: boolean
+  taxable?: boolean;
 
   /** Tax code */
-  taxCode?: string
+  taxCode?: string;
 
   /** Reorder point (stock level that triggers reorder) */
-  reorderPoint?: number
+  reorderPoint?: number;
 
   /** Reorder quantity */
-  reorderQuantity?: number
+  reorderQuantity?: number;
 
   /** Lead time (days) */
-  leadTime?: number
+  leadTime?: number;
 
   /** Country of origin */
-  countryOfOrigin?: string
+  countryOfOrigin?: string;
 
   /** HS tariff code */
-  hsTariffCode?: string
+  hsTariffCode?: string;
 
   /** Image URLs */
-  images?: string[]
+  images?: string[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    shopify?: string
-    woocommerce?: string
-    magento?: string
-    netsuite?: string
-    erp?: string
-  }
+    shopify?: string;
+    woocommerce?: string;
+    magento?: string;
+    netsuite?: string;
+    erp?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ProductInput = Input<Product>
-export type ProductOutput = Output<Product>
+export type ProductInput = Input<Product>;
+export type ProductOutput = Output<Product>;
 
 // =============================================================================
 // ProductVariant
@@ -187,57 +178,57 @@ export type ProductOutput = Output<Product>
  */
 export interface ProductVariant {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Parent product ID */
-  productId: string
+  productId: string;
 
   /** Variant SKU */
-  sku: string
+  sku: string;
 
   /** Variant name */
-  name?: string
+  name?: string;
 
   /** Variant options */
-  options: Record<string, string>
+  options: Record<string, string>;
 
   /** Price override */
-  price?: number
+  price?: number;
 
   /** Compare at price override */
-  compareAtPrice?: number
+  compareAtPrice?: number;
 
   /** Weight override */
-  weight?: number
+  weight?: number;
 
   /** Barcode */
-  barcode?: string
+  barcode?: string;
 
   /** Image URL */
-  imageUrl?: string
+  imageUrl?: string;
 
   /** Position in list */
-  position?: number
+  position?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    shopify?: string
-    woocommerce?: string
-    magento?: string
-  }
+    shopify?: string;
+    woocommerce?: string;
+    magento?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ProductVariantInput = Input<ProductVariant>
-export type ProductVariantOutput = Output<ProductVariant>
+export type ProductVariantInput = Input<ProductVariant>;
+export type ProductVariantOutput = Output<ProductVariant>;
 
 // =============================================================================
 // Inventory
@@ -246,7 +237,7 @@ export type ProductVariantOutput = Output<ProductVariant>
 /**
  * Inventory status.
  */
-export type InventoryStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'backordered' | 'discontinued'
+export type InventoryStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'backordered' | 'discontinued';
 
 /**
  * Inventory level for a product at a location.
@@ -271,71 +262,71 @@ export type InventoryStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'backo
  */
 export interface Inventory {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Variant ID (if applicable) */
-  variantId?: string
+  variantId?: string;
 
   /** Location ID */
-  locationId: string
+  locationId: string;
 
   /** Available quantity (on hand - reserved) */
-  quantityAvailable: number
+  quantityAvailable: number;
 
   /** Reserved quantity (allocated but not shipped) */
-  quantityReserved: number
+  quantityReserved: number;
 
   /** On hand quantity (physical count) */
-  quantityOnHand: number
+  quantityOnHand: number;
 
   /** Incoming quantity (in transit) */
-  quantityIncoming?: number
+  quantityIncoming?: number;
 
   /** Committed quantity (in open orders) */
-  quantityCommitted?: number
+  quantityCommitted?: number;
 
   /** Inventory status */
-  status: InventoryStatus
+  status: InventoryStatus;
 
   /** Bin/location within warehouse */
-  binLocation?: string
+  binLocation?: string;
 
   /** Last counted date */
-  lastCountedAt?: Date
+  lastCountedAt?: Date;
 
   /** Last movement date */
-  lastMovementAt?: Date
+  lastMovementAt?: Date;
 
   /** Lot number */
-  lotNumber?: string
+  lotNumber?: string;
 
   /** Serial numbers */
-  serialNumbers?: string[]
+  serialNumbers?: string[];
 
   /** Expiration date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    wms?: string
-    erp?: string
-  }
+    wms?: string;
+    erp?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type InventoryInput = Input<Inventory>
-export type InventoryOutput = Output<Inventory>
+export type InventoryInput = Input<Inventory>;
+export type InventoryOutput = Output<Inventory>;
 
 // =============================================================================
 // InventoryLocation
@@ -367,72 +358,72 @@ export type InventoryOutput = Output<Inventory>
  */
 export interface InventoryLocation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Location name */
-  name: string
+  name: string;
 
   /** Location code */
-  code: string
+  code: string;
 
   /** Location type */
-  type: 'warehouse' | 'store' | 'distribution_center' | 'dropship' | 'virtual'
+  type: 'warehouse' | 'store' | 'distribution_center' | 'dropship' | 'virtual';
 
   /** Address */
   address?: {
-    line1?: string
-    line2?: string
-    city?: string
-    state?: string
-    postalCode?: string
-    country?: string
-  }
+    line1?: string;
+    line2?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+  };
 
   /** Active status */
-  active: boolean
+  active: boolean;
 
   /** Can fulfill orders */
-  fulfillmentEnabled?: boolean
+  fulfillmentEnabled?: boolean;
 
   /** Fulfillment priority */
-  fulfillmentPriority?: number
+  fulfillmentPriority?: number;
 
   /** Contact info */
   contact?: {
-    name?: string
-    email?: string
-    phone?: string
-  }
+    name?: string;
+    email?: string;
+    phone?: string;
+  };
 
   /** Operating hours */
   operatingHours?: {
-    monday?: { open: string; close: string }
-    tuesday?: { open: string; close: string }
-    wednesday?: { open: string; close: string }
-    thursday?: { open: string; close: string }
-    friday?: { open: string; close: string }
-    saturday?: { open: string; close: string }
-    sunday?: { open: string; close: string }
-  }
+    monday?: { open: string; close: string };
+    tuesday?: { open: string; close: string };
+    wednesday?: { open: string; close: string };
+    thursday?: { open: string; close: string };
+    friday?: { open: string; close: string };
+    saturday?: { open: string; close: string };
+    sunday?: { open: string; close: string };
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    wms?: string
-    erp?: string
-  }
+    wms?: string;
+    erp?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type InventoryLocationInput = Input<InventoryLocation>
-export type InventoryLocationOutput = Output<InventoryLocation>
+export type InventoryLocationInput = Input<InventoryLocation>;
+export type InventoryLocationOutput = Output<InventoryLocation>;
 
 // =============================================================================
 // InventoryMovement
@@ -451,7 +442,7 @@ export type MovementType =
   | 'theft'
   | 'cycle_count'
   | 'production'
-  | 'consumption'
+  | 'consumption';
 
 /**
  * Stock movement record.
@@ -477,74 +468,74 @@ export type MovementType =
  */
 export interface InventoryMovement {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Variant ID (if applicable) */
-  variantId?: string
+  variantId?: string;
 
   /** Location ID */
-  locationId: string
+  locationId: string;
 
   /** Destination location (for transfers) */
-  destinationLocationId?: string
+  destinationLocationId?: string;
 
   /** Movement type */
-  type: MovementType
+  type: MovementType;
 
   /** Quantity changed (positive or negative) */
-  quantity: number
+  quantity: number;
 
   /** Quantity before movement */
-  quantityBefore: number
+  quantityBefore: number;
 
   /** Quantity after movement */
-  quantityAfter: number
+  quantityAfter: number;
 
   /** Reference number */
-  reference?: string
+  reference?: string;
 
   /** Reference ID (order, PO, etc.) */
-  referenceId?: string
+  referenceId?: string;
 
   /** Reason */
-  reason?: string
+  reason?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** User who performed movement */
-  userId?: string
+  userId?: string;
 
   /** Lot number */
-  lotNumber?: string
+  lotNumber?: string;
 
   /** Serial numbers */
-  serialNumbers?: string[]
+  serialNumbers?: string[];
 
   /** Cost per unit */
-  costPerUnit?: number
+  costPerUnit?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    wms?: string
-    erp?: string
-  }
+    wms?: string;
+    erp?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type InventoryMovementInput = Input<InventoryMovement>
-export type InventoryMovementOutput = Output<InventoryMovement>
+export type InventoryMovementInput = Input<InventoryMovement>;
+export type InventoryMovementOutput = Output<InventoryMovement>;
 
 // =============================================================================
 // Warehouse
@@ -577,81 +568,81 @@ export type InventoryMovementOutput = Output<InventoryMovement>
  */
 export interface Warehouse {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Warehouse name */
-  name: string
+  name: string;
 
   /** Warehouse code */
-  code: string
+  code: string;
 
   /** Warehouse type */
-  type: 'warehouse' | 'distribution_center' | 'fulfillment_center' | 'cold_storage' | 'cross_dock'
+  type: 'warehouse' | 'distribution_center' | 'fulfillment_center' | 'cold_storage' | 'cross_dock';
 
   /** Address */
   address: {
-    line1: string
-    line2?: string
-    city: string
-    state: string
-    postalCode: string
-    country: string
-  }
+    line1: string;
+    line2?: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    country: string;
+  };
 
   /** Total capacity (sq ft or m²) */
-  capacity?: number
+  capacity?: number;
 
   /** Current utilization */
-  utilization?: number
+  utilization?: number;
 
   /** Capacity unit */
-  capacityUnit?: 'sqft' | 'sqm' | 'pallets' | 'units'
+  capacityUnit?: 'sqft' | 'sqm' | 'pallets' | 'units';
 
   /** Active status */
-  active: boolean
+  active: boolean;
 
   /** Manager ID */
-  managerId?: string
+  managerId?: string;
 
   /** Contact info */
   contact?: {
-    name?: string
-    email?: string
-    phone?: string
-  }
+    name?: string;
+    email?: string;
+    phone?: string;
+  };
 
   /** Timezone */
-  timezone?: string
+  timezone?: string;
 
   /** Certifications */
-  certifications?: string[]
+  certifications?: string[];
 
   /** Equipment */
   equipment?: {
-    forklifts?: number
-    conveyors?: boolean
-    automation?: boolean
-    refrigeration?: boolean
-  }
+    forklifts?: number;
+    conveyors?: boolean;
+    automation?: boolean;
+    refrigeration?: boolean;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    wms?: string
-    erp?: string
-  }
+    wms?: string;
+    erp?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type WarehouseInput = Input<Warehouse>
-export type WarehouseOutput = Output<Warehouse>
+export type WarehouseInput = Input<Warehouse>;
+export type WarehouseOutput = Output<Warehouse>;
 
 // =============================================================================
 // Bin
@@ -680,73 +671,73 @@ export type WarehouseOutput = Output<Warehouse>
  */
 export interface Bin {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Warehouse ID */
-  warehouseId: string
+  warehouseId: string;
 
   /** Bin code */
-  code: string
+  code: string;
 
   /** Zone */
-  zone?: string
+  zone?: string;
 
   /** Aisle */
-  aisle?: string
+  aisle?: string;
 
   /** Shelf */
-  shelf?: string
+  shelf?: string;
 
   /** Level */
-  level?: string
+  level?: string;
 
   /** Bin type */
-  type: 'shelf' | 'pallet' | 'floor' | 'bin' | 'cage' | 'rack' | 'bulk'
+  type: 'shelf' | 'pallet' | 'floor' | 'bin' | 'cage' | 'rack' | 'bulk';
 
   /** Capacity (units or weight) */
-  capacity?: number
+  capacity?: number;
 
   /** Currently occupied */
-  occupied?: number
+  occupied?: number;
 
   /** Capacity unit */
-  capacityUnit?: 'units' | 'kg' | 'lb' | 'pallets'
+  capacityUnit?: 'units' | 'kg' | 'lb' | 'pallets';
 
   /** Active status */
-  active: boolean
+  active: boolean;
 
   /** Requires special handling */
-  specialHandling?: boolean
+  specialHandling?: boolean;
 
   /** Temperature controlled */
-  temperatureControlled?: boolean
+  temperatureControlled?: boolean;
 
   /** Min temperature */
-  minTemperature?: number
+  minTemperature?: number;
 
   /** Max temperature */
-  maxTemperature?: number
+  maxTemperature?: number;
 
   /** Temperature unit */
-  temperatureUnit?: 'C' | 'F'
+  temperatureUnit?: 'C' | 'F';
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    wms?: string
-  }
+    wms?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BinInput = Input<Bin>
-export type BinOutput = Output<Bin>
+export type BinInput = Input<Bin>;
+export type BinOutput = Output<Bin>;
 
 // =============================================================================
 // Supplier
@@ -780,92 +771,92 @@ export type BinOutput = Output<Bin>
  */
 export interface Supplier {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Supplier name */
-  name: string
+  name: string;
 
   /** Supplier code */
-  code: string
+  code: string;
 
   /** Status */
-  status: 'active' | 'inactive' | 'suspended'
+  status: 'active' | 'inactive' | 'suspended';
 
   /** Email */
-  email?: string
+  email?: string;
 
   /** Phone */
-  phone?: string
+  phone?: string;
 
   /** Website */
-  website?: string
+  website?: string;
 
   /** Address */
   address?: {
-    line1?: string
-    line2?: string
-    city?: string
-    state?: string
-    postalCode?: string
-    country?: string
-  }
+    line1?: string;
+    line2?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+  };
 
   /** Contact person */
   contactPerson?: {
-    name?: string
-    email?: string
-    phone?: string
-    title?: string
-  }
+    name?: string;
+    email?: string;
+    phone?: string;
+    title?: string;
+  };
 
   /** Payment terms */
-  paymentTerms?: string
+  paymentTerms?: string;
 
   /** Currency */
-  currency?: string
+  currency?: string;
 
   /** Tax ID */
-  taxId?: string
+  taxId?: string;
 
   /** Lead time (days) */
-  leadTime?: number
+  leadTime?: number;
 
   /** Minimum order quantity */
-  minimumOrderQuantity?: number
+  minimumOrderQuantity?: number;
 
   /** Minimum order value */
-  minimumOrderValue?: number
+  minimumOrderValue?: number;
 
   /** Supplier rating (0-5) */
-  rating?: number
+  rating?: number;
 
   /** Categories */
-  categories?: string[]
+  categories?: string[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    erp?: string
-    netsuite?: string
-  }
+    erp?: string;
+    netsuite?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SupplierInput = Input<Supplier>
-export type SupplierOutput = Output<Supplier>
+export type SupplierInput = Input<Supplier>;
+export type SupplierOutput = Output<Supplier>;
 
 // =============================================================================
 // PurchaseOrder
@@ -874,7 +865,7 @@ export type SupplierOutput = Output<Supplier>
 /**
  * Purchase order status.
  */
-export type PurchaseOrderStatus = 'draft' | 'pending' | 'approved' | 'ordered' | 'partially_received' | 'received' | 'cancelled' | 'closed'
+export type PurchaseOrderStatus = 'draft' | 'pending' | 'approved' | 'ordered' | 'partially_received' | 'received' | 'cancelled' | 'closed';
 
 /**
  * Purchase order to supplier.
@@ -901,121 +892,121 @@ export type PurchaseOrderStatus = 'draft' | 'pending' | 'approved' | 'ordered' |
  */
 export interface PurchaseOrder {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** PO number */
-  number: string
+  number: string;
 
   /** Supplier ID */
-  supplierId: string
+  supplierId: string;
 
   /** PO status */
-  status: PurchaseOrderStatus
+  status: PurchaseOrderStatus;
 
   /** Order date */
-  orderDate: Date
+  orderDate: Date;
 
   /** Expected delivery date */
-  expectedDate?: Date
+  expectedDate?: Date;
 
   /** Delivery deadline */
-  deadline?: Date
+  deadline?: Date;
 
   /** Destination location */
-  destinationLocationId: string
+  destinationLocationId: string;
 
   /** Subtotal (in cents) */
-  subtotal: number
+  subtotal: number;
 
   /** Tax amount */
-  tax?: number
+  tax?: number;
 
   /** Shipping cost */
-  shipping?: number
+  shipping?: number;
 
   /** Discount */
-  discount?: number
+  discount?: number;
 
   /** Total amount */
-  total: number
+  total: number;
 
   /** Currency */
-  currency: string
+  currency: string;
 
   /** Payment terms */
-  paymentTerms?: string
+  paymentTerms?: string;
 
   /** Shipping method */
-  shippingMethod?: string
+  shippingMethod?: string;
 
   /** Shipping address */
   shippingAddress?: {
-    line1: string
-    line2?: string
-    city: string
-    state: string
-    postalCode: string
-    country: string
-  }
+    line1: string;
+    line2?: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    country: string;
+  };
 
   /** Billing address */
   billingAddress?: {
-    line1: string
-    line2?: string
-    city: string
-    state: string
-    postalCode: string
-    country: string
-  }
+    line1: string;
+    line2?: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    country: string;
+  };
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Internal notes */
-  internalNotes?: string
+  internalNotes?: string;
 
   /** Approved by */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Approved at */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Ordered by */
-  orderedBy?: string
+  orderedBy?: string;
 
   /** Ordered at */
-  orderedAt?: Date
+  orderedAt?: Date;
 
   /** Received at */
-  receivedAt?: Date
+  receivedAt?: Date;
 
   /** Cancelled by */
-  cancelledBy?: string
+  cancelledBy?: string;
 
   /** Cancelled at */
-  cancelledAt?: Date
+  cancelledAt?: Date;
 
   /** Cancellation reason */
-  cancellationReason?: string
+  cancellationReason?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    erp?: string
-    netsuite?: string
-  }
+    erp?: string;
+    netsuite?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PurchaseOrderInput = Input<PurchaseOrder>
-export type PurchaseOrderOutput = Output<PurchaseOrder>
+export type PurchaseOrderInput = Input<PurchaseOrder>;
+export type PurchaseOrderOutput = Output<PurchaseOrder>;
 
 // =============================================================================
 // PurchaseOrderItem
@@ -1043,62 +1034,62 @@ export type PurchaseOrderOutput = Output<PurchaseOrder>
  */
 export interface PurchaseOrderItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Purchase order ID */
-  purchaseOrderId: string
+  purchaseOrderId: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Variant ID */
-  variantId?: string
+  variantId?: string;
 
   /** SKU */
-  sku?: string
+  sku?: string;
 
   /** Product name */
-  name?: string
+  name?: string;
 
   /** Quantity ordered */
-  quantity: number
+  quantity: number;
 
   /** Quantity received */
-  quantityReceived: number
+  quantityReceived: number;
 
   /** Unit price (in cents) */
-  unitPrice: number
+  unitPrice: number;
 
   /** Tax amount */
-  tax?: number
+  tax?: number;
 
   /** Discount amount */
-  discount?: number
+  discount?: number;
 
   /** Line total */
-  total: number
+  total: number;
 
   /** Currency */
-  currency: string
+  currency: string;
 
   /** Expected date */
-  expectedDate?: Date
+  expectedDate?: Date;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PurchaseOrderItemInput = Input<PurchaseOrderItem>
-export type PurchaseOrderItemOutput = Output<PurchaseOrderItem>
+export type PurchaseOrderItemInput = Input<PurchaseOrderItem>;
+export type PurchaseOrderItemOutput = Output<PurchaseOrderItem>;
 
 // =============================================================================
 // Receiving
@@ -1124,66 +1115,66 @@ export type PurchaseOrderItemOutput = Output<PurchaseOrderItem>
  */
 export interface Receiving {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Purchase order ID */
-  purchaseOrderId: string
+  purchaseOrderId: string;
 
   /** Receiving number */
-  number?: string
+  number?: string;
 
   /** Destination location */
-  locationId: string
+  locationId: string;
 
   /** Status */
-  status: 'pending' | 'in_progress' | 'completed' | 'discrepancy'
+  status: 'pending' | 'in_progress' | 'completed' | 'discrepancy';
 
   /** Received date */
-  receivedDate: Date
+  receivedDate: Date;
 
   /** Received by user */
-  receivedBy: string
+  receivedBy: string;
 
   /** Carrier */
-  carrier?: string
+  carrier?: string;
 
   /** Tracking number */
-  trackingNumber?: string
+  trackingNumber?: string;
 
   /** Number of packages */
-  packageCount?: number
+  packageCount?: number;
 
   /** Discrepancies found */
-  hasDiscrepancies?: boolean
+  hasDiscrepancies?: boolean;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Attachments */
   attachments?: {
-    url: string
-    type: string
-    name: string
-  }[]
+    url: string;
+    type: string;
+    name: string;
+  }[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    wms?: string
-    erp?: string
-  }
+    wms?: string;
+    erp?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReceivingInput = Input<Receiving>
-export type ReceivingOutput = Output<Receiving>
+export type ReceivingInput = Input<Receiving>;
+export type ReceivingOutput = Output<Receiving>;
 
 // =============================================================================
 // Shipment
@@ -1204,7 +1195,7 @@ export type ShipmentStatus =
   | 'delivered'
   | 'failed'
   | 'cancelled'
-  | 'returned'
+  | 'returned';
 
 /**
  * Outbound shipment.
@@ -1238,127 +1229,127 @@ export type ShipmentStatus =
  */
 export interface Shipment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Shipment number */
-  number: string
+  number: string;
 
   /** Related order ID */
-  orderId?: string
+  orderId?: string;
 
   /** Related fulfillment ID */
-  fulfillmentId?: string
+  fulfillmentId?: string;
 
   /** Status */
-  status: ShipmentStatus
+  status: ShipmentStatus;
 
   /** Carrier ID */
-  carrierId?: string
+  carrierId?: string;
 
   /** Carrier name */
-  carrier?: string
+  carrier?: string;
 
   /** Carrier service level */
-  carrierService?: string
+  carrierService?: string;
 
   /** Tracking number */
-  trackingNumber?: string
+  trackingNumber?: string;
 
   /** Tracking URL */
-  trackingUrl?: string
+  trackingUrl?: string;
 
   /** Label URL */
-  labelUrl?: string
+  labelUrl?: string;
 
   /** Origin location */
-  locationId: string
+  locationId: string;
 
   /** Shipping address */
   shippingAddress: {
-    name: string
-    company?: string
-    line1: string
-    line2?: string
-    city: string
-    state: string
-    postalCode: string
-    country: string
-    phone?: string
-    email?: string
-  }
+    name: string;
+    company?: string;
+    line1: string;
+    line2?: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    country: string;
+    phone?: string;
+    email?: string;
+  };
 
   /** Weight */
-  weight?: number
+  weight?: number;
 
   /** Weight unit */
-  weightUnit?: 'kg' | 'lb' | 'oz' | 'g'
+  weightUnit?: 'kg' | 'lb' | 'oz' | 'g';
 
   /** Dimensions */
   dimensions?: {
-    length: number
-    width: number
-    height: number
-    unit: 'cm' | 'in'
-  }
+    length: number;
+    width: number;
+    height: number;
+    unit: 'cm' | 'in';
+  };
 
   /** Shipping cost (in cents) */
-  shippingCost?: number
+  shippingCost?: number;
 
   /** Insurance value */
-  insuranceValue?: number
+  insuranceValue?: number;
 
   /** Currency */
-  currency?: string
+  currency?: string;
 
   /** Number of packages */
-  packageCount?: number
+  packageCount?: number;
 
   /** Signature required */
-  signatureRequired?: boolean
+  signatureRequired?: boolean;
 
   /** Picked at */
-  pickedAt?: Date
+  pickedAt?: Date;
 
   /** Packed at */
-  packedAt?: Date
+  packedAt?: Date;
 
   /** Shipped at */
-  shippedAt?: Date
+  shippedAt?: Date;
 
   /** Estimated delivery */
-  estimatedDelivery?: Date
+  estimatedDelivery?: Date;
 
   /** Delivered at */
-  deliveredAt?: Date
+  deliveredAt?: Date;
 
   /** Failed at */
-  failedAt?: Date
+  failedAt?: Date;
 
   /** Failure reason */
-  failureReason?: string
+  failureReason?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    shipstation?: string
-    easypost?: string
-    shopify?: string
-  }
+    shipstation?: string;
+    easypost?: string;
+    shopify?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ShipmentInput = Input<Shipment>
-export type ShipmentOutput = Output<Shipment>
+export type ShipmentInput = Input<Shipment>;
+export type ShipmentOutput = Output<Shipment>;
 
 // =============================================================================
 // ShipmentItem
@@ -1383,47 +1374,47 @@ export type ShipmentOutput = Output<Shipment>
  */
 export interface ShipmentItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Shipment ID */
-  shipmentId: string
+  shipmentId: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Variant ID */
-  variantId?: string
+  variantId?: string;
 
   /** SKU */
-  sku?: string
+  sku?: string;
 
   /** Product name */
-  name?: string
+  name?: string;
 
   /** Quantity */
-  quantity: number
+  quantity: number;
 
   /** Bin location */
-  binLocation?: string
+  binLocation?: string;
 
   /** Lot number */
-  lotNumber?: string
+  lotNumber?: string;
 
   /** Serial numbers */
-  serialNumbers?: string[]
+  serialNumbers?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ShipmentItemInput = Input<ShipmentItem>
-export type ShipmentItemOutput = Output<ShipmentItem>
+export type ShipmentItemInput = Input<ShipmentItem>;
+export type ShipmentItemOutput = Output<ShipmentItem>;
 
 // =============================================================================
 // Carrier
@@ -1450,60 +1441,60 @@ export type ShipmentItemOutput = Output<ShipmentItem>
  */
 export interface Carrier {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Carrier name */
-  name: string
+  name: string;
 
   /** Carrier code */
-  code: string
+  code: string;
 
   /** Active status */
-  active: boolean
+  active: boolean;
 
   /** Website */
-  website?: string
+  website?: string;
 
   /** Tracking URL template */
-  trackingUrlTemplate?: string
+  trackingUrlTemplate?: string;
 
   /** Services offered */
   services?: {
-    code: string
-    name: string
-    transitDays?: string
-    description?: string
-  }[]
+    code: string;
+    name: string;
+    transitDays?: string;
+    description?: string;
+  }[];
 
   /** Account number */
-  accountNumber?: string
+  accountNumber?: string;
 
   /** API credentials */
   apiCredentials?: {
-    username?: string
-    password?: string
-    apiKey?: string
-    secret?: string
-  }
+    username?: string;
+    password?: string;
+    apiKey?: string;
+    secret?: string;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    shipstation?: string
-    easypost?: string
-  }
+    shipstation?: string;
+    easypost?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CarrierInput = Input<Carrier>
-export type CarrierOutput = Output<Carrier>
+export type CarrierInput = Input<Carrier>;
+export type CarrierOutput = Output<Carrier>;
 
 // =============================================================================
 // ShippingRate
@@ -1531,53 +1522,53 @@ export type CarrierOutput = Output<Carrier>
  */
 export interface ShippingRate {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Carrier ID */
-  carrierId?: string
+  carrierId?: string;
 
   /** Carrier name */
-  carrier: string
+  carrier: string;
 
   /** Service code */
-  service: string
+  service: string;
 
   /** Service name */
-  serviceName: string
+  serviceName: string;
 
   /** Rate amount (in cents) */
-  rate: number
+  rate: number;
 
   /** Currency */
-  currency: string
+  currency: string;
 
   /** Transit days estimate */
-  transitDays?: string
+  transitDays?: string;
 
   /** Estimated delivery date */
-  deliveryDate?: Date
+  deliveryDate?: Date;
 
   /** Delivery guarantee */
-  deliveryGuarantee?: boolean
+  deliveryGuarantee?: boolean;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    shipstation?: string
-    easypost?: string
-  }
+    shipstation?: string;
+    easypost?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ShippingRateInput = Input<ShippingRate>
-export type ShippingRateOutput = Output<ShippingRate>
+export type ShippingRateInput = Input<ShippingRate>;
+export type ShippingRateOutput = Output<ShippingRate>;
 
 // =============================================================================
 // TrackingEvent
@@ -1602,52 +1593,52 @@ export type ShippingRateOutput = Output<ShippingRate>
  */
 export interface TrackingEvent {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Shipment ID */
-  shipmentId: string
+  shipmentId: string;
 
   /** Event status */
-  status: string
+  status: string;
 
   /** Event message */
-  message: string
+  message: string;
 
   /** Location */
-  location?: string
+  location?: string;
 
   /** City */
-  city?: string
+  city?: string;
 
   /** State */
-  state?: string
+  state?: string;
 
   /** Country */
-  country?: string
+  country?: string;
 
   /** Event timestamp */
-  timestamp: Date
+  timestamp: Date;
 
   /** Carrier */
-  carrier?: string
+  carrier?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    carrier?: string
-  }
+    carrier?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TrackingEventInput = Input<TrackingEvent>
-export type TrackingEventOutput = Output<TrackingEvent>
+export type TrackingEventInput = Input<TrackingEvent>;
+export type TrackingEventOutput = Output<TrackingEvent>;
 
 // =============================================================================
 // Return
@@ -1656,7 +1647,7 @@ export type TrackingEventOutput = Output<TrackingEvent>
 /**
  * Return status.
  */
-export type ReturnStatus = 'pending' | 'approved' | 'received' | 'inspected' | 'refunded' | 'rejected' | 'cancelled'
+export type ReturnStatus = 'pending' | 'approved' | 'received' | 'inspected' | 'refunded' | 'rejected' | 'cancelled';
 
 /**
  * Return merchandise authorization.
@@ -1680,115 +1671,115 @@ export type ReturnStatus = 'pending' | 'approved' | 'received' | 'inspected' | '
  */
 export interface Return {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** RMA number */
-  number: string
+  number: string;
 
   /** Original order ID */
-  orderId?: string
+  orderId?: string;
 
   /** Original shipment ID */
-  shipmentId?: string
+  shipmentId?: string;
 
   /** Customer ID */
-  customerId?: string
+  customerId?: string;
 
   /** Status */
-  status: ReturnStatus
+  status: ReturnStatus;
 
   /** Return reason */
-  reason: 'defective' | 'wrong_item' | 'damaged' | 'not_as_described' | 'unwanted' | 'other'
+  reason: 'defective' | 'wrong_item' | 'damaged' | 'not_as_described' | 'unwanted' | 'other';
 
   /** Detailed reason */
-  reasonDetails?: string
+  reasonDetails?: string;
 
   /** Requested date */
-  requestedAt: Date
+  requestedAt: Date;
 
   /** Approved date */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Approved by */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Return location */
-  locationId?: string
+  locationId?: string;
 
   /** Return address */
   returnAddress?: {
-    name: string
-    line1: string
-    line2?: string
-    city: string
-    state: string
-    postalCode: string
-    country: string
-  }
+    name: string;
+    line1: string;
+    line2?: string;
+    city: string;
+    state: string;
+    postalCode: string;
+    country: string;
+  };
 
   /** Return shipping label URL */
-  shippingLabelUrl?: string
+  shippingLabelUrl?: string;
 
   /** Return tracking number */
-  trackingNumber?: string
+  trackingNumber?: string;
 
   /** Carrier */
-  carrier?: string
+  carrier?: string;
 
   /** Received date */
-  receivedAt?: Date
+  receivedAt?: Date;
 
   /** Received by */
-  receivedBy?: string
+  receivedBy?: string;
 
   /** Inspected date */
-  inspectedAt?: Date
+  inspectedAt?: Date;
 
   /** Inspected by */
-  inspectedBy?: string
+  inspectedBy?: string;
 
   /** Inspection notes */
-  inspectionNotes?: string
+  inspectionNotes?: string;
 
   /** Refund amount (in cents) */
-  refundAmount?: number
+  refundAmount?: number;
 
   /** Restocking fee */
-  restockingFee?: number
+  restockingFee?: number;
 
   /** Currency */
-  currency?: string
+  currency?: string;
 
   /** Refunded date */
-  refundedAt?: Date
+  refundedAt?: Date;
 
   /** Refund method */
-  refundMethod?: 'original' | 'store_credit' | 'exchange'
+  refundMethod?: 'original' | 'store_credit' | 'exchange';
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Customer notes */
-  customerNotes?: string
+  customerNotes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    shopify?: string
-    returnly?: string
-  }
+    shopify?: string;
+    returnly?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReturnInput = Input<Return>
-export type ReturnOutput = Output<Return>
+export type ReturnInput = Input<Return>;
+export type ReturnOutput = Output<Return>;
 
 // =============================================================================
 // ReturnItem
@@ -1814,53 +1805,53 @@ export type ReturnOutput = Output<Return>
  */
 export interface ReturnItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Return ID */
-  returnId: string
+  returnId: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Variant ID */
-  variantId?: string
+  variantId?: string;
 
   /** SKU */
-  sku?: string
+  sku?: string;
 
   /** Product name */
-  name?: string
+  name?: string;
 
   /** Quantity */
-  quantity: number
+  quantity: number;
 
   /** Item condition */
-  condition: 'new' | 'opened' | 'used' | 'defective' | 'damaged'
+  condition: 'new' | 'opened' | 'used' | 'defective' | 'damaged';
 
   /** Restockable */
-  restockable: boolean
+  restockable: boolean;
 
   /** Reason */
-  reason?: string
+  reason?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Refund amount */
-  refundAmount?: number
+  refundAmount?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReturnItemInput = Input<ReturnItem>
-export type ReturnItemOutput = Output<ReturnItem>
+export type ReturnItemInput = Input<ReturnItem>;
+export type ReturnItemOutput = Output<ReturnItem>;
 
 // =============================================================================
 // Fulfillment
@@ -1869,7 +1860,7 @@ export type ReturnItemOutput = Output<ReturnItem>
 /**
  * Fulfillment status.
  */
-export type FulfillmentStatus = 'pending' | 'processing' | 'picked' | 'packed' | 'shipped' | 'delivered' | 'cancelled' | 'failed'
+export type FulfillmentStatus = 'pending' | 'processing' | 'picked' | 'packed' | 'shipped' | 'delivered' | 'cancelled' | 'failed';
 
 /**
  * Order fulfillment.
@@ -1891,89 +1882,89 @@ export type FulfillmentStatus = 'pending' | 'processing' | 'picked' | 'packed' |
  */
 export interface Fulfillment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Order ID */
-  orderId: string
+  orderId: string;
 
   /** Fulfillment number */
-  number?: string
+  number?: string;
 
   /** Fulfillment location */
-  locationId: string
+  locationId: string;
 
   /** Status */
-  status: FulfillmentStatus
+  status: FulfillmentStatus;
 
   /** Tracking company */
-  carrier?: string
+  carrier?: string;
 
   /** Tracking number */
-  trackingNumber?: string
+  trackingNumber?: string;
 
   /** Tracking URL */
-  trackingUrl?: string
+  trackingUrl?: string;
 
   /** Shipping label URL */
-  shippingLabelUrl?: string
+  shippingLabelUrl?: string;
 
   /** Assigned to user */
-  assignedTo?: string
+  assignedTo?: string;
 
   /** Picked at */
-  pickedAt?: Date
+  pickedAt?: Date;
 
   /** Picked by */
-  pickedBy?: string
+  pickedBy?: string;
 
   /** Packed at */
-  packedAt?: Date
+  packedAt?: Date;
 
   /** Packed by */
-  packedBy?: string
+  packedBy?: string;
 
   /** Shipped at */
-  shippedAt?: Date
+  shippedAt?: Date;
 
   /** Estimated delivery */
-  estimatedDelivery?: Date
+  estimatedDelivery?: Date;
 
   /** Delivered at */
-  deliveredAt?: Date
+  deliveredAt?: Date;
 
   /** Cancelled at */
-  cancelledAt?: Date
+  cancelledAt?: Date;
 
   /** Cancellation reason */
-  cancellationReason?: string
+  cancellationReason?: string;
 
   /** Failed at */
-  failedAt?: Date
+  failedAt?: Date;
 
   /** Failure reason */
-  failureReason?: string
+  failureReason?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    shopify?: string
-    shipstation?: string
-  }
+    shopify?: string;
+    shipstation?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FulfillmentInput = Input<Fulfillment>
-export type FulfillmentOutput = Output<Fulfillment>
+export type FulfillmentInput = Input<Fulfillment>;
+export type FulfillmentOutput = Output<Fulfillment>;
 
 // =============================================================================
 // FulfillmentItem
@@ -1999,59 +1990,59 @@ export type FulfillmentOutput = Output<Fulfillment>
  */
 export interface FulfillmentItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Fulfillment ID */
-  fulfillmentId: string
+  fulfillmentId: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Variant ID */
-  variantId?: string
+  variantId?: string;
 
   /** SKU */
-  sku?: string
+  sku?: string;
 
   /** Product name */
-  name?: string
+  name?: string;
 
   /** Quantity */
-  quantity: number
+  quantity: number;
 
   /** Bin location */
-  binLocation?: string
+  binLocation?: string;
 
   /** Picked */
-  picked: boolean
+  picked: boolean;
 
   /** Picked at */
-  pickedAt?: Date
+  pickedAt?: Date;
 
   /** Picked by */
-  pickedBy?: string
+  pickedBy?: string;
 
   /** Lot number */
-  lotNumber?: string
+  lotNumber?: string;
 
   /** Serial numbers */
-  serialNumbers?: string[]
+  serialNumbers?: string[];
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FulfillmentItemInput = Input<FulfillmentItem>
-export type FulfillmentItemOutput = Output<FulfillmentItem>
+export type FulfillmentItemInput = Input<FulfillmentItem>;
+export type FulfillmentItemOutput = Output<FulfillmentItem>;
 
 // =============================================================================
 // WorkOrder
@@ -2060,7 +2051,7 @@ export type FulfillmentItemOutput = Output<FulfillmentItem>
 /**
  * Work order status.
  */
-export type WorkOrderStatus = 'draft' | 'scheduled' | 'in_progress' | 'paused' | 'completed' | 'cancelled'
+export type WorkOrderStatus = 'draft' | 'scheduled' | 'in_progress' | 'paused' | 'completed' | 'cancelled';
 
 /**
  * Manufacturing work order.
@@ -2083,80 +2074,80 @@ export type WorkOrderStatus = 'draft' | 'scheduled' | 'in_progress' | 'paused' |
  */
 export interface WorkOrder {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Work order number */
-  number: string
+  number: string;
 
   /** Product to produce */
-  productId: string
+  productId: string;
 
   /** Variant ID */
-  variantId?: string
+  variantId?: string;
 
   /** BOM ID */
-  bomId?: string
+  bomId?: string;
 
   /** Quantity to produce */
-  quantity: number
+  quantity: number;
 
   /** Quantity produced */
-  quantityProduced: number
+  quantityProduced: number;
 
   /** Status */
-  status: WorkOrderStatus
+  status: WorkOrderStatus;
 
   /** Priority */
-  priority?: 'low' | 'normal' | 'high' | 'urgent'
+  priority?: 'low' | 'normal' | 'high' | 'urgent';
 
   /** Production location */
-  locationId: string
+  locationId: string;
 
   /** Scheduled start */
-  scheduledStart?: Date
+  scheduledStart?: Date;
 
   /** Scheduled end */
-  scheduledEnd?: Date
+  scheduledEnd?: Date;
 
   /** Actual start */
-  actualStart?: Date
+  actualStart?: Date;
 
   /** Actual end */
-  actualEnd?: Date
+  actualEnd?: Date;
 
   /** Assigned to */
-  assignedTo?: string
+  assignedTo?: string;
 
   /** Supervisor */
-  supervisor?: string
+  supervisor?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Instructions */
-  instructions?: string
+  instructions?: string;
 
   /** Completion percentage */
-  completionPercentage?: number
+  completionPercentage?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    erp?: string
-    mes?: string
-  }
+    erp?: string;
+    mes?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type WorkOrderInput = Input<WorkOrder>
-export type WorkOrderOutput = Output<WorkOrder>
+export type WorkOrderInput = Input<WorkOrder>;
+export type WorkOrderOutput = Output<WorkOrder>;
 
 // =============================================================================
 // BillOfMaterials
@@ -2191,61 +2182,61 @@ export type WorkOrderOutput = Output<WorkOrder>
  */
 export interface BillOfMaterials {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Finished product ID */
-  productId: string
+  productId: string;
 
   /** Variant ID */
-  variantId?: string
+  variantId?: string;
 
   /** BOM name */
-  name?: string
+  name?: string;
 
   /** Version */
-  version: string
+  version: string;
 
   /** Active status */
-  active: boolean
+  active: boolean;
 
   /** Components */
   components: {
-    productId: string
-    variantId?: string
-    sku?: string
-    name?: string
-    quantity: number
-    unit: string
-    isOptional?: boolean
-    notes?: string
-  }[]
+    productId: string;
+    variantId?: string;
+    sku?: string;
+    name?: string;
+    quantity: number;
+    unit: string;
+    isOptional?: boolean;
+    notes?: string;
+  }[];
 
   /** Labor time (minutes) */
-  laborTime?: number
+  laborTime?: number;
 
   /** Labor cost */
-  laborCost?: number
+  laborCost?: number;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    erp?: string
-  }
+    erp?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BillOfMaterialsInput = Input<BillOfMaterials>
-export type BillOfMaterialsOutput = Output<BillOfMaterials>
+export type BillOfMaterialsInput = Input<BillOfMaterials>;
+export type BillOfMaterialsOutput = Output<BillOfMaterials>;
 
 // =============================================================================
 // Assembly
@@ -2272,68 +2263,68 @@ export type BillOfMaterialsOutput = Output<BillOfMaterials>
  */
 export interface Assembly {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Work order ID */
-  workOrderId?: string
+  workOrderId?: string;
 
   /** Product assembled */
-  productId: string
+  productId: string;
 
   /** Variant ID */
-  variantId?: string
+  variantId?: string;
 
   /** BOM used */
-  bomId?: string
+  bomId?: string;
 
   /** Quantity assembled */
-  quantity: number
+  quantity: number;
 
   /** Assembly location */
-  locationId: string
+  locationId: string;
 
   /** Status */
-  status: 'in_progress' | 'completed' | 'failed'
+  status: 'in_progress' | 'completed' | 'failed';
 
   /** Started at */
-  startedAt: Date
+  startedAt: Date;
 
   /** Completed at */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Assembled by */
-  assembledBy?: string
+  assembledBy?: string;
 
   /** Lot number */
-  lotNumber?: string
+  lotNumber?: string;
 
   /** Serial numbers */
-  serialNumbers?: string[]
+  serialNumbers?: string[];
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Defects found */
-  defectCount?: number
+  defectCount?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    erp?: string
-    mes?: string
-  }
+    erp?: string;
+    mes?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AssemblyInput = Input<Assembly>
-export type AssemblyOutput = Output<Assembly>
+export type AssemblyInput = Input<Assembly>;
+export type AssemblyOutput = Output<Assembly>;
 
 // =============================================================================
 // QualityCheck
@@ -2361,83 +2352,83 @@ export type AssemblyOutput = Output<Assembly>
  */
 export interface QualityCheck {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Check type */
-  type: 'receiving' | 'production' | 'pre_ship' | 'random' | 'customer_return'
+  type: 'receiving' | 'production' | 'pre_ship' | 'random' | 'customer_return';
 
   /** Reference ID (receiving, assembly, shipment, etc.) */
-  referenceId?: string
+  referenceId?: string;
 
   /** Product ID */
-  productId: string
+  productId: string;
 
   /** Variant ID */
-  variantId?: string
+  variantId?: string;
 
   /** Lot number */
-  lotNumber?: string
+  lotNumber?: string;
 
   /** Status */
-  status: 'pending' | 'in_progress' | 'passed' | 'failed' | 'partial'
+  status: 'pending' | 'in_progress' | 'passed' | 'failed' | 'partial';
 
   /** Inspection criteria */
   criteria?: {
-    name: string
-    passed: boolean
-    notes?: string
-  }[]
+    name: string;
+    passed: boolean;
+    notes?: string;
+  }[];
 
   /** Inspected at */
-  inspectedAt: Date
+  inspectedAt: Date;
 
   /** Inspected by */
-  inspectedBy: string
+  inspectedBy: string;
 
   /** Sample size */
-  sampleSize?: number
+  sampleSize?: number;
 
   /** Defect count */
-  defectCount: number
+  defectCount: number;
 
   /** Defect types */
   defects?: {
-    type: string
-    severity: 'minor' | 'major' | 'critical'
-    count: number
-    description?: string
-  }[]
+    type: string;
+    severity: 'minor' | 'major' | 'critical';
+    count: number;
+    description?: string;
+  }[];
 
   /** Pass/fail threshold */
-  threshold?: number
+  threshold?: number;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Photos */
-  photos?: string[]
+  photos?: string[];
 
   /** Action taken */
-  action?: 'accept' | 'reject' | 'quarantine' | 'rework'
+  action?: 'accept' | 'reject' | 'quarantine' | 'rework';
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs */
   externalIds?: {
-    erp?: string
-    qms?: string
-  }
+    erp?: string;
+    qms?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type QualityCheckInput = Input<QualityCheck>
-export type QualityCheckOutput = Output<QualityCheck>
+export type QualityCheckInput = Input<QualityCheck>;
+export type QualityCheckOutput = Output<QualityCheck>;
 
 // =============================================================================
 // Actions Interfaces
@@ -2445,398 +2436,419 @@ export type QualityCheckOutput = Output<QualityCheck>
 
 export interface ProductActions extends CRUDResource<Product, ProductInput> {
   /** Search products */
-  search: Action<{ query: string } & ListParams, PaginatedResult<Product>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<Product>>;
 
   /** Find by SKU */
-  findBySku: Action<{ sku: string }, Product>
+  findBySku: Action<{ sku: string }, Product>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: ProductStatus }, Product>
+  updateStatus: Action<{ id: string; status: ProductStatus }, Product>;
 
   /** Add tag */
-  addTag: Action<{ id: string; tag: string }, Product>
+  addTag: Action<{ id: string; tag: string }, Product>;
 
   /** Remove tag */
-  removeTag: Action<{ id: string; tag: string }, Product>
+  removeTag: Action<{ id: string; tag: string }, Product>;
 
   /** Get variants */
-  getVariants: Action<{ id: string }, ProductVariant[]>
+  getVariants: Action<{ id: string }, ProductVariant[]>;
 
   /** Get inventory levels */
-  getInventoryLevels: Action<{ id: string }, Inventory[]>
+  getInventoryLevels: Action<{ id: string }, Inventory[]>;
 
   /** Get total inventory */
-  getTotalInventory: Action<{ id: string }, { available: number; reserved: number; onHand: number }>
+  getTotalInventory: Action<{ id: string }, { available: number; reserved: number; onHand: number }>;
 }
 
 export interface ProductVariantActions extends CRUDResource<ProductVariant, ProductVariantInput> {
   /** Find by SKU */
-  findBySku: Action<{ sku: string }, ProductVariant>
+  findBySku: Action<{ sku: string }, ProductVariant>;
 
   /** Get inventory levels */
-  getInventoryLevels: Action<{ id: string }, Inventory[]>
+  getInventoryLevels: Action<{ id: string }, Inventory[]>;
 
   /** List by product */
-  listByProduct: Action<{ productId: string }, ProductVariant[]>
+  listByProduct: Action<{ productId: string }, ProductVariant[]>;
 }
 
 export interface InventoryActions extends CRUDResource<Inventory, InventoryInput> {
   /** Adjust inventory */
-  adjust: Action<{ id: string; quantity: number; reason: string; notes?: string }, Inventory>
+  adjust: Action<{ id: string; quantity: number; reason: string; notes?: string }, Inventory>;
 
   /** Reserve inventory */
-  reserve: Action<{ productId: string; variantId?: string; locationId: string; quantity: number; referenceId?: string }, Inventory>
+  reserve: Action<{ productId: string; variantId?: string; locationId: string; quantity: number; referenceId?: string }, Inventory>;
 
   /** Release reservation */
-  release: Action<{ id: string; quantity: number; referenceId?: string }, Inventory>
+  release: Action<{ id: string; quantity: number; referenceId?: string }, Inventory>;
 
   /** Transfer between locations */
-  transfer: Action<{ productId: string; variantId?: string; fromLocationId: string; toLocationId: string; quantity: number }, InventoryMovement>
+  transfer: Action<{ productId: string; variantId?: string; fromLocationId: string; toLocationId: string; quantity: number }, InventoryMovement>;
 
   /** Get by product and location */
-  getByProductAndLocation: Action<{ productId: string; variantId?: string; locationId: string }, Inventory>
+  getByProductAndLocation: Action<{ productId: string; variantId?: string; locationId: string }, Inventory>;
 
   /** Get movements */
-  getMovements: Action<{ id: string } & ListParams, PaginatedResult<InventoryMovement>>
+  getMovements: Action<{ id: string } & ListParams, PaginatedResult<InventoryMovement>>;
 
   /** Cycle count */
-  cycleCount: Action<{ id: string; countedQuantity: number; countedBy: string; notes?: string }, Inventory>
+  cycleCount: Action<{ id: string; countedQuantity: number; countedBy: string; notes?: string }, Inventory>;
 }
 
 export interface InventoryLocationActions extends CRUDResource<InventoryLocation, InventoryLocationInput> {
   /** Activate location */
-  activate: Action<{ id: string }, InventoryLocation>
+  activate: Action<{ id: string }, InventoryLocation>;
 
   /** Deactivate location */
-  deactivate: Action<{ id: string }, InventoryLocation>
+  deactivate: Action<{ id: string }, InventoryLocation>;
 
   /** Get inventory levels */
-  getInventoryLevels: Action<{ id: string } & ListParams, PaginatedResult<Inventory>>
+  getInventoryLevels: Action<{ id: string } & ListParams, PaginatedResult<Inventory>>;
 }
 
 export interface InventoryMovementActions extends CRUDResource<InventoryMovement, InventoryMovementInput> {
   /** List by product */
-  listByProduct: Action<{ productId: string; variantId?: string } & ListParams, PaginatedResult<InventoryMovement>>
+  listByProduct: Action<{ productId: string; variantId?: string } & ListParams, PaginatedResult<InventoryMovement>>;
 
   /** List by location */
-  listByLocation: Action<{ locationId: string } & ListParams, PaginatedResult<InventoryMovement>>
+  listByLocation: Action<{ locationId: string } & ListParams, PaginatedResult<InventoryMovement>>;
 
   /** List by type */
-  listByType: Action<{ type: MovementType } & ListParams, PaginatedResult<InventoryMovement>>
+  listByType: Action<{ type: MovementType } & ListParams, PaginatedResult<InventoryMovement>>;
 }
 
 export interface WarehouseActions extends CRUDResource<Warehouse, WarehouseInput> {
   /** Activate warehouse */
-  activate: Action<{ id: string }, Warehouse>
+  activate: Action<{ id: string }, Warehouse>;
 
   /** Deactivate warehouse */
-  deactivate: Action<{ id: string }, Warehouse>
+  deactivate: Action<{ id: string }, Warehouse>;
 
   /** Get bins */
-  getBins: Action<{ id: string } & ListParams, PaginatedResult<Bin>>
+  getBins: Action<{ id: string } & ListParams, PaginatedResult<Bin>>;
 
   /** Get utilization */
-  getUtilization: Action<{ id: string }, { capacity: number; utilized: number; available: number; percentage: number }>
+  getUtilization: Action<{ id: string }, { capacity: number; utilized: number; available: number; percentage: number }>;
 }
 
 export interface BinActions extends CRUDResource<Bin, BinInput> {
   /** Activate bin */
-  activate: Action<{ id: string }, Bin>
+  activate: Action<{ id: string }, Bin>;
 
   /** Deactivate bin */
-  deactivate: Action<{ id: string }, Bin>
+  deactivate: Action<{ id: string }, Bin>;
 
   /** Get inventory */
-  getInventory: Action<{ id: string }, Inventory[]>
+  getInventory: Action<{ id: string }, Inventory[]>;
 
   /** Find by code */
-  findByCode: Action<{ warehouseId: string; code: string }, Bin>
+  findByCode: Action<{ warehouseId: string; code: string }, Bin>;
 }
 
 export interface SupplierActions extends CRUDResource<Supplier, SupplierInput> {
   /** Search suppliers */
-  search: Action<{ query: string } & ListParams, PaginatedResult<Supplier>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<Supplier>>;
 
   /** Activate supplier */
-  activate: Action<{ id: string }, Supplier>
+  activate: Action<{ id: string }, Supplier>;
 
   /** Deactivate supplier */
-  deactivate: Action<{ id: string }, Supplier>
+  deactivate: Action<{ id: string }, Supplier>;
 
   /** Suspend supplier */
-  suspend: Action<{ id: string; reason: string }, Supplier>
+  suspend: Action<{ id: string; reason: string }, Supplier>;
 
   /** Update rating */
-  updateRating: Action<{ id: string; rating: number }, Supplier>
+  updateRating: Action<{ id: string; rating: number }, Supplier>;
 
   /** Get purchase orders */
-  getPurchaseOrders: Action<{ id: string } & ListParams, PaginatedResult<PurchaseOrder>>
+  getPurchaseOrders: Action<{ id: string } & ListParams, PaginatedResult<PurchaseOrder>>;
 }
 
 export interface PurchaseOrderActions extends CRUDResource<PurchaseOrder, PurchaseOrderInput> {
   /** Approve purchase order */
-  approve: Action<{ id: string; approvedBy: string }, PurchaseOrder>
+  approve: Action<{ id: string; approvedBy: string }, PurchaseOrder>;
 
   /** Submit to supplier */
-  submit: Action<{ id: string }, PurchaseOrder>
+  submit: Action<{ id: string }, PurchaseOrder>;
 
   /** Cancel purchase order */
-  cancel: Action<{ id: string; reason: string }, PurchaseOrder>
+  cancel: Action<{ id: string; reason: string }, PurchaseOrder>;
 
   /** Close purchase order */
-  close: Action<{ id: string }, PurchaseOrder>
+  close: Action<{ id: string }, PurchaseOrder>;
 
   /** Get items */
-  getItems: Action<{ id: string }, PurchaseOrderItem[]>
+  getItems: Action<{ id: string }, PurchaseOrderItem[]>;
 
   /** Add item */
-  addItem: Action<{ id: string; item: PurchaseOrderItemInput }, PurchaseOrderItem>
+  addItem: Action<{ id: string; item: PurchaseOrderItemInput }, PurchaseOrderItem>;
 
   /** Update item */
-  updateItem: Action<{ id: string; itemId: string; updates: Partial<PurchaseOrderItemInput> }, PurchaseOrderItem>
+  updateItem: Action<{ id: string; itemId: string; updates: Partial<PurchaseOrderItemInput> }, PurchaseOrderItem>;
 
   /** Remove item */
-  removeItem: Action<{ id: string; itemId: string }, void>
+  removeItem: Action<{ id: string; itemId: string }, void>;
 
   /** Get receivings */
-  getReceivings: Action<{ id: string }, Receiving[]>
+  getReceivings: Action<{ id: string }, Receiving[]>;
 }
 
 export interface PurchaseOrderItemActions extends CRUDResource<PurchaseOrderItem, PurchaseOrderItemInput> {
   /** Update received quantity */
-  updateReceivedQuantity: Action<{ id: string; quantity: number }, PurchaseOrderItem>
+  updateReceivedQuantity: Action<{ id: string; quantity: number }, PurchaseOrderItem>;
 }
 
 export interface ReceivingActions extends CRUDResource<Receiving, ReceivingInput> {
   /** Start receiving */
-  start: Action<{ id: string; receivedBy: string }, Receiving>
+  start: Action<{ id: string; receivedBy: string }, Receiving>;
 
   /** Complete receiving */
-  complete: Action<{ id: string; notes?: string }, Receiving>
+  complete: Action<{ id: string; notes?: string }, Receiving>;
 
   /** Report discrepancy */
-  reportDiscrepancy: Action<{ id: string; description: string; items: { itemId: string; expected: number; received: number }[] }, Receiving>
+  reportDiscrepancy: Action<{ id: string; description: string; items: { itemId: string; expected: number; received: number }[] }, Receiving>;
 
   /** Add attachment */
-  addAttachment: Action<{ id: string; url: string; type: string; name: string }, Receiving>
+  addAttachment: Action<{ id: string; url: string; type: string; name: string }, Receiving>;
 }
 
 export interface ShipmentActions extends CRUDResource<Shipment, ShipmentInput> {
   /** Create label */
-  createLabel: Action<{ id: string; carrierId: string; serviceCode: string }, Shipment>
+  createLabel: Action<{ id: string; carrierId: string; serviceCode: string }, Shipment>;
 
   /** Cancel shipment */
-  cancel: Action<{ id: string; reason?: string }, Shipment>
+  cancel: Action<{ id: string; reason?: string }, Shipment>;
 
   /** Mark as picked */
-  markPicked: Action<{ id: string; pickedBy: string }, Shipment>
+  markPicked: Action<{ id: string; pickedBy: string }, Shipment>;
 
   /** Mark as packed */
-  markPacked: Action<{ id: string; packedBy: string }, Shipment>
+  markPacked: Action<{ id: string; packedBy: string }, Shipment>;
 
   /** Mark as shipped */
-  markShipped: Action<{ id: string; trackingNumber: string }, Shipment>
+  markShipped: Action<{ id: string; trackingNumber: string }, Shipment>;
 
   /** Update tracking */
-  updateTracking: Action<{ id: string }, Shipment>
+  updateTracking: Action<{ id: string }, Shipment>;
 
   /** Get items */
-  getItems: Action<{ id: string }, ShipmentItem[]>
+  getItems: Action<{ id: string }, ShipmentItem[]>;
 
   /** Add item */
-  addItem: Action<{ id: string; item: ShipmentItemInput }, ShipmentItem>
+  addItem: Action<{ id: string; item: ShipmentItemInput }, ShipmentItem>;
 
   /** Get tracking events */
-  getTrackingEvents: Action<{ id: string }, TrackingEvent[]>
+  getTrackingEvents: Action<{ id: string }, TrackingEvent[]>;
 
   /** Get rates */
-  getRates: Action<{ id: string }, ShippingRate[]>
+  getRates: Action<{ id: string }, ShippingRate[]>;
 }
 
 export interface ShipmentItemActions extends CRUDResource<ShipmentItem, ShipmentItemInput> {
   /** Update quantity */
-  updateQuantity: Action<{ id: string; quantity: number }, ShipmentItem>
+  updateQuantity: Action<{ id: string; quantity: number }, ShipmentItem>;
 }
 
 export interface CarrierActions extends CRUDResource<Carrier, CarrierInput> {
   /** Activate carrier */
-  activate: Action<{ id: string }, Carrier>
+  activate: Action<{ id: string }, Carrier>;
 
   /** Deactivate carrier */
-  deactivate: Action<{ id: string }, Carrier>
+  deactivate: Action<{ id: string }, Carrier>;
 
   /** Get rates */
-  getRates: Action<{ carrierId: string; shipment: { weight: number; dimensions?: { length: number; width: number; height: number }; origin: string; destination: string } }, ShippingRate[]>
+  getRates: Action<
+    {
+      carrierId: string;
+      shipment: { weight: number; dimensions?: { length: number; width: number; height: number }; origin: string; destination: string };
+    },
+    ShippingRate[]
+  >;
 
   /** Validate address */
-  validateAddress: Action<{ address: { line1: string; city: string; state: string; postalCode: string; country: string } }, { valid: boolean; suggestions?: unknown[] }>
+  validateAddress: Action<
+    { address: { line1: string; city: string; state: string; postalCode: string; country: string } },
+    { valid: boolean; suggestions?: unknown[] }
+  >;
 }
 
 export interface ShippingRateActions extends CRUDResource<ShippingRate, ShippingRateInput> {
   /** Get rates for shipment */
-  getForShipment: Action<{ shipmentId: string }, ShippingRate[]>
+  getForShipment: Action<{ shipmentId: string }, ShippingRate[]>;
 }
 
 export interface TrackingEventActions extends CRUDResource<TrackingEvent, TrackingEventInput> {
   /** List by shipment */
-  listByShipment: Action<{ shipmentId: string }, TrackingEvent[]>
+  listByShipment: Action<{ shipmentId: string }, TrackingEvent[]>;
 }
 
 export interface ReturnActions extends CRUDResource<Return, ReturnInput> {
   /** Approve return */
-  approve: Action<{ id: string; approvedBy: string }, Return>
+  approve: Action<{ id: string; approvedBy: string }, Return>;
 
   /** Reject return */
-  reject: Action<{ id: string; reason: string }, Return>
+  reject: Action<{ id: string; reason: string }, Return>;
 
   /** Cancel return */
-  cancel: Action<{ id: string; reason: string }, Return>
+  cancel: Action<{ id: string; reason: string }, Return>;
 
   /** Mark as received */
-  markReceived: Action<{ id: string; receivedBy: string; receivedAt?: Date }, Return>
+  markReceived: Action<{ id: string; receivedBy: string; receivedAt?: Date }, Return>;
 
   /** Inspect return */
-  inspect: Action<{ id: string; inspectedBy: string; notes: string; items: { itemId: string; condition: string; restockable: boolean }[] }, Return>
+  inspect: Action<{ id: string; inspectedBy: string; notes: string; items: { itemId: string; condition: string; restockable: boolean }[] }, Return>;
 
   /** Process refund */
-  processRefund: Action<{ id: string; amount: number; method: 'original' | 'store_credit' | 'exchange' }, Return>
+  processRefund: Action<{ id: string; amount: number; method: 'original' | 'store_credit' | 'exchange' }, Return>;
 
   /** Get items */
-  getItems: Action<{ id: string }, ReturnItem[]>
+  getItems: Action<{ id: string }, ReturnItem[]>;
 
   /** Add item */
-  addItem: Action<{ id: string; item: ReturnItemInput }, ReturnItem>
+  addItem: Action<{ id: string; item: ReturnItemInput }, ReturnItem>;
 
   /** Generate label */
-  generateLabel: Action<{ id: string }, { labelUrl: string; trackingNumber: string }>
+  generateLabel: Action<{ id: string }, { labelUrl: string; trackingNumber: string }>;
 }
 
 export interface ReturnItemActions extends CRUDResource<ReturnItem, ReturnItemInput> {
   /** Update condition */
-  updateCondition: Action<{ id: string; condition: string; restockable: boolean }, ReturnItem>
+  updateCondition: Action<{ id: string; condition: string; restockable: boolean }, ReturnItem>;
 }
 
 export interface FulfillmentActions extends CRUDResource<Fulfillment, FulfillmentInput> {
   /** Assign to user */
-  assign: Action<{ id: string; userId: string }, Fulfillment>
+  assign: Action<{ id: string; userId: string }, Fulfillment>;
 
   /** Start picking */
-  startPicking: Action<{ id: string; pickedBy: string }, Fulfillment>
+  startPicking: Action<{ id: string; pickedBy: string }, Fulfillment>;
 
   /** Complete picking */
-  completePicking: Action<{ id: string }, Fulfillment>
+  completePicking: Action<{ id: string }, Fulfillment>;
 
   /** Start packing */
-  startPacking: Action<{ id: string; packedBy: string }, Fulfillment>
+  startPacking: Action<{ id: string; packedBy: string }, Fulfillment>;
 
   /** Complete packing */
-  completePacking: Action<{ id: string; weight?: number; dimensions?: { length: number; width: number; height: number } }, Fulfillment>
+  completePacking: Action<{ id: string; weight?: number; dimensions?: { length: number; width: number; height: number } }, Fulfillment>;
 
   /** Ship fulfillment */
-  ship: Action<{ id: string; carrier: string; trackingNumber: string; trackingUrl?: string }, Fulfillment>
+  ship: Action<{ id: string; carrier: string; trackingNumber: string; trackingUrl?: string }, Fulfillment>;
 
   /** Cancel fulfillment */
-  cancel: Action<{ id: string; reason: string }, Fulfillment>
+  cancel: Action<{ id: string; reason: string }, Fulfillment>;
 
   /** Get items */
-  getItems: Action<{ id: string }, FulfillmentItem[]>
+  getItems: Action<{ id: string }, FulfillmentItem[]>;
 
   /** Add item */
-  addItem: Action<{ id: string; item: FulfillmentItemInput }, FulfillmentItem>
+  addItem: Action<{ id: string; item: FulfillmentItemInput }, FulfillmentItem>;
 
   /** Mark item picked */
-  markItemPicked: Action<{ id: string; itemId: string; pickedBy: string }, FulfillmentItem>
+  markItemPicked: Action<{ id: string; itemId: string; pickedBy: string }, FulfillmentItem>;
 }
 
 export interface FulfillmentItemActions extends CRUDResource<FulfillmentItem, FulfillmentItemInput> {
   /** Mark as picked */
-  markPicked: Action<{ id: string; pickedBy: string }, FulfillmentItem>
+  markPicked: Action<{ id: string; pickedBy: string }, FulfillmentItem>;
 
   /** Update quantity */
-  updateQuantity: Action<{ id: string; quantity: number }, FulfillmentItem>
+  updateQuantity: Action<{ id: string; quantity: number }, FulfillmentItem>;
 }
 
 export interface WorkOrderActions extends CRUDResource<WorkOrder, WorkOrderInput> {
   /** Schedule work order */
-  schedule: Action<{ id: string; scheduledStart: Date; scheduledEnd: Date }, WorkOrder>
+  schedule: Action<{ id: string; scheduledStart: Date; scheduledEnd: Date }, WorkOrder>;
 
   /** Start work order */
-  start: Action<{ id: string; assignedTo: string }, WorkOrder>
+  start: Action<{ id: string; assignedTo: string }, WorkOrder>;
 
   /** Pause work order */
-  pause: Action<{ id: string; reason: string }, WorkOrder>
+  pause: Action<{ id: string; reason: string }, WorkOrder>;
 
   /** Resume work order */
-  resume: Action<{ id: string }, WorkOrder>
+  resume: Action<{ id: string }, WorkOrder>;
 
   /** Complete work order */
-  complete: Action<{ id: string; quantityProduced: number; notes?: string }, WorkOrder>
+  complete: Action<{ id: string; quantityProduced: number; notes?: string }, WorkOrder>;
 
   /** Cancel work order */
-  cancel: Action<{ id: string; reason: string }, WorkOrder>
+  cancel: Action<{ id: string; reason: string }, WorkOrder>;
 
   /** Update progress */
-  updateProgress: Action<{ id: string; quantityProduced: number; completionPercentage?: number }, WorkOrder>
+  updateProgress: Action<{ id: string; quantityProduced: number; completionPercentage?: number }, WorkOrder>;
 
   /** Get assemblies */
-  getAssemblies: Action<{ id: string }, Assembly[]>
+  getAssemblies: Action<{ id: string }, Assembly[]>;
 }
 
 export interface BillOfMaterialsActions extends CRUDResource<BillOfMaterials, BillOfMaterialsInput> {
   /** Activate BOM */
-  activate: Action<{ id: string }, BillOfMaterials>
+  activate: Action<{ id: string }, BillOfMaterials>;
 
   /** Deactivate BOM */
-  deactivate: Action<{ id: string }, BillOfMaterials>
+  deactivate: Action<{ id: string }, BillOfMaterials>;
 
   /** Add component */
-  addComponent: Action<{ id: string; component: { productId: string; variantId?: string; quantity: number; unit: string; isOptional?: boolean } }, BillOfMaterials>
+  addComponent: Action<
+    { id: string; component: { productId: string; variantId?: string; quantity: number; unit: string; isOptional?: boolean } },
+    BillOfMaterials
+  >;
 
   /** Remove component */
-  removeComponent: Action<{ id: string; productId: string }, BillOfMaterials>
+  removeComponent: Action<{ id: string; productId: string }, BillOfMaterials>;
 
   /** Calculate cost */
-  calculateCost: Action<{ id: string }, { materialCost: number; laborCost: number; totalCost: number }>
+  calculateCost: Action<{ id: string }, { materialCost: number; laborCost: number; totalCost: number }>;
 
   /** List by product */
-  listByProduct: Action<{ productId: string }, BillOfMaterials[]>
+  listByProduct: Action<{ productId: string }, BillOfMaterials[]>;
 
   /** Get active */
-  getActive: Action<{ productId: string; variantId?: string }, BillOfMaterials>
+  getActive: Action<{ productId: string; variantId?: string }, BillOfMaterials>;
 }
 
 export interface AssemblyActions extends CRUDResource<Assembly, AssemblyInput> {
   /** Start assembly */
-  start: Action<{ id: string; assembledBy: string }, Assembly>
+  start: Action<{ id: string; assembledBy: string }, Assembly>;
 
   /** Complete assembly */
-  complete: Action<{ id: string; notes?: string; serialNumbers?: string[] }, Assembly>
+  complete: Action<{ id: string; notes?: string; serialNumbers?: string[] }, Assembly>;
 
   /** Report failure */
-  reportFailure: Action<{ id: string; reason: string }, Assembly>
+  reportFailure: Action<{ id: string; reason: string }, Assembly>;
 
   /** List by work order */
-  listByWorkOrder: Action<{ workOrderId: string }, Assembly[]>
+  listByWorkOrder: Action<{ workOrderId: string }, Assembly[]>;
 
   /** List by product */
-  listByProduct: Action<{ productId: string } & ListParams, PaginatedResult<Assembly>>
+  listByProduct: Action<{ productId: string } & ListParams, PaginatedResult<Assembly>>;
 }
 
 export interface QualityCheckActions extends CRUDResource<QualityCheck, QualityCheckInput> {
   /** Start inspection */
-  start: Action<{ id: string; inspectedBy: string }, QualityCheck>
+  start: Action<{ id: string; inspectedBy: string }, QualityCheck>;
 
   /** Complete inspection */
-  complete: Action<{ id: string; status: 'passed' | 'failed' | 'partial'; defects?: { type: string; severity: string; count: number; description?: string }[]; action: string; notes?: string }, QualityCheck>
+  complete: Action<
+    {
+      id: string;
+      status: 'passed' | 'failed' | 'partial';
+      defects?: { type: string; severity: string; count: number; description?: string }[];
+      action: string;
+      notes?: string;
+    },
+    QualityCheck
+  >;
 
   /** Add photo */
-  addPhoto: Action<{ id: string; url: string }, QualityCheck>
+  addPhoto: Action<{ id: string; url: string }, QualityCheck>;
 
   /** List by product */
-  listByProduct: Action<{ productId: string } & ListParams, PaginatedResult<QualityCheck>>
+  listByProduct: Action<{ productId: string } & ListParams, PaginatedResult<QualityCheck>>;
 
   /** List by type */
-  listByType: Action<{ type: string } & ListParams, PaginatedResult<QualityCheck>>
+  listByType: Action<{ type: string } & ListParams, PaginatedResult<QualityCheck>>;
 }
 
 // =============================================================================
@@ -2844,215 +2856,215 @@ export interface QualityCheckActions extends CRUDResource<QualityCheck, QualityC
 // =============================================================================
 
 export interface ProductEvents {
-  created: BaseEvent<'product.created', Product>
-  updated: BaseEvent<'product.updated', Product>
-  deleted: BaseEvent<'product.deleted', { id: string }>
-  status_changed: BaseEvent<'product.status_changed', { productId: string; oldStatus: ProductStatus; newStatus: ProductStatus }>
-  tagged: BaseEvent<'product.tagged', { productId: string; tag: string }>
-  untagged: BaseEvent<'product.untagged', { productId: string; tag: string }>
+  created: BaseEvent<'product.created', Product>;
+  updated: BaseEvent<'product.updated', Product>;
+  deleted: BaseEvent<'product.deleted', { id: string }>;
+  status_changed: BaseEvent<'product.status_changed', { productId: string; oldStatus: ProductStatus; newStatus: ProductStatus }>;
+  tagged: BaseEvent<'product.tagged', { productId: string; tag: string }>;
+  untagged: BaseEvent<'product.untagged', { productId: string; tag: string }>;
 }
 
 export interface ProductVariantEvents {
-  created: BaseEvent<'product_variant.created', ProductVariant>
-  updated: BaseEvent<'product_variant.updated', ProductVariant>
-  deleted: BaseEvent<'product_variant.deleted', { id: string }>
+  created: BaseEvent<'product_variant.created', ProductVariant>;
+  updated: BaseEvent<'product_variant.updated', ProductVariant>;
+  deleted: BaseEvent<'product_variant.deleted', { id: string }>;
 }
 
 export interface InventoryEvents {
-  created: BaseEvent<'inventory.created', Inventory>
-  updated: BaseEvent<'inventory.updated', Inventory>
-  deleted: BaseEvent<'inventory.deleted', { id: string }>
-  adjusted: BaseEvent<'inventory.adjusted', { inventoryId: string; quantityBefore: number; quantityAfter: number; reason: string }>
-  reserved: BaseEvent<'inventory.reserved', { inventoryId: string; quantity: number; referenceId?: string }>
-  released: BaseEvent<'inventory.released', { inventoryId: string; quantity: number; referenceId?: string }>
-  low_stock: BaseEvent<'inventory.low_stock', { inventoryId: string; productId: string; locationId: string; quantity: number; reorderPoint: number }>
-  out_of_stock: BaseEvent<'inventory.out_of_stock', { inventoryId: string; productId: string; locationId: string }>
-  transferred: BaseEvent<'inventory.transferred', { productId: string; fromLocationId: string; toLocationId: string; quantity: number }>
+  created: BaseEvent<'inventory.created', Inventory>;
+  updated: BaseEvent<'inventory.updated', Inventory>;
+  deleted: BaseEvent<'inventory.deleted', { id: string }>;
+  adjusted: BaseEvent<'inventory.adjusted', { inventoryId: string; quantityBefore: number; quantityAfter: number; reason: string }>;
+  reserved: BaseEvent<'inventory.reserved', { inventoryId: string; quantity: number; referenceId?: string }>;
+  released: BaseEvent<'inventory.released', { inventoryId: string; quantity: number; referenceId?: string }>;
+  low_stock: BaseEvent<'inventory.low_stock', { inventoryId: string; productId: string; locationId: string; quantity: number; reorderPoint: number }>;
+  out_of_stock: BaseEvent<'inventory.out_of_stock', { inventoryId: string; productId: string; locationId: string }>;
+  transferred: BaseEvent<'inventory.transferred', { productId: string; fromLocationId: string; toLocationId: string; quantity: number }>;
 }
 
 export interface InventoryLocationEvents {
-  created: BaseEvent<'inventory_location.created', InventoryLocation>
-  updated: BaseEvent<'inventory_location.updated', InventoryLocation>
-  deleted: BaseEvent<'inventory_location.deleted', { id: string }>
-  activated: BaseEvent<'inventory_location.activated', { locationId: string }>
-  deactivated: BaseEvent<'inventory_location.deactivated', { locationId: string }>
+  created: BaseEvent<'inventory_location.created', InventoryLocation>;
+  updated: BaseEvent<'inventory_location.updated', InventoryLocation>;
+  deleted: BaseEvent<'inventory_location.deleted', { id: string }>;
+  activated: BaseEvent<'inventory_location.activated', { locationId: string }>;
+  deactivated: BaseEvent<'inventory_location.deactivated', { locationId: string }>;
 }
 
 export interface InventoryMovementEvents {
-  created: BaseEvent<'inventory_movement.created', InventoryMovement>
+  created: BaseEvent<'inventory_movement.created', InventoryMovement>;
 }
 
 export interface WarehouseEvents {
-  created: BaseEvent<'warehouse.created', Warehouse>
-  updated: BaseEvent<'warehouse.updated', Warehouse>
-  deleted: BaseEvent<'warehouse.deleted', { id: string }>
-  activated: BaseEvent<'warehouse.activated', { warehouseId: string }>
-  deactivated: BaseEvent<'warehouse.deactivated', { warehouseId: string }>
+  created: BaseEvent<'warehouse.created', Warehouse>;
+  updated: BaseEvent<'warehouse.updated', Warehouse>;
+  deleted: BaseEvent<'warehouse.deleted', { id: string }>;
+  activated: BaseEvent<'warehouse.activated', { warehouseId: string }>;
+  deactivated: BaseEvent<'warehouse.deactivated', { warehouseId: string }>;
 }
 
 export interface BinEvents {
-  created: BaseEvent<'bin.created', Bin>
-  updated: BaseEvent<'bin.updated', Bin>
-  deleted: BaseEvent<'bin.deleted', { id: string }>
-  activated: BaseEvent<'bin.activated', { binId: string }>
-  deactivated: BaseEvent<'bin.deactivated', { binId: string }>
+  created: BaseEvent<'bin.created', Bin>;
+  updated: BaseEvent<'bin.updated', Bin>;
+  deleted: BaseEvent<'bin.deleted', { id: string }>;
+  activated: BaseEvent<'bin.activated', { binId: string }>;
+  deactivated: BaseEvent<'bin.deactivated', { binId: string }>;
 }
 
 export interface SupplierEvents {
-  created: BaseEvent<'supplier.created', Supplier>
-  updated: BaseEvent<'supplier.updated', Supplier>
-  deleted: BaseEvent<'supplier.deleted', { id: string }>
-  activated: BaseEvent<'supplier.activated', { supplierId: string }>
-  deactivated: BaseEvent<'supplier.deactivated', { supplierId: string }>
-  suspended: BaseEvent<'supplier.suspended', { supplierId: string; reason: string }>
-  rating_updated: BaseEvent<'supplier.rating_updated', { supplierId: string; oldRating?: number; newRating: number }>
+  created: BaseEvent<'supplier.created', Supplier>;
+  updated: BaseEvent<'supplier.updated', Supplier>;
+  deleted: BaseEvent<'supplier.deleted', { id: string }>;
+  activated: BaseEvent<'supplier.activated', { supplierId: string }>;
+  deactivated: BaseEvent<'supplier.deactivated', { supplierId: string }>;
+  suspended: BaseEvent<'supplier.suspended', { supplierId: string; reason: string }>;
+  rating_updated: BaseEvent<'supplier.rating_updated', { supplierId: string; oldRating?: number; newRating: number }>;
 }
 
 export interface PurchaseOrderEvents {
-  created: BaseEvent<'purchase_order.created', PurchaseOrder>
-  updated: BaseEvent<'purchase_order.updated', PurchaseOrder>
-  deleted: BaseEvent<'purchase_order.deleted', { id: string }>
-  approved: BaseEvent<'purchase_order.approved', { purchaseOrderId: string; approvedBy: string }>
-  submitted: BaseEvent<'purchase_order.submitted', { purchaseOrderId: string }>
-  received: BaseEvent<'purchase_order.received', { purchaseOrderId: string }>
-  cancelled: BaseEvent<'purchase_order.cancelled', { purchaseOrderId: string; reason: string }>
-  closed: BaseEvent<'purchase_order.closed', { purchaseOrderId: string }>
-  item_added: BaseEvent<'purchase_order.item_added', { purchaseOrderId: string; item: PurchaseOrderItem }>
-  item_removed: BaseEvent<'purchase_order.item_removed', { purchaseOrderId: string; itemId: string }>
+  created: BaseEvent<'purchase_order.created', PurchaseOrder>;
+  updated: BaseEvent<'purchase_order.updated', PurchaseOrder>;
+  deleted: BaseEvent<'purchase_order.deleted', { id: string }>;
+  approved: BaseEvent<'purchase_order.approved', { purchaseOrderId: string; approvedBy: string }>;
+  submitted: BaseEvent<'purchase_order.submitted', { purchaseOrderId: string }>;
+  received: BaseEvent<'purchase_order.received', { purchaseOrderId: string }>;
+  cancelled: BaseEvent<'purchase_order.cancelled', { purchaseOrderId: string; reason: string }>;
+  closed: BaseEvent<'purchase_order.closed', { purchaseOrderId: string }>;
+  item_added: BaseEvent<'purchase_order.item_added', { purchaseOrderId: string; item: PurchaseOrderItem }>;
+  item_removed: BaseEvent<'purchase_order.item_removed', { purchaseOrderId: string; itemId: string }>;
 }
 
 export interface PurchaseOrderItemEvents {
-  created: BaseEvent<'purchase_order_item.created', PurchaseOrderItem>
-  updated: BaseEvent<'purchase_order_item.updated', PurchaseOrderItem>
-  deleted: BaseEvent<'purchase_order_item.deleted', { id: string }>
+  created: BaseEvent<'purchase_order_item.created', PurchaseOrderItem>;
+  updated: BaseEvent<'purchase_order_item.updated', PurchaseOrderItem>;
+  deleted: BaseEvent<'purchase_order_item.deleted', { id: string }>;
 }
 
 export interface ReceivingEvents {
-  created: BaseEvent<'receiving.created', Receiving>
-  updated: BaseEvent<'receiving.updated', Receiving>
-  deleted: BaseEvent<'receiving.deleted', { id: string }>
-  started: BaseEvent<'receiving.started', { receivingId: string; receivedBy: string }>
-  completed: BaseEvent<'receiving.completed', { receivingId: string }>
-  discrepancy_reported: BaseEvent<'receiving.discrepancy_reported', { receivingId: string; description: string }>
+  created: BaseEvent<'receiving.created', Receiving>;
+  updated: BaseEvent<'receiving.updated', Receiving>;
+  deleted: BaseEvent<'receiving.deleted', { id: string }>;
+  started: BaseEvent<'receiving.started', { receivingId: string; receivedBy: string }>;
+  completed: BaseEvent<'receiving.completed', { receivingId: string }>;
+  discrepancy_reported: BaseEvent<'receiving.discrepancy_reported', { receivingId: string; description: string }>;
 }
 
 export interface ShipmentEvents {
-  created: BaseEvent<'shipment.created', Shipment>
-  updated: BaseEvent<'shipment.updated', Shipment>
-  deleted: BaseEvent<'shipment.deleted', { id: string }>
-  picked: BaseEvent<'shipment.picked', { shipmentId: string; pickedBy: string }>
-  packed: BaseEvent<'shipment.packed', { shipmentId: string; packedBy: string }>
-  shipped: BaseEvent<'shipment.shipped', { shipmentId: string; trackingNumber: string; carrier: string }>
-  in_transit: BaseEvent<'shipment.in_transit', { shipmentId: string }>
-  out_for_delivery: BaseEvent<'shipment.out_for_delivery', { shipmentId: string }>
-  delivered: BaseEvent<'shipment.delivered', { shipmentId: string; deliveredAt: Date }>
-  failed: BaseEvent<'shipment.failed', { shipmentId: string; reason: string }>
-  cancelled: BaseEvent<'shipment.cancelled', { shipmentId: string; reason?: string }>
-  label_created: BaseEvent<'shipment.label_created', { shipmentId: string; labelUrl: string }>
+  created: BaseEvent<'shipment.created', Shipment>;
+  updated: BaseEvent<'shipment.updated', Shipment>;
+  deleted: BaseEvent<'shipment.deleted', { id: string }>;
+  picked: BaseEvent<'shipment.picked', { shipmentId: string; pickedBy: string }>;
+  packed: BaseEvent<'shipment.packed', { shipmentId: string; packedBy: string }>;
+  shipped: BaseEvent<'shipment.shipped', { shipmentId: string; trackingNumber: string; carrier: string }>;
+  in_transit: BaseEvent<'shipment.in_transit', { shipmentId: string }>;
+  out_for_delivery: BaseEvent<'shipment.out_for_delivery', { shipmentId: string }>;
+  delivered: BaseEvent<'shipment.delivered', { shipmentId: string; deliveredAt: Date }>;
+  failed: BaseEvent<'shipment.failed', { shipmentId: string; reason: string }>;
+  cancelled: BaseEvent<'shipment.cancelled', { shipmentId: string; reason?: string }>;
+  label_created: BaseEvent<'shipment.label_created', { shipmentId: string; labelUrl: string }>;
 }
 
 export interface ShipmentItemEvents {
-  created: BaseEvent<'shipment_item.created', ShipmentItem>
-  updated: BaseEvent<'shipment_item.updated', ShipmentItem>
-  deleted: BaseEvent<'shipment_item.deleted', { id: string }>
+  created: BaseEvent<'shipment_item.created', ShipmentItem>;
+  updated: BaseEvent<'shipment_item.updated', ShipmentItem>;
+  deleted: BaseEvent<'shipment_item.deleted', { id: string }>;
 }
 
 export interface CarrierEvents {
-  created: BaseEvent<'carrier.created', Carrier>
-  updated: BaseEvent<'carrier.updated', Carrier>
-  deleted: BaseEvent<'carrier.deleted', { id: string }>
-  activated: BaseEvent<'carrier.activated', { carrierId: string }>
-  deactivated: BaseEvent<'carrier.deactivated', { carrierId: string }>
+  created: BaseEvent<'carrier.created', Carrier>;
+  updated: BaseEvent<'carrier.updated', Carrier>;
+  deleted: BaseEvent<'carrier.deleted', { id: string }>;
+  activated: BaseEvent<'carrier.activated', { carrierId: string }>;
+  deactivated: BaseEvent<'carrier.deactivated', { carrierId: string }>;
 }
 
 export interface ShippingRateEvents {
-  created: BaseEvent<'shipping_rate.created', ShippingRate>
-  updated: BaseEvent<'shipping_rate.updated', ShippingRate>
+  created: BaseEvent<'shipping_rate.created', ShippingRate>;
+  updated: BaseEvent<'shipping_rate.updated', ShippingRate>;
 }
 
 export interface TrackingEventEvents {
-  created: BaseEvent<'tracking_event.created', TrackingEvent>
+  created: BaseEvent<'tracking_event.created', TrackingEvent>;
 }
 
 export interface ReturnEvents {
-  created: BaseEvent<'return.created', Return>
-  updated: BaseEvent<'return.updated', Return>
-  deleted: BaseEvent<'return.deleted', { id: string }>
-  approved: BaseEvent<'return.approved', { returnId: string; approvedBy: string }>
-  rejected: BaseEvent<'return.rejected', { returnId: string; reason: string }>
-  received: BaseEvent<'return.received', { returnId: string; receivedBy: string }>
-  inspected: BaseEvent<'return.inspected', { returnId: string; inspectedBy: string; notes: string }>
-  refunded: BaseEvent<'return.refunded', { returnId: string; amount: number; method: string }>
-  cancelled: BaseEvent<'return.cancelled', { returnId: string; reason: string }>
+  created: BaseEvent<'return.created', Return>;
+  updated: BaseEvent<'return.updated', Return>;
+  deleted: BaseEvent<'return.deleted', { id: string }>;
+  approved: BaseEvent<'return.approved', { returnId: string; approvedBy: string }>;
+  rejected: BaseEvent<'return.rejected', { returnId: string; reason: string }>;
+  received: BaseEvent<'return.received', { returnId: string; receivedBy: string }>;
+  inspected: BaseEvent<'return.inspected', { returnId: string; inspectedBy: string; notes: string }>;
+  refunded: BaseEvent<'return.refunded', { returnId: string; amount: number; method: string }>;
+  cancelled: BaseEvent<'return.cancelled', { returnId: string; reason: string }>;
 }
 
 export interface ReturnItemEvents {
-  created: BaseEvent<'return_item.created', ReturnItem>
-  updated: BaseEvent<'return_item.updated', ReturnItem>
-  deleted: BaseEvent<'return_item.deleted', { id: string }>
+  created: BaseEvent<'return_item.created', ReturnItem>;
+  updated: BaseEvent<'return_item.updated', ReturnItem>;
+  deleted: BaseEvent<'return_item.deleted', { id: string }>;
 }
 
 export interface FulfillmentEvents {
-  created: BaseEvent<'fulfillment.created', Fulfillment>
-  updated: BaseEvent<'fulfillment.updated', Fulfillment>
-  deleted: BaseEvent<'fulfillment.deleted', { id: string }>
-  assigned: BaseEvent<'fulfillment.assigned', { fulfillmentId: string; userId: string }>
-  picking_started: BaseEvent<'fulfillment.picking_started', { fulfillmentId: string; pickedBy: string }>
-  picked: BaseEvent<'fulfillment.picked', { fulfillmentId: string }>
-  packing_started: BaseEvent<'fulfillment.packing_started', { fulfillmentId: string; packedBy: string }>
-  packed: BaseEvent<'fulfillment.packed', { fulfillmentId: string }>
-  shipped: BaseEvent<'fulfillment.shipped', { fulfillmentId: string; carrier: string; trackingNumber: string }>
-  delivered: BaseEvent<'fulfillment.delivered', { fulfillmentId: string }>
-  cancelled: BaseEvent<'fulfillment.cancelled', { fulfillmentId: string; reason: string }>
-  failed: BaseEvent<'fulfillment.failed', { fulfillmentId: string; reason: string }>
+  created: BaseEvent<'fulfillment.created', Fulfillment>;
+  updated: BaseEvent<'fulfillment.updated', Fulfillment>;
+  deleted: BaseEvent<'fulfillment.deleted', { id: string }>;
+  assigned: BaseEvent<'fulfillment.assigned', { fulfillmentId: string; userId: string }>;
+  picking_started: BaseEvent<'fulfillment.picking_started', { fulfillmentId: string; pickedBy: string }>;
+  picked: BaseEvent<'fulfillment.picked', { fulfillmentId: string }>;
+  packing_started: BaseEvent<'fulfillment.packing_started', { fulfillmentId: string; packedBy: string }>;
+  packed: BaseEvent<'fulfillment.packed', { fulfillmentId: string }>;
+  shipped: BaseEvent<'fulfillment.shipped', { fulfillmentId: string; carrier: string; trackingNumber: string }>;
+  delivered: BaseEvent<'fulfillment.delivered', { fulfillmentId: string }>;
+  cancelled: BaseEvent<'fulfillment.cancelled', { fulfillmentId: string; reason: string }>;
+  failed: BaseEvent<'fulfillment.failed', { fulfillmentId: string; reason: string }>;
 }
 
 export interface FulfillmentItemEvents {
-  created: BaseEvent<'fulfillment_item.created', FulfillmentItem>
-  updated: BaseEvent<'fulfillment_item.updated', FulfillmentItem>
-  deleted: BaseEvent<'fulfillment_item.deleted', { id: string }>
-  picked: BaseEvent<'fulfillment_item.picked', { itemId: string; pickedBy: string }>
+  created: BaseEvent<'fulfillment_item.created', FulfillmentItem>;
+  updated: BaseEvent<'fulfillment_item.updated', FulfillmentItem>;
+  deleted: BaseEvent<'fulfillment_item.deleted', { id: string }>;
+  picked: BaseEvent<'fulfillment_item.picked', { itemId: string; pickedBy: string }>;
 }
 
 export interface WorkOrderEvents {
-  created: BaseEvent<'work_order.created', WorkOrder>
-  updated: BaseEvent<'work_order.updated', WorkOrder>
-  deleted: BaseEvent<'work_order.deleted', { id: string }>
-  scheduled: BaseEvent<'work_order.scheduled', { workOrderId: string; scheduledStart: Date; scheduledEnd: Date }>
-  started: BaseEvent<'work_order.started', { workOrderId: string; assignedTo: string }>
-  paused: BaseEvent<'work_order.paused', { workOrderId: string; reason: string }>
-  resumed: BaseEvent<'work_order.resumed', { workOrderId: string }>
-  completed: BaseEvent<'work_order.completed', { workOrderId: string; quantityProduced: number }>
-  cancelled: BaseEvent<'work_order.cancelled', { workOrderId: string; reason: string }>
-  progress_updated: BaseEvent<'work_order.progress_updated', { workOrderId: string; quantityProduced: number; completionPercentage?: number }>
+  created: BaseEvent<'work_order.created', WorkOrder>;
+  updated: BaseEvent<'work_order.updated', WorkOrder>;
+  deleted: BaseEvent<'work_order.deleted', { id: string }>;
+  scheduled: BaseEvent<'work_order.scheduled', { workOrderId: string; scheduledStart: Date; scheduledEnd: Date }>;
+  started: BaseEvent<'work_order.started', { workOrderId: string; assignedTo: string }>;
+  paused: BaseEvent<'work_order.paused', { workOrderId: string; reason: string }>;
+  resumed: BaseEvent<'work_order.resumed', { workOrderId: string }>;
+  completed: BaseEvent<'work_order.completed', { workOrderId: string; quantityProduced: number }>;
+  cancelled: BaseEvent<'work_order.cancelled', { workOrderId: string; reason: string }>;
+  progress_updated: BaseEvent<'work_order.progress_updated', { workOrderId: string; quantityProduced: number; completionPercentage?: number }>;
 }
 
 export interface BillOfMaterialsEvents {
-  created: BaseEvent<'bill_of_materials.created', BillOfMaterials>
-  updated: BaseEvent<'bill_of_materials.updated', BillOfMaterials>
-  deleted: BaseEvent<'bill_of_materials.deleted', { id: string }>
-  activated: BaseEvent<'bill_of_materials.activated', { bomId: string }>
-  deactivated: BaseEvent<'bill_of_materials.deactivated', { bomId: string }>
-  component_added: BaseEvent<'bill_of_materials.component_added', { bomId: string; productId: string; quantity: number }>
-  component_removed: BaseEvent<'bill_of_materials.component_removed', { bomId: string; productId: string }>
+  created: BaseEvent<'bill_of_materials.created', BillOfMaterials>;
+  updated: BaseEvent<'bill_of_materials.updated', BillOfMaterials>;
+  deleted: BaseEvent<'bill_of_materials.deleted', { id: string }>;
+  activated: BaseEvent<'bill_of_materials.activated', { bomId: string }>;
+  deactivated: BaseEvent<'bill_of_materials.deactivated', { bomId: string }>;
+  component_added: BaseEvent<'bill_of_materials.component_added', { bomId: string; productId: string; quantity: number }>;
+  component_removed: BaseEvent<'bill_of_materials.component_removed', { bomId: string; productId: string }>;
 }
 
 export interface AssemblyEvents {
-  created: BaseEvent<'assembly.created', Assembly>
-  updated: BaseEvent<'assembly.updated', Assembly>
-  deleted: BaseEvent<'assembly.deleted', { id: string }>
-  started: BaseEvent<'assembly.started', { assemblyId: string; assembledBy: string }>
-  completed: BaseEvent<'assembly.completed', { assemblyId: string }>
-  failed: BaseEvent<'assembly.failed', { assemblyId: string; reason: string }>
+  created: BaseEvent<'assembly.created', Assembly>;
+  updated: BaseEvent<'assembly.updated', Assembly>;
+  deleted: BaseEvent<'assembly.deleted', { id: string }>;
+  started: BaseEvent<'assembly.started', { assemblyId: string; assembledBy: string }>;
+  completed: BaseEvent<'assembly.completed', { assemblyId: string }>;
+  failed: BaseEvent<'assembly.failed', { assemblyId: string; reason: string }>;
 }
 
 export interface QualityCheckEvents {
-  created: BaseEvent<'quality_check.created', QualityCheck>
-  updated: BaseEvent<'quality_check.updated', QualityCheck>
-  deleted: BaseEvent<'quality_check.deleted', { id: string }>
-  started: BaseEvent<'quality_check.started', { checkId: string; inspectedBy: string }>
-  completed: BaseEvent<'quality_check.completed', { checkId: string; status: string; action: string }>
-  failed: BaseEvent<'quality_check.failed', { checkId: string; defectCount: number }>
+  created: BaseEvent<'quality_check.created', QualityCheck>;
+  updated: BaseEvent<'quality_check.updated', QualityCheck>;
+  deleted: BaseEvent<'quality_check.deleted', { id: string }>;
+  started: BaseEvent<'quality_check.started', { checkId: string; inspectedBy: string }>;
+  completed: BaseEvent<'quality_check.completed', { checkId: string; status: string; action: string }>;
+  failed: BaseEvent<'quality_check.failed', { checkId: string; defectCount: number }>;
 }
 
 // =============================================================================
@@ -3060,171 +3072,99 @@ export interface QualityCheckEvents {
 // =============================================================================
 
 export interface ProductResource extends ProductActions {
-  on: <K extends keyof ProductEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ProductEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ProductEvents, TProxy = unknown>(event: K, handler: EventHandler<ProductEvents[K], TProxy>) => () => void;
 }
 
 export interface ProductVariantResource extends ProductVariantActions {
-  on: <K extends keyof ProductVariantEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ProductVariantEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ProductVariantEvents, TProxy = unknown>(event: K, handler: EventHandler<ProductVariantEvents[K], TProxy>) => () => void;
 }
 
 export interface InventoryResource extends InventoryActions {
-  on: <K extends keyof InventoryEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<InventoryEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof InventoryEvents, TProxy = unknown>(event: K, handler: EventHandler<InventoryEvents[K], TProxy>) => () => void;
 }
 
 export interface InventoryLocationResource extends InventoryLocationActions {
-  on: <K extends keyof InventoryLocationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<InventoryLocationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof InventoryLocationEvents, TProxy = unknown>(event: K, handler: EventHandler<InventoryLocationEvents[K], TProxy>) => () => void;
 }
 
 export interface InventoryMovementResource extends InventoryMovementActions {
-  on: <K extends keyof InventoryMovementEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<InventoryMovementEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof InventoryMovementEvents, TProxy = unknown>(event: K, handler: EventHandler<InventoryMovementEvents[K], TProxy>) => () => void;
 }
 
 export interface WarehouseResource extends WarehouseActions {
-  on: <K extends keyof WarehouseEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<WarehouseEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof WarehouseEvents, TProxy = unknown>(event: K, handler: EventHandler<WarehouseEvents[K], TProxy>) => () => void;
 }
 
 export interface BinResource extends BinActions {
-  on: <K extends keyof BinEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<BinEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof BinEvents, TProxy = unknown>(event: K, handler: EventHandler<BinEvents[K], TProxy>) => () => void;
 }
 
 export interface SupplierResource extends SupplierActions {
-  on: <K extends keyof SupplierEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SupplierEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SupplierEvents, TProxy = unknown>(event: K, handler: EventHandler<SupplierEvents[K], TProxy>) => () => void;
 }
 
 export interface PurchaseOrderResource extends PurchaseOrderActions {
-  on: <K extends keyof PurchaseOrderEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PurchaseOrderEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PurchaseOrderEvents, TProxy = unknown>(event: K, handler: EventHandler<PurchaseOrderEvents[K], TProxy>) => () => void;
 }
 
 export interface PurchaseOrderItemResource extends PurchaseOrderItemActions {
-  on: <K extends keyof PurchaseOrderItemEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PurchaseOrderItemEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PurchaseOrderItemEvents, TProxy = unknown>(event: K, handler: EventHandler<PurchaseOrderItemEvents[K], TProxy>) => () => void;
 }
 
 export interface ReceivingResource extends ReceivingActions {
-  on: <K extends keyof ReceivingEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ReceivingEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ReceivingEvents, TProxy = unknown>(event: K, handler: EventHandler<ReceivingEvents[K], TProxy>) => () => void;
 }
 
 export interface ShipmentResource extends ShipmentActions {
-  on: <K extends keyof ShipmentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ShipmentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ShipmentEvents, TProxy = unknown>(event: K, handler: EventHandler<ShipmentEvents[K], TProxy>) => () => void;
 }
 
 export interface ShipmentItemResource extends ShipmentItemActions {
-  on: <K extends keyof ShipmentItemEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ShipmentItemEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ShipmentItemEvents, TProxy = unknown>(event: K, handler: EventHandler<ShipmentItemEvents[K], TProxy>) => () => void;
 }
 
 export interface CarrierResource extends CarrierActions {
-  on: <K extends keyof CarrierEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<CarrierEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof CarrierEvents, TProxy = unknown>(event: K, handler: EventHandler<CarrierEvents[K], TProxy>) => () => void;
 }
 
 export interface ShippingRateResource extends ShippingRateActions {
-  on: <K extends keyof ShippingRateEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ShippingRateEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ShippingRateEvents, TProxy = unknown>(event: K, handler: EventHandler<ShippingRateEvents[K], TProxy>) => () => void;
 }
 
 export interface TrackingEventResource extends TrackingEventActions {
-  on: <K extends keyof TrackingEventEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<TrackingEventEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof TrackingEventEvents, TProxy = unknown>(event: K, handler: EventHandler<TrackingEventEvents[K], TProxy>) => () => void;
 }
 
 export interface ReturnResource extends ReturnActions {
-  on: <K extends keyof ReturnEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ReturnEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ReturnEvents, TProxy = unknown>(event: K, handler: EventHandler<ReturnEvents[K], TProxy>) => () => void;
 }
 
 export interface ReturnItemResource extends ReturnItemActions {
-  on: <K extends keyof ReturnItemEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ReturnItemEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ReturnItemEvents, TProxy = unknown>(event: K, handler: EventHandler<ReturnItemEvents[K], TProxy>) => () => void;
 }
 
 export interface FulfillmentResource extends FulfillmentActions {
-  on: <K extends keyof FulfillmentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<FulfillmentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof FulfillmentEvents, TProxy = unknown>(event: K, handler: EventHandler<FulfillmentEvents[K], TProxy>) => () => void;
 }
 
 export interface FulfillmentItemResource extends FulfillmentItemActions {
-  on: <K extends keyof FulfillmentItemEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<FulfillmentItemEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof FulfillmentItemEvents, TProxy = unknown>(event: K, handler: EventHandler<FulfillmentItemEvents[K], TProxy>) => () => void;
 }
 
 export interface WorkOrderResource extends WorkOrderActions {
-  on: <K extends keyof WorkOrderEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<WorkOrderEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof WorkOrderEvents, TProxy = unknown>(event: K, handler: EventHandler<WorkOrderEvents[K], TProxy>) => () => void;
 }
 
 export interface BillOfMaterialsResource extends BillOfMaterialsActions {
-  on: <K extends keyof BillOfMaterialsEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<BillOfMaterialsEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof BillOfMaterialsEvents, TProxy = unknown>(event: K, handler: EventHandler<BillOfMaterialsEvents[K], TProxy>) => () => void;
 }
 
 export interface AssemblyResource extends AssemblyActions {
-  on: <K extends keyof AssemblyEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AssemblyEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AssemblyEvents, TProxy = unknown>(event: K, handler: EventHandler<AssemblyEvents[K], TProxy>) => () => void;
 }
 
 export interface QualityCheckResource extends QualityCheckActions {
-  on: <K extends keyof QualityCheckEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<QualityCheckEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof QualityCheckEvents, TProxy = unknown>(event: K, handler: EventHandler<QualityCheckEvents[K], TProxy>) => () => void;
 }
 
 // =============================================================================
@@ -3275,28 +3215,28 @@ export interface QualityCheckResource extends QualityCheckActions {
  * ```
  */
 export interface OpsProxy {
-  products: ProductResource
-  productVariants: ProductVariantResource
-  inventory: InventoryResource
-  inventoryLocations: InventoryLocationResource
-  inventoryMovements: InventoryMovementResource
-  warehouses: WarehouseResource
-  bins: BinResource
-  suppliers: SupplierResource
-  purchaseOrders: PurchaseOrderResource
-  purchaseOrderItems: PurchaseOrderItemResource
-  receivings: ReceivingResource
-  shipments: ShipmentResource
-  shipmentItems: ShipmentItemResource
-  carriers: CarrierResource
-  shippingRates: ShippingRateResource
-  trackingEvents: TrackingEventResource
-  returns: ReturnResource
-  returnItems: ReturnItemResource
-  fulfillments: FulfillmentResource
-  fulfillmentItems: FulfillmentItemResource
-  workOrders: WorkOrderResource
-  billOfMaterials: BillOfMaterialsResource
-  assemblies: AssemblyResource
-  qualityChecks: QualityCheckResource
+  products: ProductResource;
+  productVariants: ProductVariantResource;
+  inventory: InventoryResource;
+  inventoryLocations: InventoryLocationResource;
+  inventoryMovements: InventoryMovementResource;
+  warehouses: WarehouseResource;
+  bins: BinResource;
+  suppliers: SupplierResource;
+  purchaseOrders: PurchaseOrderResource;
+  purchaseOrderItems: PurchaseOrderItemResource;
+  receivings: ReceivingResource;
+  shipments: ShipmentResource;
+  shipmentItems: ShipmentItemResource;
+  carriers: CarrierResource;
+  shippingRates: ShippingRateResource;
+  trackingEvents: TrackingEventResource;
+  returns: ReturnResource;
+  returnItems: ReturnItemResource;
+  fulfillments: FulfillmentResource;
+  fulfillmentItems: FulfillmentItemResource;
+  workOrders: WorkOrderResource;
+  billOfMaterials: BillOfMaterialsResource;
+  assemblies: AssemblyResource;
+  qualityChecks: QualityCheckResource;
 }

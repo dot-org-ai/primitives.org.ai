@@ -15,16 +15,7 @@
  * @module finance
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Account - Chart of Accounts Entry
@@ -33,7 +24,7 @@ import type {
 /**
  * Account type in the chart of accounts.
  */
-export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense'
+export type AccountType = 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
 
 /**
  * Account subtype for more granular classification.
@@ -64,12 +55,12 @@ export type AccountSubtype =
   | 'operating_expense'
   | 'cost_of_goods_sold'
   | 'depreciation'
-  | 'other_expense'
+  | 'other_expense';
 
 /**
  * Account status.
  */
-export type AccountStatus = 'active' | 'inactive' | 'archived'
+export type AccountStatus = 'active' | 'inactive' | 'archived';
 
 /**
  * Chart of accounts entry representing a financial account.
@@ -98,76 +89,76 @@ export type AccountStatus = 'active' | 'inactive' | 'archived'
  */
 export interface Account {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Account code/number */
-  code: string
+  code: string;
 
   /** Account name */
-  name: string
+  name: string;
 
   /** Account type */
-  type: AccountType
+  type: AccountType;
 
   /** Account subtype */
-  subtype?: AccountSubtype
+  subtype?: AccountSubtype;
 
   /** Current status */
-  status: AccountStatus
+  status: AccountStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Current balance */
-  balance?: number
+  balance?: number;
 
   /** Normal balance type (debit or credit) */
-  normalBalance: 'debit' | 'credit'
+  normalBalance: 'debit' | 'credit';
 
   /** Parent account ID for hierarchical accounts */
-  parentId?: string
+  parentId?: string;
 
   /** Whether this account has sub-accounts */
-  hasChildren?: boolean
+  hasChildren?: boolean;
 
   /** Tax form line mapping */
   taxLine?: {
-    form: string
-    line: string
-  }
+    form: string;
+    line: string;
+  };
 
   /** Bank account ID if linked */
-  bankAccountId?: string
+  bankAccountId?: string;
 
   /** Opening balance */
-  openingBalance?: number
+  openingBalance?: number;
 
   /** Opening balance date */
-  openingBalanceDate?: Date
+  openingBalanceDate?: Date;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    xero?: string
-    netsuite?: string
-    sage?: string
-  }
+    quickbooks?: string;
+    xero?: string;
+    netsuite?: string;
+    sage?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AccountInput = Input<Account>
-export type AccountOutput = Output<Account>
+export type AccountInput = Input<Account>;
+export type AccountOutput = Output<Account>;
 
 // =============================================================================
 // Transaction - Financial Transaction
@@ -176,21 +167,12 @@ export type AccountOutput = Output<Account>
 /**
  * Transaction type.
  */
-export type TransactionType =
-  | 'journal'
-  | 'payment'
-  | 'invoice'
-  | 'bill'
-  | 'expense'
-  | 'transfer'
-  | 'deposit'
-  | 'withdrawal'
-  | 'adjustment'
+export type TransactionType = 'journal' | 'payment' | 'invoice' | 'bill' | 'expense' | 'transfer' | 'deposit' | 'withdrawal' | 'adjustment';
 
 /**
  * Transaction status.
  */
-export type TransactionStatus = 'draft' | 'pending' | 'posted' | 'voided' | 'reconciled'
+export type TransactionStatus = 'draft' | 'pending' | 'posted' | 'voided' | 'reconciled';
 
 /**
  * Financial transaction with double-entry bookkeeping.
@@ -220,94 +202,94 @@ export type TransactionStatus = 'draft' | 'pending' | 'posted' | 'voided' | 'rec
  */
 export interface Transaction {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Transaction type */
-  type: TransactionType
+  type: TransactionType;
 
   /** Current status */
-  status: TransactionStatus
+  status: TransactionStatus;
 
   /** Transaction date */
-  date: Date
+  date: Date;
 
   /** Description/memo */
-  description?: string
+  description?: string;
 
   /** Reference number */
-  referenceNumber?: string
+  referenceNumber?: string;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Total transaction amount */
-  amount: number
+  amount: number;
 
   /** Transaction lines (debits and credits) */
-  lines: TransactionLine[]
+  lines: TransactionLine[];
 
   /** Related entity ID (customer, vendor, etc) */
-  entityId?: string
+  entityId?: string;
 
   /** Related entity type */
-  entityType?: 'customer' | 'vendor' | 'employee' | 'other'
+  entityType?: 'customer' | 'vendor' | 'employee' | 'other';
 
   /** Related document ID (invoice, bill, etc) */
-  documentId?: string
+  documentId?: string;
 
   /** Related document type */
-  documentType?: string
+  documentType?: string;
 
   /** Journal entry ID if linked */
-  journalEntryId?: string
+  journalEntryId?: string;
 
   /** Bank transaction ID if linked */
-  bankTransactionId?: string
+  bankTransactionId?: string;
 
   /** Reconciliation ID if reconciled */
-  reconciliationId?: string
+  reconciliationId?: string;
 
   /** Posted date (when transaction was finalized) */
-  postedAt?: Date
+  postedAt?: Date;
 
   /** Voided date if voided */
-  voidedAt?: Date
+  voidedAt?: Date;
 
   /** Void reason */
-  voidReason?: string
+  voidReason?: string;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Tags for categorization */
-  tags?: string[]
+  tags?: string[];
 
   /** Department/location */
-  department?: string
-  location?: string
+  department?: string;
+  location?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    xero?: string
-    netsuite?: string
-    sage?: string
-  }
+    quickbooks?: string;
+    xero?: string;
+    netsuite?: string;
+    sage?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
 /**
@@ -315,41 +297,41 @@ export interface Transaction {
  */
 export interface TransactionLine {
   /** Line ID */
-  id?: string
+  id?: string;
 
   /** Account ID */
-  accountId: string
+  accountId: string;
 
   /** Debit amount */
-  debit: number
+  debit: number;
 
   /** Credit amount */
-  credit: number
+  credit: number;
 
   /** Description/memo for this line */
-  description?: string
+  description?: string;
 
   /** Tax code */
-  taxCode?: string
+  taxCode?: string;
 
   /** Tax amount */
-  taxAmount?: number
+  taxAmount?: number;
 
   /** Class/category */
-  class?: string
+  class?: string;
 
   /** Department */
-  department?: string
+  department?: string;
 
   /** Location */
-  location?: string
+  location?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
-export type TransactionInput = Input<Transaction>
-export type TransactionOutput = Output<Transaction>
+export type TransactionInput = Input<Transaction>;
+export type TransactionOutput = Output<Transaction>;
 
 // =============================================================================
 // JournalEntry - Manual Journal Entry
@@ -358,7 +340,7 @@ export type TransactionOutput = Output<Transaction>
 /**
  * Journal entry status.
  */
-export type JournalEntryStatus = 'draft' | 'posted' | 'approved' | 'reversed'
+export type JournalEntryStatus = 'draft' | 'posted' | 'approved' | 'reversed';
 
 /**
  * Manual journal entry with line items.
@@ -386,84 +368,84 @@ export type JournalEntryStatus = 'draft' | 'posted' | 'approved' | 'reversed'
  */
 export interface JournalEntry {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Journal entry number */
-  number: string
+  number: string;
 
   /** Current status */
-  status: JournalEntryStatus
+  status: JournalEntryStatus;
 
   /** Entry date */
-  date: Date
+  date: Date;
 
   /** Description/memo */
-  description?: string
+  description?: string;
 
   /** Journal entry lines */
-  lines: JournalEntryLine[]
+  lines: JournalEntryLine[];
 
   /** Total debits (must equal total credits) */
-  totalDebits?: number
+  totalDebits?: number;
 
   /** Total credits (must equal total debits) */
-  totalCredits?: number
+  totalCredits?: number;
 
   /** Currency */
-  currency: string
+  currency: string;
 
   /** Is this a reversing entry? */
-  isReversing?: boolean
+  isReversing?: boolean;
 
   /** Reversal date if reversing */
-  reversalDate?: Date
+  reversalDate?: Date;
 
   /** Original entry ID if this is a reversal */
-  reversesEntryId?: string
+  reversesEntryId?: string;
 
   /** Reversed by entry ID if reversed */
-  reversedByEntryId?: string
+  reversedByEntryId?: string;
 
   /** Posted date */
-  postedAt?: Date
+  postedAt?: Date;
 
   /** Posted by user ID */
-  postedBy?: string
+  postedBy?: string;
 
   /** Approved date */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Approved by user ID */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    xero?: string
-    netsuite?: string
-    sage?: string
-  }
+    quickbooks?: string;
+    xero?: string;
+    netsuite?: string;
+    sage?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
 /**
@@ -471,41 +453,41 @@ export interface JournalEntry {
  */
 export interface JournalEntryLine {
   /** Line ID */
-  id?: string
+  id?: string;
 
   /** Account ID */
-  accountId: string
+  accountId: string;
 
   /** Debit amount */
-  debit: number
+  debit: number;
 
   /** Credit amount */
-  credit: number
+  credit: number;
 
   /** Description for this line */
-  description?: string
+  description?: string;
 
   /** Entity reference */
   entity?: {
-    id: string
-    type: 'customer' | 'vendor' | 'employee' | 'other'
-  }
+    id: string;
+    type: 'customer' | 'vendor' | 'employee' | 'other';
+  };
 
   /** Department */
-  department?: string
+  department?: string;
 
   /** Location */
-  location?: string
+  location?: string;
 
   /** Class */
-  class?: string
+  class?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
-export type JournalEntryInput = Input<JournalEntry>
-export type JournalEntryOutput = Output<JournalEntry>
+export type JournalEntryInput = Input<JournalEntry>;
+export type JournalEntryOutput = Output<JournalEntry>;
 
 // =============================================================================
 // Invoice - Accounts Receivable Invoice
@@ -514,16 +496,7 @@ export type JournalEntryOutput = Output<JournalEntry>
 /**
  * Invoice status.
  */
-export type InvoiceStatus =
-  | 'draft'
-  | 'pending'
-  | 'sent'
-  | 'viewed'
-  | 'partial'
-  | 'paid'
-  | 'overdue'
-  | 'void'
-  | 'uncollectible'
+export type InvoiceStatus = 'draft' | 'pending' | 'sent' | 'viewed' | 'partial' | 'paid' | 'overdue' | 'void' | 'uncollectible';
 
 /**
  * Customer invoice for accounts receivable.
@@ -556,131 +529,131 @@ export type InvoiceStatus =
  */
 export interface Invoice {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Invoice number */
-  number: string
+  number: string;
 
   /** Current status */
-  status: InvoiceStatus
+  status: InvoiceStatus;
 
   /** Customer ID */
-  customerId: string
+  customerId: string;
 
   /** Issue date */
-  issueDate: Date
+  issueDate: Date;
 
   /** Due date */
-  dueDate: Date
+  dueDate: Date;
 
   /** Payment terms */
-  terms?: string
+  terms?: string;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Subtotal (before tax) */
-  subtotal: number
+  subtotal: number;
 
   /** Tax total */
-  taxTotal: number
+  taxTotal: number;
 
   /** Discount amount */
-  discountTotal?: number
+  discountTotal?: number;
 
   /** Total amount */
-  total: number
+  total: number;
 
   /** Amount paid */
-  amountPaid?: number
+  amountPaid?: number;
 
   /** Amount due (total - amountPaid) */
-  amountDue: number
+  amountDue: number;
 
   /** Invoice line items */
-  items: InvoiceItem[]
+  items: InvoiceItem[];
 
   /** Tax lines */
   taxes?: Array<{
-    name: string
-    rate: number
-    amount: number
-    taxCode?: string
-  }>
+    name: string;
+    rate: number;
+    amount: number;
+    taxCode?: string;
+  }>;
 
   /** Customer notes */
-  notes?: string
+  notes?: string;
 
   /** Internal memo */
-  memo?: string
+  memo?: string;
 
   /** Purchase order number */
-  poNumber?: string
+  poNumber?: string;
 
   /** Project ID */
-  projectId?: string
+  projectId?: string;
 
   /** Sent date */
-  sentAt?: Date
+  sentAt?: Date;
 
   /** Viewed date */
-  viewedAt?: Date
+  viewedAt?: Date;
 
   /** Paid date */
-  paidAt?: Date
+  paidAt?: Date;
 
   /** Payment method */
-  paymentMethod?: string
+  paymentMethod?: string;
 
   /** Payment IDs */
-  paymentIds?: string[]
+  paymentIds?: string[];
 
   /** Email addresses sent to */
-  emailedTo?: string[]
+  emailedTo?: string[];
 
   /** PDF URL */
-  pdfUrl?: string
+  pdfUrl?: string;
 
   /** Public view URL */
-  publicUrl?: string
+  publicUrl?: string;
 
   /** Billing address */
-  billingAddress?: Address
+  billingAddress?: Address;
 
   /** Shipping address */
-  shippingAddress?: Address
+  shippingAddress?: Address;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Recurring invoice ID if part of series */
-  recurringInvoiceId?: string
+  recurringInvoiceId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    xero?: string
-    stripe?: string
-    chargebee?: string
-  }
+    quickbooks?: string;
+    xero?: string;
+    stripe?: string;
+    chargebee?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
 /**
@@ -688,56 +661,56 @@ export interface Invoice {
  */
 export interface InvoiceItem {
   /** Item ID */
-  id?: string
+  id?: string;
 
   /** Description */
-  description: string
+  description: string;
 
   /** Quantity */
-  quantity: number
+  quantity: number;
 
   /** Unit price/rate */
-  rate: number
+  rate: number;
 
   /** Line amount (quantity * rate) */
-  amount: number
+  amount: number;
 
   /** Product/service ID */
-  productId?: string
+  productId?: string;
 
   /** Tax code */
-  taxCode?: string
+  taxCode?: string;
 
   /** Tax amount */
-  taxAmount?: number
+  taxAmount?: number;
 
   /** Discount percentage */
-  discountPercent?: number
+  discountPercent?: number;
 
   /** Discount amount */
-  discountAmount?: number
+  discountAmount?: number;
 
   /** Account ID for revenue recognition */
-  accountId?: string
+  accountId?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Address structure.
  */
 export interface Address {
-  line1?: string
-  line2?: string
-  city?: string
-  state?: string
-  postalCode?: string
-  country?: string
+  line1?: string;
+  line2?: string;
+  city?: string;
+  state?: string;
+  postalCode?: string;
+  country?: string;
 }
 
-export type InvoiceInput = Input<Invoice>
-export type InvoiceOutput = Output<Invoice>
+export type InvoiceInput = Input<Invoice>;
+export type InvoiceOutput = Output<Invoice>;
 
 // =============================================================================
 // Bill - Accounts Payable Bill
@@ -746,7 +719,7 @@ export type InvoiceOutput = Output<Invoice>
 /**
  * Bill status.
  */
-export type BillStatus = 'draft' | 'pending' | 'approved' | 'partial' | 'paid' | 'overdue' | 'void'
+export type BillStatus = 'draft' | 'pending' | 'approved' | 'partial' | 'paid' | 'overdue' | 'void';
 
 /**
  * Vendor bill for accounts payable.
@@ -779,109 +752,109 @@ export type BillStatus = 'draft' | 'pending' | 'approved' | 'partial' | 'paid' |
  */
 export interface Bill {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Bill number */
-  number: string
+  number: string;
 
   /** Current status */
-  status: BillStatus
+  status: BillStatus;
 
   /** Vendor ID */
-  vendorId: string
+  vendorId: string;
 
   /** Vendor invoice number */
-  vendorInvoiceNumber?: string
+  vendorInvoiceNumber?: string;
 
   /** Bill date */
-  billDate: Date
+  billDate: Date;
 
   /** Due date */
-  dueDate: Date
+  dueDate: Date;
 
   /** Payment terms */
-  terms?: string
+  terms?: string;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Subtotal (before tax) */
-  subtotal: number
+  subtotal: number;
 
   /** Tax total */
-  taxTotal: number
+  taxTotal: number;
 
   /** Total amount */
-  total: number
+  total: number;
 
   /** Amount paid */
-  amountPaid?: number
+  amountPaid?: number;
 
   /** Amount due (total - amountPaid) */
-  amountDue: number
+  amountDue: number;
 
   /** Bill line items */
-  items: BillItem[]
+  items: BillItem[];
 
   /** Tax lines */
   taxes?: Array<{
-    name: string
-    rate: number
-    amount: number
-    taxCode?: string
-  }>
+    name: string;
+    rate: number;
+    amount: number;
+    taxCode?: string;
+  }>;
 
   /** Memo */
-  memo?: string
+  memo?: string;
 
   /** Purchase order number */
-  poNumber?: string
+  poNumber?: string;
 
   /** Project ID */
-  projectId?: string
+  projectId?: string;
 
   /** Approved date */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Approved by user ID */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Paid date */
-  paidAt?: Date
+  paidAt?: Date;
 
   /** Payment IDs */
-  paymentIds?: string[]
+  paymentIds?: string[];
 
   /** Billing address */
-  billingAddress?: Address
+  billingAddress?: Address;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    xero?: string
-    netsuite?: string
-  }
+    quickbooks?: string;
+    xero?: string;
+    netsuite?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
 /**
@@ -889,44 +862,44 @@ export interface Bill {
  */
 export interface BillItem {
   /** Item ID */
-  id?: string
+  id?: string;
 
   /** Description */
-  description: string
+  description: string;
 
   /** Quantity */
-  quantity: number
+  quantity: number;
 
   /** Unit price/rate */
-  rate: number
+  rate: number;
 
   /** Line amount (quantity * rate) */
-  amount: number
+  amount: number;
 
   /** Product/service ID */
-  productId?: string
+  productId?: string;
 
   /** Tax code */
-  taxCode?: string
+  taxCode?: string;
 
   /** Tax amount */
-  taxAmount?: number
+  taxAmount?: number;
 
   /** Account ID for expense classification */
-  accountId?: string
+  accountId?: string;
 
   /** Is billable to customer? */
-  billable?: boolean
+  billable?: boolean;
 
   /** Customer ID if billable */
-  customerId?: string
+  customerId?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
-export type BillInput = Input<Bill>
-export type BillOutput = Output<Bill>
+export type BillInput = Input<Bill>;
+export type BillOutput = Output<Bill>;
 
 // =============================================================================
 // Payment - Incoming/Outgoing Payment
@@ -935,27 +908,17 @@ export type BillOutput = Output<Bill>
 /**
  * Payment type.
  */
-export type PaymentType = 'receipt' | 'payment' | 'refund' | 'advance'
+export type PaymentType = 'receipt' | 'payment' | 'refund' | 'advance';
 
 /**
  * Payment method.
  */
-export type PaymentMethod =
-  | 'cash'
-  | 'check'
-  | 'credit_card'
-  | 'debit_card'
-  | 'bank_transfer'
-  | 'wire'
-  | 'ach'
-  | 'paypal'
-  | 'stripe'
-  | 'other'
+export type PaymentMethod = 'cash' | 'check' | 'credit_card' | 'debit_card' | 'bank_transfer' | 'wire' | 'ach' | 'paypal' | 'stripe' | 'other';
 
 /**
  * Payment status.
  */
-export type PaymentStatus = 'draft' | 'pending' | 'processing' | 'completed' | 'failed' | 'void'
+export type PaymentStatus = 'draft' | 'pending' | 'processing' | 'completed' | 'failed' | 'void';
 
 /**
  * Payment record for money received or paid.
@@ -987,106 +950,106 @@ export type PaymentStatus = 'draft' | 'pending' | 'processing' | 'completed' | '
  */
 export interface Payment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Payment type */
-  type: PaymentType
+  type: PaymentType;
 
   /** Current status */
-  status: PaymentStatus
+  status: PaymentStatus;
 
   /** Payment method */
-  paymentMethod: PaymentMethod
+  paymentMethod: PaymentMethod;
 
   /** Entity ID (customer or vendor) */
-  entityId: string
+  entityId: string;
 
   /** Entity type */
-  entityType: 'customer' | 'vendor' | 'employee'
+  entityType: 'customer' | 'vendor' | 'employee';
 
   /** Payment amount */
-  amount: number
+  amount: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Payment date */
-  date: Date
+  date: Date;
 
   /** Deposit to account ID */
-  accountId: string
+  accountId: string;
 
   /** Reference/check number */
-  referenceNumber?: string
+  referenceNumber?: string;
 
   /** Documents this payment is applied to */
   appliedTo?: Array<{
-    documentId: string
-    documentType: 'invoice' | 'bill' | 'credit_note'
-    amount: number
-  }>
+    documentId: string;
+    documentType: 'invoice' | 'bill' | 'credit_note';
+    amount: number;
+  }>;
 
   /** Unapplied amount */
-  unappliedAmount?: number
+  unappliedAmount?: number;
 
   /** Transaction ID if linked */
-  transactionId?: string
+  transactionId?: string;
 
   /** Bank transaction ID if linked */
-  bankTransactionId?: string
+  bankTransactionId?: string;
 
   /** Processing fee */
-  processingFee?: number
+  processingFee?: number;
 
   /** Exchange rate if multi-currency */
-  exchangeRate?: number
+  exchangeRate?: number;
 
   /** Memo */
-  memo?: string
+  memo?: string;
 
   /** Receipt URL */
-  receiptUrl?: string
+  receiptUrl?: string;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Gateway details */
   gateway?: {
-    provider: string
-    transactionId: string
-    status: string
-    metadata?: Record<string, unknown>
-  }
+    provider: string;
+    transactionId: string;
+    status: string;
+    metadata?: Record<string, unknown>;
+  };
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    xero?: string
-    stripe?: string
-    paypal?: string
-  }
+    quickbooks?: string;
+    xero?: string;
+    stripe?: string;
+    paypal?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PaymentInput = Input<Payment>
-export type PaymentOutput = Output<Payment>
+export type PaymentInput = Input<Payment>;
+export type PaymentOutput = Output<Payment>;
 
 // =============================================================================
 // Receipt - Receipt Record
@@ -1095,7 +1058,7 @@ export type PaymentOutput = Output<Payment>
 /**
  * Receipt status.
  */
-export type ReceiptStatus = 'pending' | 'approved' | 'rejected' | 'archived'
+export type ReceiptStatus = 'pending' | 'approved' | 'rejected' | 'archived';
 
 /**
  * Receipt record with attachments.
@@ -1124,101 +1087,101 @@ export type ReceiptStatus = 'pending' | 'approved' | 'rejected' | 'archived'
  */
 export interface Receipt {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Current status */
-  status: ReceiptStatus
+  status: ReceiptStatus;
 
   /** Receipt date */
-  date: Date
+  date: Date;
 
   /** Merchant/vendor name */
-  merchant: string
+  merchant: string;
 
   /** Total amount */
-  amount: number
+  amount: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Expense category */
-  category?: string
+  category?: string;
 
   /** Payment method */
-  paymentMethod?: PaymentMethod
+  paymentMethod?: PaymentMethod;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Employee ID if employee expense */
-  employeeId?: string
+  employeeId?: string;
 
   /** Expense report ID if linked */
-  expenseReportId?: string
+  expenseReportId?: string;
 
   /** Transaction ID if linked */
-  transactionId?: string
+  transactionId?: string;
 
   /** Is reimbursable? */
-  reimbursable?: boolean
+  reimbursable?: boolean;
 
   /** Reimbursement status */
-  reimbursementStatus?: 'pending' | 'approved' | 'paid' | 'rejected'
+  reimbursementStatus?: 'pending' | 'approved' | 'paid' | 'rejected';
 
   /** Tax amount */
-  taxAmount?: number
+  taxAmount?: number;
 
   /** Tax rate */
-  taxRate?: number
+  taxRate?: number;
 
   /** Attachments (images, PDFs) */
   attachments: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** OCR extracted data */
   ocrData?: {
-    merchant?: string
-    date?: Date
-    total?: number
+    merchant?: string;
+    date?: Date;
+    total?: number;
     items?: Array<{
-      description: string
-      amount: number
-    }>
-    confidence?: number
-  }
+      description: string;
+      amount: number;
+    }>;
+    confidence?: number;
+  };
 
   /** Account ID for expense classification */
-  accountId?: string
+  accountId?: string;
 
   /** Project ID */
-  projectId?: string
+  projectId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    expensify?: string
-    concur?: string
-  }
+    expensify?: string;
+    concur?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReceiptInput = Input<Receipt>
-export type ReceiptOutput = Output<Receipt>
+export type ReceiptInput = Input<Receipt>;
+export type ReceiptOutput = Output<Receipt>;
 
 // =============================================================================
 // Budget - Budget with Periods
@@ -1227,12 +1190,12 @@ export type ReceiptOutput = Output<Receipt>
 /**
  * Budget status.
  */
-export type BudgetStatus = 'draft' | 'active' | 'closed' | 'archived'
+export type BudgetStatus = 'draft' | 'active' | 'closed' | 'archived';
 
 /**
  * Budget period type.
  */
-export type BudgetPeriod = 'monthly' | 'quarterly' | 'annual' | 'custom'
+export type BudgetPeriod = 'monthly' | 'quarterly' | 'annual' | 'custom';
 
 /**
  * Budget with periods and line items.
@@ -1262,74 +1225,74 @@ export type BudgetPeriod = 'monthly' | 'quarterly' | 'annual' | 'custom'
  */
 export interface Budget {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Budget name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: BudgetStatus
+  status: BudgetStatus;
 
   /** Fiscal year */
-  fiscalYear: number
+  fiscalYear: number;
 
   /** Budget period type */
-  period: BudgetPeriod
+  period: BudgetPeriod;
 
   /** Start date */
-  startDate: Date
+  startDate: Date;
 
   /** End date */
-  endDate: Date
+  endDate: Date;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Total budgeted revenue */
-  totalRevenue?: number
+  totalRevenue?: number;
 
   /** Total budgeted expenses */
-  totalExpenses?: number
+  totalExpenses?: number;
 
   /** Net income (revenue - expenses) */
-  netIncome?: number
+  netIncome?: number;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Department */
-  department?: string
+  department?: string;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Approved date */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Approved by user ID */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    netsuite?: string
-  }
+    quickbooks?: string;
+    netsuite?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BudgetInput = Input<Budget>
-export type BudgetOutput = Output<Budget>
+export type BudgetInput = Input<Budget>;
+export type BudgetOutput = Output<Budget>;
 
 // =============================================================================
 // BudgetItem - Budget Line Item
@@ -1338,7 +1301,7 @@ export type BudgetOutput = Output<Budget>
 /**
  * Budget item type.
  */
-export type BudgetItemType = 'revenue' | 'expense'
+export type BudgetItemType = 'revenue' | 'expense';
 
 /**
  * Individual budget line item.
@@ -1364,56 +1327,56 @@ export type BudgetItemType = 'revenue' | 'expense'
  */
 export interface BudgetItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Budget ID */
-  budgetId: string
+  budgetId: string;
 
   /** Item type */
-  type: BudgetItemType
+  type: BudgetItemType;
 
   /** Account ID */
-  accountId: string
+  accountId: string;
 
   /** Budgeted amount */
-  amount: number
+  amount: number;
 
   /** Actual amount (for comparison) */
-  actualAmount?: number
+  actualAmount?: number;
 
   /** Variance (actual - budget) */
-  variance?: number
+  variance?: number;
 
   /** Variance percentage */
-  variancePercent?: number
+  variancePercent?: number;
 
   /** Period start date (for sub-periods) */
-  periodStart?: Date
+  periodStart?: Date;
 
   /** Period end date (for sub-periods) */
-  periodEnd?: Date
+  periodEnd?: Date;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Department */
-  department?: string
+  department?: string;
 
   /** Project ID */
-  projectId?: string
+  projectId?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BudgetItemInput = Input<BudgetItem>
-export type BudgetItemOutput = Output<BudgetItem>
+export type BudgetItemInput = Input<BudgetItem>;
+export type BudgetItemOutput = Output<BudgetItem>;
 
 // =============================================================================
 // Forecast - Financial Forecast
@@ -1422,12 +1385,12 @@ export type BudgetItemOutput = Output<BudgetItem>
 /**
  * Forecast status.
  */
-export type ForecastStatus = 'draft' | 'active' | 'archived'
+export type ForecastStatus = 'draft' | 'active' | 'archived';
 
 /**
  * Forecast type.
  */
-export type ForecastType = 'revenue' | 'expense' | 'cash_flow' | 'comprehensive'
+export type ForecastType = 'revenue' | 'expense' | 'cash_flow' | 'comprehensive';
 
 /**
  * Financial forecast.
@@ -1454,73 +1417,73 @@ export type ForecastType = 'revenue' | 'expense' | 'cash_flow' | 'comprehensive'
  */
 export interface Forecast {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Forecast name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: ForecastStatus
+  status: ForecastStatus;
 
   /** Forecast type */
-  type: ForecastType
+  type: ForecastType;
 
   /** Start date */
-  startDate: Date
+  startDate: Date;
 
   /** End date */
-  endDate: Date
+  endDate: Date;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Projected revenue */
-  projectedRevenue?: number
+  projectedRevenue?: number;
 
   /** Projected expenses */
-  projectedExpenses?: number
+  projectedExpenses?: number;
 
   /** Projected net income */
-  projectedNetIncome?: number
+  projectedNetIncome?: number;
 
   /** Projected cash flow */
-  projectedCashFlow?: number
+  projectedCashFlow?: number;
 
   /** Confidence level (0-1) */
-  confidenceLevel?: number
+  confidenceLevel?: number;
 
   /** Methodology used */
-  methodology?: string
+  methodology?: string;
 
   /** Assumptions */
-  assumptions?: string[]
+  assumptions?: string[];
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    netsuite?: string
-  }
+    netsuite?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ForecastInput = Input<Forecast>
-export type ForecastOutput = Output<Forecast>
+export type ForecastInput = Input<Forecast>;
+export type ForecastOutput = Output<Forecast>;
 
 // =============================================================================
 // TaxRate - Tax Rate Configuration
@@ -1529,12 +1492,12 @@ export type ForecastOutput = Output<Forecast>
 /**
  * Tax rate status.
  */
-export type TaxRateStatus = 'active' | 'inactive' | 'archived'
+export type TaxRateStatus = 'active' | 'inactive' | 'archived';
 
 /**
  * Tax type.
  */
-export type TaxType = 'sales' | 'purchase' | 'vat' | 'gst' | 'excise' | 'other'
+export type TaxType = 'sales' | 'purchase' | 'vat' | 'gst' | 'excise' | 'other';
 
 /**
  * Tax rate and jurisdiction configuration.
@@ -1560,66 +1523,66 @@ export type TaxType = 'sales' | 'purchase' | 'vat' | 'gst' | 'excise' | 'other'
  */
 export interface TaxRate {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Tax rate name */
-  name: string
+  name: string;
 
   /** Tax code */
-  code: string
+  code: string;
 
   /** Tax type */
-  type: TaxType
+  type: TaxType;
 
   /** Current status */
-  status: TaxRateStatus
+  status: TaxRateStatus;
 
   /** Tax rate (as decimal, e.g., 0.0725 for 7.25%) */
-  rate: number
+  rate: number;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Jurisdiction (state, province, country) */
-  jurisdiction?: string
+  jurisdiction?: string;
 
   /** Is compound tax? (applied on top of other taxes) */
-  isCompound?: boolean
+  isCompound?: boolean;
 
   /** Effective start date */
-  effectiveDate: Date
+  effectiveDate: Date;
 
   /** End date (if no longer effective) */
-  endDate?: Date
+  endDate?: Date;
 
   /** Tax account ID for liabilities */
-  taxAccountId?: string
+  taxAccountId?: string;
 
   /** Component rates for composite taxes */
   components?: Array<{
-    name: string
-    rate: number
-    accountId?: string
-  }>
+    name: string;
+    rate: number;
+    accountId?: string;
+  }>;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    avalara?: string
-    taxjar?: string
-  }
+    avalara?: string;
+    taxjar?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TaxRateInput = Input<TaxRate>
-export type TaxRateOutput = Output<TaxRate>
+export type TaxRateInput = Input<TaxRate>;
+export type TaxRateOutput = Output<TaxRate>;
 
 // =============================================================================
 // TaxFiling - Tax Filing Record
@@ -1628,12 +1591,12 @@ export type TaxRateOutput = Output<TaxRate>
 /**
  * Tax filing status.
  */
-export type TaxFilingStatus = 'draft' | 'pending' | 'filed' | 'accepted' | 'amended' | 'rejected'
+export type TaxFilingStatus = 'draft' | 'pending' | 'filed' | 'accepted' | 'amended' | 'rejected';
 
 /**
  * Tax filing period.
  */
-export type TaxFilingPeriod = 'monthly' | 'quarterly' | 'annual'
+export type TaxFilingPeriod = 'monthly' | 'quarterly' | 'annual';
 
 /**
  * Tax filing record.
@@ -1662,95 +1625,95 @@ export type TaxFilingPeriod = 'monthly' | 'quarterly' | 'annual'
  */
 export interface TaxFiling {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Filing name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: TaxFilingStatus
+  status: TaxFilingStatus;
 
   /** Filing period */
-  period: TaxFilingPeriod
+  period: TaxFilingPeriod;
 
   /** Tax year */
-  taxYear: number
+  taxYear: number;
 
   /** Period start date */
-  startDate: Date
+  startDate: Date;
 
   /** Period end date */
-  endDate: Date
+  endDate: Date;
 
   /** Due date */
-  dueDate: Date
+  dueDate: Date;
 
   /** Form type (e.g., '1040', '1120', 'VAT Return') */
-  formType?: string
+  formType?: string;
 
   /** Jurisdiction */
-  jurisdiction?: string
+  jurisdiction?: string;
 
   /** Tax owed */
-  taxOwed?: number
+  taxOwed?: number;
 
   /** Tax paid */
-  taxPaid?: number
+  taxPaid?: number;
 
   /** Penalties */
-  penalties?: number
+  penalties?: number;
 
   /** Interest */
-  interest?: number
+  interest?: number;
 
   /** Currency */
-  currency?: string
+  currency?: string;
 
   /** Filed date */
-  filedAt?: Date
+  filedAt?: Date;
 
   /** Filed by user ID */
-  filedBy?: string
+  filedBy?: string;
 
   /** Confirmation number */
-  confirmationNumber?: string
+  confirmationNumber?: string;
 
   /** Return URL/attachment */
-  returnUrl?: string
+  returnUrl?: string;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    irs?: string
-    state?: string
-  }
+    irs?: string;
+    state?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TaxFilingInput = Input<TaxFiling>
-export type TaxFilingOutput = Output<TaxFiling>
+export type TaxFilingInput = Input<TaxFiling>;
+export type TaxFilingOutput = Output<TaxFiling>;
 
 // =============================================================================
 // BankAccount - Bank Account Connection
@@ -1759,12 +1722,12 @@ export type TaxFilingOutput = Output<TaxFiling>
 /**
  * Bank account status.
  */
-export type BankAccountStatus = 'active' | 'disconnected' | 'error' | 'closed'
+export type BankAccountStatus = 'active' | 'disconnected' | 'error' | 'closed';
 
 /**
  * Bank account type.
  */
-export type BankAccountType = 'checking' | 'savings' | 'credit_card' | 'loan' | 'investment' | 'other'
+export type BankAccountType = 'checking' | 'savings' | 'credit_card' | 'loan' | 'investment' | 'other';
 
 /**
  * Bank account connection.
@@ -1791,81 +1754,81 @@ export type BankAccountType = 'checking' | 'savings' | 'credit_card' | 'loan' | 
  */
 export interface BankAccount {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Account name/nickname */
-  name: string
+  name: string;
 
   /** Account type */
-  type: BankAccountType
+  type: BankAccountType;
 
   /** Current status */
-  status: BankAccountStatus
+  status: BankAccountStatus;
 
   /** Financial institution name */
-  institution: string
+  institution: string;
 
   /** Masked account number */
-  accountNumber: string
+  accountNumber: string;
 
   /** Routing number */
-  routingNumber?: string
+  routingNumber?: string;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Current balance */
-  currentBalance?: number
+  currentBalance?: number;
 
   /** Available balance */
-  availableBalance?: number
+  availableBalance?: number;
 
   /** Linked GL account ID */
-  accountId?: string
+  accountId?: string;
 
   /** Last sync date */
-  lastSyncedAt?: Date
+  lastSyncedAt?: Date;
 
   /** Connection provider (Plaid, Yodlee, etc) */
-  provider?: string
+  provider?: string;
 
   /** Provider account ID */
-  providerAccountId?: string
+  providerAccountId?: string;
 
   /** Is auto-sync enabled? */
-  autoSync?: boolean
+  autoSync?: boolean;
 
   /** Sync frequency (daily, weekly, etc) */
-  syncFrequency?: string
+  syncFrequency?: string;
 
   /** Connection error if any */
   error?: {
-    code: string
-    message: string
-    timestamp: Date
-  }
+    code: string;
+    message: string;
+    timestamp: Date;
+  };
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    plaid?: string
-    yodlee?: string
-  }
+    plaid?: string;
+    yodlee?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BankAccountInput = Input<BankAccount>
-export type BankAccountOutput = Output<BankAccount>
+export type BankAccountInput = Input<BankAccount>;
+export type BankAccountOutput = Output<BankAccount>;
 
 // =============================================================================
 // BankTransaction - Bank Feed Transaction
@@ -1874,12 +1837,12 @@ export type BankAccountOutput = Output<BankAccount>
 /**
  * Bank transaction status.
  */
-export type BankTransactionStatus = 'pending' | 'posted' | 'matched' | 'categorized' | 'ignored'
+export type BankTransactionStatus = 'pending' | 'posted' | 'matched' | 'categorized' | 'ignored';
 
 /**
  * Bank transaction type.
  */
-export type BankTransactionType = 'debit' | 'credit' | 'fee' | 'interest' | 'transfer' | 'other'
+export type BankTransactionType = 'debit' | 'credit' | 'fee' | 'interest' | 'transfer' | 'other';
 
 /**
  * Bank feed transaction.
@@ -1907,72 +1870,72 @@ export type BankTransactionType = 'debit' | 'credit' | 'fee' | 'interest' | 'tra
  */
 export interface BankTransaction {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Bank account ID */
-  bankAccountId: string
+  bankAccountId: string;
 
   /** Transaction type */
-  type: BankTransactionType
+  type: BankTransactionType;
 
   /** Current status */
-  status: BankTransactionStatus
+  status: BankTransactionStatus;
 
   /** Transaction date */
-  date: Date
+  date: Date;
 
   /** Description from bank */
-  description: string
+  description: string;
 
   /** Transaction amount */
-  amount: number
+  amount: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Account balance after transaction */
-  balance?: number
+  balance?: number;
 
   /** Check number if applicable */
-  checkNumber?: string
+  checkNumber?: string;
 
   /** Payee/merchant */
-  payee?: string
+  payee?: string;
 
   /** Category */
-  category?: string
+  category?: string;
 
   /** Matched transaction ID */
-  transactionId?: string
+  transactionId?: string;
 
   /** Matched payment ID */
-  paymentId?: string
+  paymentId?: string;
 
   /** Suggested matches */
   suggestedMatches?: Array<{
-    id: string
-    type: 'transaction' | 'payment' | 'invoice' | 'bill'
-    confidence: number
-  }>
+    id: string;
+    type: 'transaction' | 'payment' | 'invoice' | 'bill';
+    confidence: number;
+  }>;
 
   /** Provider transaction ID */
-  providerTransactionId?: string
+  providerTransactionId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BankTransactionInput = Input<BankTransaction>
-export type BankTransactionOutput = Output<BankTransaction>
+export type BankTransactionInput = Input<BankTransaction>;
+export type BankTransactionOutput = Output<BankTransaction>;
 
 // =============================================================================
 // Reconciliation - Bank Reconciliation
@@ -1981,7 +1944,7 @@ export type BankTransactionOutput = Output<BankTransaction>
 /**
  * Reconciliation status.
  */
-export type ReconciliationStatus = 'in_progress' | 'completed' | 'approved' | 'discarded'
+export type ReconciliationStatus = 'in_progress' | 'completed' | 'approved' | 'discarded';
 
 /**
  * Bank reconciliation record.
@@ -2010,102 +1973,102 @@ export type ReconciliationStatus = 'in_progress' | 'completed' | 'approved' | 'd
  */
 export interface Reconciliation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Bank account ID */
-  bankAccountId: string
+  bankAccountId: string;
 
   /** Current status */
-  status: ReconciliationStatus
+  status: ReconciliationStatus;
 
   /** Statement start date */
-  startDate: Date
+  startDate: Date;
 
   /** Statement end date */
-  endDate: Date
+  endDate: Date;
 
   /** Opening balance */
-  openingBalance: number
+  openingBalance: number;
 
   /** Closing balance */
-  closingBalance: number
+  closingBalance: number;
 
   /** Statement balance from bank */
-  statementBalance: number
+  statementBalance: number;
 
   /** Reconciled balance in GL */
-  reconciledBalance: number
+  reconciledBalance: number;
 
   /** Difference (should be 0 when complete) */
-  difference: number
+  difference: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Reconciled transaction IDs */
-  reconciledTransactionIds?: string[]
+  reconciledTransactionIds?: string[];
 
   /** Outstanding checks */
   outstandingChecks?: Array<{
-    transactionId: string
-    amount: number
-  }>
+    transactionId: string;
+    amount: number;
+  }>;
 
   /** Deposits in transit */
   depositsInTransit?: Array<{
-    transactionId: string
-    amount: number
-  }>
+    transactionId: string;
+    amount: number;
+  }>;
 
   /** Bank fees not in GL */
   unreconciledBankFees?: Array<{
-    date: Date
-    description: string
-    amount: number
-  }>
+    date: Date;
+    description: string;
+    amount: number;
+  }>;
 
   /** GL entries not in bank statement */
   unreconciledGLEntries?: Array<{
-    transactionId: string
-    amount: number
-  }>
+    transactionId: string;
+    amount: number;
+  }>;
 
   /** Reconciled date */
-  reconciledAt?: Date
+  reconciledAt?: Date;
 
   /** Reconciled by user ID */
-  reconciledBy?: string
+  reconciledBy?: string;
 
   /** Approved date */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Approved by user ID */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Attachments (bank statement) */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ReconciliationInput = Input<Reconciliation>
-export type ReconciliationOutput = Output<Reconciliation>
+export type ReconciliationInput = Input<Reconciliation>;
+export type ReconciliationOutput = Output<Reconciliation>;
 
 // =============================================================================
 // FinancialReport - Financial Report
@@ -2122,12 +2085,12 @@ export type FinancialReportType =
   | 'general_ledger'
   | 'ar_aging'
   | 'ap_aging'
-  | 'custom'
+  | 'custom';
 
 /**
  * Report status.
  */
-export type ReportStatus = 'generating' | 'ready' | 'error'
+export type ReportStatus = 'generating' | 'ready' | 'error';
 
 /**
  * Financial report (P&L, Balance Sheet, Cash Flow, etc).
@@ -2153,119 +2116,119 @@ export type ReportStatus = 'generating' | 'ready' | 'error'
  */
 export interface FinancialReport {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Report name */
-  name: string
+  name: string;
 
   /** Report type */
-  type: FinancialReportType
+  type: FinancialReportType;
 
   /** Current status */
-  status: ReportStatus
+  status: ReportStatus;
 
   /** Report start date */
-  startDate: Date
+  startDate: Date;
 
   /** Report end date */
-  endDate: Date
+  endDate: Date;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Report data (structure varies by type) */
   data?: {
     /** For income statement */
-    revenue?: number
-    expenses?: number
-    netIncome?: number
+    revenue?: number;
+    expenses?: number;
+    netIncome?: number;
 
     /** For balance sheet */
-    assets?: number
-    liabilities?: number
-    equity?: number
+    assets?: number;
+    liabilities?: number;
+    equity?: number;
 
     /** For cash flow */
-    operatingCashFlow?: number
-    investingCashFlow?: number
-    financingCashFlow?: number
-    netCashFlow?: number
+    operatingCashFlow?: number;
+    investingCashFlow?: number;
+    financingCashFlow?: number;
+    netCashFlow?: number;
 
     /** Line items */
     lineItems?: Array<{
-      accountId: string
-      accountName: string
-      amount: number
-      percentage?: number
-    }>
+      accountId: string;
+      accountName: string;
+      amount: number;
+      percentage?: number;
+    }>;
 
     /** Sections/categories */
     sections?: Array<{
-      name: string
-      total: number
+      name: string;
+      total: number;
       items: Array<{
-        accountId: string
-        accountName: string
-        amount: number
-      }>
-    }>
-  }
+        accountId: string;
+        accountName: string;
+        amount: number;
+      }>;
+    }>;
+  };
 
   /** Basis of accounting */
-  basis?: 'accrual' | 'cash'
+  basis?: 'accrual' | 'cash';
 
   /** Comparison period */
   comparison?: {
-    startDate: Date
-    endDate: Date
-    data: Record<string, unknown>
-  }
+    startDate: Date;
+    endDate: Date;
+    data: Record<string, unknown>;
+  };
 
   /** Generated date */
-  generatedAt?: Date
+  generatedAt?: Date;
 
   /** Generated by user ID */
-  generatedBy?: string
+  generatedBy?: string;
 
   /** Report URL (PDF, etc) */
-  reportUrl?: string
+  reportUrl?: string;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Department filter */
-  department?: string
+  department?: string;
 
   /** Location filter */
-  location?: string
+  location?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    xero?: string
-  }
+    quickbooks?: string;
+    xero?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FinancialReportInput = Input<FinancialReport>
-export type FinancialReportOutput = Output<FinancialReport>
+export type FinancialReportInput = Input<FinancialReport>;
+export type FinancialReportOutput = Output<FinancialReport>;
 
 // =============================================================================
 // ExpenseReport - Employee Expense Report
@@ -2274,14 +2237,7 @@ export type FinancialReportOutput = Output<FinancialReport>
 /**
  * Expense report status.
  */
-export type ExpenseReportStatus =
-  | 'draft'
-  | 'submitted'
-  | 'under_review'
-  | 'approved'
-  | 'rejected'
-  | 'paid'
-  | 'cancelled'
+export type ExpenseReportStatus = 'draft' | 'submitted' | 'under_review' | 'approved' | 'rejected' | 'paid' | 'cancelled';
 
 /**
  * Employee expense report.
@@ -2309,98 +2265,98 @@ export type ExpenseReportStatus =
  */
 export interface ExpenseReport {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Report number */
-  number: string
+  number: string;
 
   /** Current status */
-  status: ExpenseReportStatus
+  status: ExpenseReportStatus;
 
   /** Employee ID */
-  employeeId: string
+  employeeId: string;
 
   /** Report period start date */
-  startDate: Date
+  startDate: Date;
 
   /** Report period end date */
-  endDate: Date
+  endDate: Date;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Total amount */
-  total: number
+  total: number;
 
   /** Reimbursable amount */
-  reimbursableAmount?: number
+  reimbursableAmount?: number;
 
   /** Non-reimbursable amount */
-  nonReimbursableAmount?: number
+  nonReimbursableAmount?: number;
 
   /** Purpose/description */
-  purpose?: string
+  purpose?: string;
 
   /** Submitted date */
-  submittedAt?: Date
+  submittedAt?: Date;
 
   /** Reviewed date */
-  reviewedAt?: Date
+  reviewedAt?: Date;
 
   /** Reviewed by user ID */
-  reviewedBy?: string
+  reviewedBy?: string;
 
   /** Approved date */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Approved by user ID */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Rejected date */
-  rejectedAt?: Date
+  rejectedAt?: Date;
 
   /** Rejection reason */
-  rejectionReason?: string
+  rejectionReason?: string;
 
   /** Paid date */
-  paidAt?: Date
+  paidAt?: Date;
 
   /** Payment ID */
-  paymentId?: string
+  paymentId?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Attachments */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    expensify?: string
-    concur?: string
-  }
+    expensify?: string;
+    concur?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ExpenseReportInput = Input<ExpenseReport>
-export type ExpenseReportOutput = Output<ExpenseReport>
+export type ExpenseReportInput = Input<ExpenseReport>;
+export type ExpenseReportOutput = Output<ExpenseReport>;
 
 // =============================================================================
 // ExpenseItem - Expense Report Line Item
@@ -2409,7 +2365,7 @@ export type ExpenseReportOutput = Output<ExpenseReport>
 /**
  * Expense item status.
  */
-export type ExpenseItemStatus = 'pending' | 'approved' | 'rejected'
+export type ExpenseItemStatus = 'pending' | 'approved' | 'rejected';
 
 /**
  * Individual expense line item.
@@ -2436,84 +2392,84 @@ export type ExpenseItemStatus = 'pending' | 'approved' | 'rejected'
  */
 export interface ExpenseItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Expense report ID */
-  expenseReportId: string
+  expenseReportId: string;
 
   /** Current status */
-  status: ExpenseItemStatus
+  status: ExpenseItemStatus;
 
   /** Expense date */
-  date: Date
+  date: Date;
 
   /** Merchant/vendor */
-  merchant: string
+  merchant: string;
 
   /** Expense category */
-  category: string
+  category: string;
 
   /** Amount */
-  amount: number
+  amount: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Is reimbursable? */
-  reimbursable: boolean
+  reimbursable: boolean;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Payment method */
-  paymentMethod?: PaymentMethod
+  paymentMethod?: PaymentMethod;
 
   /** Receipt ID */
-  receiptId?: string
+  receiptId?: string;
 
   /** Account ID for expense classification */
-  accountId?: string
+  accountId?: string;
 
   /** Project ID */
-  projectId?: string
+  projectId?: string;
 
   /** Billable to customer? */
-  billable?: boolean
+  billable?: boolean;
 
   /** Customer ID if billable */
-  customerId?: string
+  customerId?: string;
 
   /** Tax amount */
-  taxAmount?: number
+  taxAmount?: number;
 
   /** Mileage (if mileage expense) */
   mileage?: {
-    distance: number
-    unit: 'miles' | 'kilometers'
-    rate: number
-  }
+    distance: number;
+    unit: 'miles' | 'kilometers';
+    rate: number;
+  };
 
   /** Per diem (if per diem expense) */
   perDiem?: {
-    days: number
-    rate: number
-  }
+    days: number;
+    rate: number;
+  };
 
   /** Rejection reason if rejected */
-  rejectionReason?: string
+  rejectionReason?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ExpenseItemInput = Input<ExpenseItem>
-export type ExpenseItemOutput = Output<ExpenseItem>
+export type ExpenseItemInput = Input<ExpenseItem>;
+export type ExpenseItemOutput = Output<ExpenseItem>;
 
 // =============================================================================
 // Payroll - Payroll Run
@@ -2522,12 +2478,12 @@ export type ExpenseItemOutput = Output<ExpenseItem>
 /**
  * Payroll status.
  */
-export type PayrollStatus = 'draft' | 'processing' | 'approved' | 'paid' | 'cancelled'
+export type PayrollStatus = 'draft' | 'processing' | 'approved' | 'paid' | 'cancelled';
 
 /**
  * Payroll period type.
  */
-export type PayrollPeriodType = 'weekly' | 'bi_weekly' | 'semi_monthly' | 'monthly'
+export type PayrollPeriodType = 'weekly' | 'bi_weekly' | 'semi_monthly' | 'monthly';
 
 /**
  * Payroll run.
@@ -2556,87 +2512,87 @@ export type PayrollPeriodType = 'weekly' | 'bi_weekly' | 'semi_monthly' | 'month
  */
 export interface Payroll {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Payroll run number */
-  number: string
+  number: string;
 
   /** Current status */
-  status: PayrollStatus
+  status: PayrollStatus;
 
   /** Pay period type */
-  periodType: PayrollPeriodType
+  periodType: PayrollPeriodType;
 
   /** Period start date */
-  startDate: Date
+  startDate: Date;
 
   /** Period end date */
-  endDate: Date
+  endDate: Date;
 
   /** Pay date */
-  payDate: Date
+  payDate: Date;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Total gross pay */
-  grossPay: number
+  grossPay: number;
 
   /** Total net pay */
-  netPay: number
+  netPay: number;
 
   /** Total deductions */
-  totalDeductions: number
+  totalDeductions: number;
 
   /** Total employer taxes */
-  employerTaxes?: number
+  employerTaxes?: number;
 
   /** Employee count */
-  employeeCount?: number
+  employeeCount?: number;
 
   /** Processed date */
-  processedAt?: Date
+  processedAt?: Date;
 
   /** Processed by user ID */
-  processedBy?: string
+  processedBy?: string;
 
   /** Approved date */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Approved by user ID */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Paid date */
-  paidAt?: Date
+  paidAt?: Date;
 
   /** Journal entry ID */
-  journalEntryId?: string
+  journalEntryId?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    gusto?: string
-    adp?: string
-    paychex?: string
-  }
+    gusto?: string;
+    adp?: string;
+    paychex?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PayrollInput = Input<Payroll>
-export type PayrollOutput = Output<Payroll>
+export type PayrollInput = Input<Payroll>;
+export type PayrollOutput = Output<Payroll>;
 
 // =============================================================================
 // PayrollItem - Individual Payroll Entry
@@ -2645,7 +2601,7 @@ export type PayrollOutput = Output<Payroll>
 /**
  * Payroll item status.
  */
-export type PayrollItemStatus = 'pending' | 'processed' | 'paid' | 'cancelled'
+export type PayrollItemStatus = 'pending' | 'processed' | 'paid' | 'cancelled';
 
 /**
  * Individual payroll entry for an employee.
@@ -2678,80 +2634,80 @@ export type PayrollItemStatus = 'pending' | 'processed' | 'paid' | 'cancelled'
  */
 export interface PayrollItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Payroll run ID */
-  payrollId: string
+  payrollId: string;
 
   /** Employee ID */
-  employeeId: string
+  employeeId: string;
 
   /** Current status */
-  status: PayrollItemStatus
+  status: PayrollItemStatus;
 
   /** Gross pay */
-  grossPay: number
+  grossPay: number;
 
   /** Net pay */
-  netPay: number
+  netPay: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Earnings breakdown */
   earnings?: Array<{
-    type: 'salary' | 'hourly' | 'overtime' | 'bonus' | 'commission' | 'other'
-    amount: number
-    hours?: number
-    rate?: number
-    description?: string
-  }>
+    type: 'salary' | 'hourly' | 'overtime' | 'bonus' | 'commission' | 'other';
+    amount: number;
+    hours?: number;
+    rate?: number;
+    description?: string;
+  }>;
 
   /** Deductions breakdown */
   deductions?: Array<{
-    type: 'federal_tax' | 'state_tax' | 'social_security' | 'medicare' | '401k' | 'health_insurance' | 'other'
-    amount: number
-    description?: string
-  }>
+    type: 'federal_tax' | 'state_tax' | 'social_security' | 'medicare' | '401k' | 'health_insurance' | 'other';
+    amount: number;
+    description?: string;
+  }>;
 
   /** Employer contributions */
   employerContributions?: Array<{
-    type: 'social_security' | 'medicare' | '401k_match' | 'health_insurance' | 'other'
-    amount: number
-    description?: string
-  }>
+    type: 'social_security' | 'medicare' | '401k_match' | 'health_insurance' | 'other';
+    amount: number;
+    description?: string;
+  }>;
 
   /** Hours worked */
   hoursWorked?: {
-    regular: number
-    overtime: number
-    double: number
-  }
+    regular: number;
+    overtime: number;
+    double: number;
+  };
 
   /** Payment method */
-  paymentMethod?: 'direct_deposit' | 'check' | 'cash'
+  paymentMethod?: 'direct_deposit' | 'check' | 'cash';
 
   /** Bank account (if direct deposit) */
   bankAccount?: {
-    accountNumber: string
-    routingNumber: string
-  }
+    accountNumber: string;
+    routingNumber: string;
+  };
 
   /** Check number (if check) */
-  checkNumber?: string
+  checkNumber?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PayrollItemInput = Input<PayrollItem>
-export type PayrollItemOutput = Output<PayrollItem>
+export type PayrollItemInput = Input<PayrollItem>;
+export type PayrollItemOutput = Output<PayrollItem>;
 
 // =============================================================================
 // Asset - Fixed Asset
@@ -2760,20 +2716,12 @@ export type PayrollItemOutput = Output<PayrollItem>
 /**
  * Asset status.
  */
-export type AssetStatus = 'active' | 'disposed' | 'fully_depreciated' | 'inactive'
+export type AssetStatus = 'active' | 'disposed' | 'fully_depreciated' | 'inactive';
 
 /**
  * Asset type.
  */
-export type AssetType =
-  | 'building'
-  | 'equipment'
-  | 'vehicle'
-  | 'furniture'
-  | 'computer'
-  | 'software'
-  | 'leasehold_improvement'
-  | 'other'
+export type AssetType = 'building' | 'equipment' | 'vehicle' | 'furniture' | 'computer' | 'software' | 'leasehold_improvement' | 'other';
 
 /**
  * Fixed asset with depreciation tracking.
@@ -2803,104 +2751,104 @@ export type AssetType =
  */
 export interface Asset {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Asset name */
-  name: string
+  name: string;
 
   /** Asset type */
-  type: AssetType
+  type: AssetType;
 
   /** Current status */
-  status: AssetStatus
+  status: AssetStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Purchase date */
-  purchaseDate: Date
+  purchaseDate: Date;
 
   /** Purchase price */
-  purchasePrice: number
+  purchasePrice: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Depreciation method */
-  depreciationMethod: 'straight_line' | 'declining_balance' | 'sum_of_years' | 'units_of_production' | 'none'
+  depreciationMethod: 'straight_line' | 'declining_balance' | 'sum_of_years' | 'units_of_production' | 'none';
 
   /** Useful life (in years) */
-  usefulLife: number
+  usefulLife: number;
 
   /** Salvage/residual value */
-  salvageValue?: number
+  salvageValue?: number;
 
   /** Accumulated depreciation */
-  accumulatedDepreciation: number
+  accumulatedDepreciation: number;
 
   /** Net book value (purchase price - accumulated depreciation) */
-  netBookValue: number
+  netBookValue: number;
 
   /** Asset account ID */
-  assetAccountId?: string
+  assetAccountId?: string;
 
   /** Accumulated depreciation account ID */
-  depreciationAccountId?: string
+  depreciationAccountId?: string;
 
   /** Depreciation expense account ID */
-  expenseAccountId?: string
+  expenseAccountId?: string;
 
   /** Location */
-  location?: string
+  location?: string;
 
   /** Department */
-  department?: string
+  department?: string;
 
   /** Serial number */
-  serialNumber?: string
+  serialNumber?: string;
 
   /** Model/make */
-  model?: string
+  model?: string;
 
   /** Disposed date if disposed */
-  disposedAt?: Date
+  disposedAt?: Date;
 
   /** Disposal proceeds */
-  disposalProceeds?: number
+  disposalProceeds?: number;
 
   /** Disposal gain/loss */
-  disposalGainLoss?: number
+  disposalGainLoss?: number;
 
   /** Attachments (receipts, titles, etc) */
   attachments?: Array<{
-    id: string
-    name: string
-    url: string
-    type: string
-    size: number
-  }>
+    id: string;
+    name: string;
+    url: string;
+    type: string;
+    size: number;
+  }>;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
   externalIds?: {
-    quickbooks?: string
-    netsuite?: string
-  }
+    quickbooks?: string;
+    netsuite?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AssetInput = Input<Asset>
-export type AssetOutput = Output<Asset>
+export type AssetInput = Input<Asset>;
+export type AssetOutput = Output<Asset>;
 
 // =============================================================================
 // Depreciation - Depreciation Schedule Entry
@@ -2909,7 +2857,7 @@ export type AssetOutput = Output<Asset>
 /**
  * Depreciation status.
  */
-export type DepreciationStatus = 'scheduled' | 'posted' | 'reversed'
+export type DepreciationStatus = 'scheduled' | 'posted' | 'reversed';
 
 /**
  * Depreciation schedule entry.
@@ -2936,50 +2884,50 @@ export type DepreciationStatus = 'scheduled' | 'posted' | 'reversed'
  */
 export interface Depreciation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Asset ID */
-  assetId: string
+  assetId: string;
 
   /** Current status */
-  status: DepreciationStatus
+  status: DepreciationStatus;
 
   /** Depreciation date */
-  date: Date
+  date: Date;
 
   /** Depreciation amount for this period */
-  amount: number
+  amount: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Accumulated depreciation after this entry */
-  accumulatedDepreciation: number
+  accumulatedDepreciation: number;
 
   /** Net book value after this entry */
-  netBookValue: number
+  netBookValue: number;
 
   /** Journal entry ID if posted */
-  journalEntryId?: string
+  journalEntryId?: string;
 
   /** Transaction ID if posted */
-  transactionId?: string
+  transactionId?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DepreciationInput = Input<Depreciation>
-export type DepreciationOutput = Output<Depreciation>
+export type DepreciationInput = Input<Depreciation>;
+export type DepreciationOutput = Output<Depreciation>;
 
 // =============================================================================
 // Currency - Currency Definition
@@ -2988,7 +2936,7 @@ export type DepreciationOutput = Output<Depreciation>
 /**
  * Currency status.
  */
-export type CurrencyStatus = 'active' | 'inactive'
+export type CurrencyStatus = 'active' | 'inactive';
 
 /**
  * Currency definition.
@@ -3012,38 +2960,38 @@ export type CurrencyStatus = 'active' | 'inactive'
  */
 export interface Currency {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** ISO 4217 currency code */
-  code: string
+  code: string;
 
   /** Currency name */
-  name: string
+  name: string;
 
   /** Currency symbol */
-  symbol: string
+  symbol: string;
 
   /** Current status */
-  status: CurrencyStatus
+  status: CurrencyStatus;
 
   /** Number of decimal places */
-  decimalPlaces: number
+  decimalPlaces: number;
 
   /** Is base currency? */
-  isBase?: boolean
+  isBase?: boolean;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CurrencyInput = Input<Currency>
-export type CurrencyOutput = Output<Currency>
+export type CurrencyInput = Input<Currency>;
+export type CurrencyOutput = Output<Currency>;
 
 // =============================================================================
 // ExchangeRate - Currency Exchange Rate
@@ -3052,7 +3000,7 @@ export type CurrencyOutput = Output<Currency>
 /**
  * Exchange rate status.
  */
-export type ExchangeRateStatus = 'active' | 'historical'
+export type ExchangeRateStatus = 'active' | 'historical';
 
 /**
  * Currency exchange rate.
@@ -3076,41 +3024,41 @@ export type ExchangeRateStatus = 'active' | 'historical'
  */
 export interface ExchangeRate {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** From currency code */
-  fromCurrency: string
+  fromCurrency: string;
 
   /** To currency code */
-  toCurrency: string
+  toCurrency: string;
 
   /** Exchange rate */
-  rate: number
+  rate: number;
 
   /** Current status */
-  status: ExchangeRateStatus
+  status: ExchangeRateStatus;
 
   /** Effective date */
-  effectiveDate: Date
+  effectiveDate: Date;
 
   /** End date (if no longer effective) */
-  endDate?: Date
+  endDate?: Date;
 
   /** Source (manual, API, etc) */
-  source?: string
+  source?: string;
 
   /** Custom fields */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ExchangeRateInput = Input<ExchangeRate>
-export type ExchangeRateOutput = Output<ExchangeRate>
+export type ExchangeRateInput = Input<ExchangeRate>;
+export type ExchangeRateOutput = Output<ExchangeRate>;
 
 // =============================================================================
 // Actions Interfaces
@@ -3118,308 +3066,308 @@ export type ExchangeRateOutput = Output<ExchangeRate>
 
 export interface AccountActions extends CRUDResource<Account, AccountInput> {
   /** Get account balance */
-  getBalance: Action<{ id: string; asOf?: Date }, { balance: number; currency: string }>
+  getBalance: Action<{ id: string; asOf?: Date }, { balance: number; currency: string }>;
 
   /** Get account hierarchy */
-  getHierarchy: Action<{ id: string }, Account[]>
+  getHierarchy: Action<{ id: string }, Account[]>;
 
   /** Get transactions for account */
-  getTransactions: Action<{ id: string; from?: Date; to?: Date } & ListParams, PaginatedResult<Transaction>>
+  getTransactions: Action<{ id: string; from?: Date; to?: Date } & ListParams, PaginatedResult<Transaction>>;
 
   /** Close account */
-  close: Action<{ id: string }, Account>
+  close: Action<{ id: string }, Account>;
 
   /** Reopen account */
-  reopen: Action<{ id: string }, Account>
+  reopen: Action<{ id: string }, Account>;
 }
 
 export interface TransactionActions extends CRUDResource<Transaction, TransactionInput> {
   /** Post transaction */
-  post: Action<{ id: string }, Transaction>
+  post: Action<{ id: string }, Transaction>;
 
   /** Void transaction */
-  void: Action<{ id: string; reason?: string }, Transaction>
+  void: Action<{ id: string; reason?: string }, Transaction>;
 
   /** Reconcile transaction */
-  reconcile: Action<{ id: string; reconciliationId: string }, Transaction>
+  reconcile: Action<{ id: string; reconciliationId: string }, Transaction>;
 
   /** Batch create transactions */
-  batchCreate: Action<{ transactions: TransactionInput[] }, Transaction[]>
+  batchCreate: Action<{ transactions: TransactionInput[] }, Transaction[]>;
 }
 
 export interface JournalEntryActions extends CRUDResource<JournalEntry, JournalEntryInput> {
   /** Post journal entry */
-  post: Action<{ id: string }, JournalEntry>
+  post: Action<{ id: string }, JournalEntry>;
 
   /** Approve journal entry */
-  approve: Action<{ id: string }, JournalEntry>
+  approve: Action<{ id: string }, JournalEntry>;
 
   /** Reverse journal entry */
-  reverse: Action<{ id: string; date: Date; description?: string }, JournalEntry>
+  reverse: Action<{ id: string; date: Date; description?: string }, JournalEntry>;
 }
 
 export interface InvoiceActions extends CRUDResource<Invoice, InvoiceInput> {
   /** Send invoice to customer */
-  send: Action<{ id: string; to: string[]; subject?: string; message?: string }, Invoice>
+  send: Action<{ id: string; to: string[]; subject?: string; message?: string }, Invoice>;
 
   /** Mark invoice as sent */
-  markSent: Action<{ id: string }, Invoice>
+  markSent: Action<{ id: string }, Invoice>;
 
   /** Mark invoice as paid */
-  markPaid: Action<{ id: string; paymentDate?: Date; paymentMethod?: string }, Invoice>
+  markPaid: Action<{ id: string; paymentDate?: Date; paymentMethod?: string }, Invoice>;
 
   /** Void invoice */
-  void: Action<{ id: string }, Invoice>
+  void: Action<{ id: string }, Invoice>;
 
   /** Apply payment to invoice */
-  applyPayment: Action<{ id: string; paymentId: string; amount: number }, Invoice>
+  applyPayment: Action<{ id: string; paymentId: string; amount: number }, Invoice>;
 
   /** Get invoice PDF */
-  getPDF: Action<{ id: string }, { url: string }>
+  getPDF: Action<{ id: string }, { url: string }>;
 }
 
 export interface BillActions extends CRUDResource<Bill, BillInput> {
   /** Approve bill */
-  approve: Action<{ id: string }, Bill>
+  approve: Action<{ id: string }, Bill>;
 
   /** Mark bill as paid */
-  markPaid: Action<{ id: string; paymentDate?: Date; paymentMethod?: string }, Bill>
+  markPaid: Action<{ id: string; paymentDate?: Date; paymentMethod?: string }, Bill>;
 
   /** Void bill */
-  void: Action<{ id: string }, Bill>
+  void: Action<{ id: string }, Bill>;
 
   /** Apply payment to bill */
-  applyPayment: Action<{ id: string; paymentId: string; amount: number }, Bill>
+  applyPayment: Action<{ id: string; paymentId: string; amount: number }, Bill>;
 }
 
 export interface PaymentActions extends CRUDResource<Payment, PaymentInput> {
   /** Process payment */
-  process: Action<{ id: string }, Payment>
+  process: Action<{ id: string }, Payment>;
 
   /** Void payment */
-  void: Action<{ id: string }, Payment>
+  void: Action<{ id: string }, Payment>;
 
   /** Apply to invoice/bill */
-  apply: Action<{ id: string; documentId: string; documentType: string; amount: number }, Payment>
+  apply: Action<{ id: string; documentId: string; documentType: string; amount: number }, Payment>;
 
   /** Unapply from invoice/bill */
-  unapply: Action<{ id: string; documentId: string }, Payment>
+  unapply: Action<{ id: string; documentId: string }, Payment>;
 }
 
 export interface ReceiptActions extends CRUDResource<Receipt, ReceiptInput> {
   /** Approve receipt */
-  approve: Action<{ id: string }, Receipt>
+  approve: Action<{ id: string }, Receipt>;
 
   /** Reject receipt */
-  reject: Action<{ id: string; reason: string }, Receipt>
+  reject: Action<{ id: string; reason: string }, Receipt>;
 
   /** Process OCR on receipt */
-  processOCR: Action<{ id: string }, Receipt>
+  processOCR: Action<{ id: string }, Receipt>;
 
   /** Match to transaction */
-  match: Action<{ id: string; transactionId: string }, Receipt>
+  match: Action<{ id: string; transactionId: string }, Receipt>;
 }
 
 export interface BudgetActions extends CRUDResource<Budget, BudgetInput> {
   /** Approve budget */
-  approve: Action<{ id: string }, Budget>
+  approve: Action<{ id: string }, Budget>;
 
   /** Close budget */
-  close: Action<{ id: string }, Budget>
+  close: Action<{ id: string }, Budget>;
 
   /** Get budget items */
-  getItems: Action<{ id: string } & ListParams, PaginatedResult<BudgetItem>>
+  getItems: Action<{ id: string } & ListParams, PaginatedResult<BudgetItem>>;
 
   /** Get variance analysis */
-  getVariance: Action<{ id: string }, BudgetVarianceAnalysis>
+  getVariance: Action<{ id: string }, BudgetVarianceAnalysis>;
 
   /** Clone budget for new period */
-  clone: Action<{ id: string; name: string; fiscalYear: number; startDate: Date; endDate: Date }, Budget>
+  clone: Action<{ id: string; name: string; fiscalYear: number; startDate: Date; endDate: Date }, Budget>;
 }
 
 export interface BudgetItemActions extends CRUDResource<BudgetItem, BudgetItemInput> {
   /** Update actual amount */
-  updateActual: Action<{ id: string }, BudgetItem>
+  updateActual: Action<{ id: string }, BudgetItem>;
 
   /** Recalculate variance */
-  recalculateVariance: Action<{ id: string }, BudgetItem>
+  recalculateVariance: Action<{ id: string }, BudgetItem>;
 }
 
 export interface ForecastActions extends CRUDResource<Forecast, ForecastInput> {
   /** Generate forecast */
-  generate: Action<{ id: string }, Forecast>
+  generate: Action<{ id: string }, Forecast>;
 
   /** Update forecast */
-  updateProjections: Action<{ id: string; projections: Partial<Forecast> }, Forecast>
+  updateProjections: Action<{ id: string; projections: Partial<Forecast> }, Forecast>;
 }
 
 export interface TaxRateActions extends CRUDResource<TaxRate, TaxRateInput> {
   /** Get effective rate for date */
-  getEffectiveRate: Action<{ id: string; date: Date }, { rate: number }>
+  getEffectiveRate: Action<{ id: string; date: Date }, { rate: number }>;
 
   /** Deactivate tax rate */
-  deactivate: Action<{ id: string; endDate: Date }, TaxRate>
+  deactivate: Action<{ id: string; endDate: Date }, TaxRate>;
 }
 
 export interface TaxFilingActions extends CRUDResource<TaxFiling, TaxFilingInput> {
   /** Submit filing */
-  submit: Action<{ id: string }, TaxFiling>
+  submit: Action<{ id: string }, TaxFiling>;
 
   /** Mark as filed */
-  markFiled: Action<{ id: string; filedDate: Date; confirmationNumber?: string }, TaxFiling>
+  markFiled: Action<{ id: string; filedDate: Date; confirmationNumber?: string }, TaxFiling>;
 
   /** Generate tax report */
-  generateReport: Action<{ id: string }, { url: string }>
+  generateReport: Action<{ id: string }, { url: string }>;
 }
 
 export interface BankAccountActions extends CRUDResource<BankAccount, BankAccountInput> {
   /** Sync transactions */
-  sync: Action<{ id: string }, BankAccount>
+  sync: Action<{ id: string }, BankAccount>;
 
   /** Disconnect bank account */
-  disconnect: Action<{ id: string }, BankAccount>
+  disconnect: Action<{ id: string }, BankAccount>;
 
   /** Reconnect bank account */
-  reconnect: Action<{ id: string }, BankAccount>
+  reconnect: Action<{ id: string }, BankAccount>;
 
   /** Get transactions */
-  getTransactions: Action<{ id: string; from?: Date; to?: Date } & ListParams, PaginatedResult<BankTransaction>>
+  getTransactions: Action<{ id: string; from?: Date; to?: Date } & ListParams, PaginatedResult<BankTransaction>>;
 }
 
 export interface BankTransactionActions extends CRUDResource<BankTransaction, BankTransactionInput> {
   /** Match to transaction */
-  match: Action<{ id: string; transactionId: string }, BankTransaction>
+  match: Action<{ id: string; transactionId: string }, BankTransaction>;
 
   /** Categorize transaction */
-  categorize: Action<{ id: string; category: string; accountId?: string }, BankTransaction>
+  categorize: Action<{ id: string; category: string; accountId?: string }, BankTransaction>;
 
   /** Ignore transaction */
-  ignore: Action<{ id: string }, BankTransaction>
+  ignore: Action<{ id: string }, BankTransaction>;
 
   /** Create transaction from bank transaction */
-  createTransaction: Action<{ id: string; transactionData: TransactionInput }, Transaction>
+  createTransaction: Action<{ id: string; transactionData: TransactionInput }, Transaction>;
 }
 
 export interface ReconciliationActions extends CRUDResource<Reconciliation, ReconciliationInput> {
   /** Complete reconciliation */
-  complete: Action<{ id: string }, Reconciliation>
+  complete: Action<{ id: string }, Reconciliation>;
 
   /** Approve reconciliation */
-  approve: Action<{ id: string }, Reconciliation>
+  approve: Action<{ id: string }, Reconciliation>;
 
   /** Discard reconciliation */
-  discard: Action<{ id: string }, Reconciliation>
+  discard: Action<{ id: string }, Reconciliation>;
 
   /** Add transaction to reconciliation */
-  addTransaction: Action<{ id: string; transactionId: string }, Reconciliation>
+  addTransaction: Action<{ id: string; transactionId: string }, Reconciliation>;
 
   /** Remove transaction from reconciliation */
-  removeTransaction: Action<{ id: string; transactionId: string }, Reconciliation>
+  removeTransaction: Action<{ id: string; transactionId: string }, Reconciliation>;
 }
 
 export interface FinancialReportActions extends CRUDResource<FinancialReport, FinancialReportInput> {
   /** Generate report */
-  generate: Action<{ id: string }, FinancialReport>
+  generate: Action<{ id: string }, FinancialReport>;
 
   /** Export report */
-  export: Action<{ id: string; format: 'pdf' | 'xlsx' | 'csv' }, { url: string }>
+  export: Action<{ id: string; format: 'pdf' | 'xlsx' | 'csv' }, { url: string }>;
 
   /** Schedule report generation */
-  schedule: Action<{ id: string; frequency: string; recipients: string[] }, void>
+  schedule: Action<{ id: string; frequency: string; recipients: string[] }, void>;
 }
 
 export interface ExpenseReportActions extends CRUDResource<ExpenseReport, ExpenseReportInput> {
   /** Submit for approval */
-  submit: Action<{ id: string }, ExpenseReport>
+  submit: Action<{ id: string }, ExpenseReport>;
 
   /** Approve expense report */
-  approve: Action<{ id: string }, ExpenseReport>
+  approve: Action<{ id: string }, ExpenseReport>;
 
   /** Reject expense report */
-  reject: Action<{ id: string; reason: string }, ExpenseReport>
+  reject: Action<{ id: string; reason: string }, ExpenseReport>;
 
   /** Pay expense report */
-  pay: Action<{ id: string; paymentId: string }, ExpenseReport>
+  pay: Action<{ id: string; paymentId: string }, ExpenseReport>;
 
   /** Get expense items */
-  getItems: Action<{ id: string } & ListParams, PaginatedResult<ExpenseItem>>
+  getItems: Action<{ id: string } & ListParams, PaginatedResult<ExpenseItem>>;
 }
 
 export interface ExpenseItemActions extends CRUDResource<ExpenseItem, ExpenseItemInput> {
   /** Approve expense item */
-  approve: Action<{ id: string }, ExpenseItem>
+  approve: Action<{ id: string }, ExpenseItem>;
 
   /** Reject expense item */
-  reject: Action<{ id: string; reason: string }, ExpenseItem>
+  reject: Action<{ id: string; reason: string }, ExpenseItem>;
 
   /** Attach receipt */
-  attachReceipt: Action<{ id: string; receiptId: string }, ExpenseItem>
+  attachReceipt: Action<{ id: string; receiptId: string }, ExpenseItem>;
 }
 
 export interface PayrollActions extends CRUDResource<Payroll, PayrollInput> {
   /** Process payroll */
-  process: Action<{ id: string }, Payroll>
+  process: Action<{ id: string }, Payroll>;
 
   /** Approve payroll */
-  approve: Action<{ id: string }, Payroll>
+  approve: Action<{ id: string }, Payroll>;
 
   /** Pay employees */
-  pay: Action<{ id: string }, Payroll>
+  pay: Action<{ id: string }, Payroll>;
 
   /** Cancel payroll */
-  cancel: Action<{ id: string }, Payroll>
+  cancel: Action<{ id: string }, Payroll>;
 
   /** Get payroll items */
-  getItems: Action<{ id: string } & ListParams, PaginatedResult<PayrollItem>>
+  getItems: Action<{ id: string } & ListParams, PaginatedResult<PayrollItem>>;
 
   /** Generate payroll report */
-  generateReport: Action<{ id: string }, { url: string }>
+  generateReport: Action<{ id: string }, { url: string }>;
 }
 
 export interface PayrollItemActions extends CRUDResource<PayrollItem, PayrollItemInput> {
   /** Recalculate payroll item */
-  recalculate: Action<{ id: string }, PayrollItem>
+  recalculate: Action<{ id: string }, PayrollItem>;
 }
 
 export interface AssetActions extends CRUDResource<Asset, AssetInput> {
   /** Depreciate asset */
-  depreciate: Action<{ id: string; date: Date }, Asset>
+  depreciate: Action<{ id: string; date: Date }, Asset>;
 
   /** Dispose asset */
-  dispose: Action<{ id: string; date: Date; proceeds?: number }, Asset>
+  dispose: Action<{ id: string; date: Date; proceeds?: number }, Asset>;
 
   /** Get depreciation schedule */
-  getDepreciationSchedule: Action<{ id: string }, Depreciation[]>
+  getDepreciationSchedule: Action<{ id: string }, Depreciation[]>;
 
   /** Revalue asset */
-  revalue: Action<{ id: string; newValue: number; date: Date }, Asset>
+  revalue: Action<{ id: string; newValue: number; date: Date }, Asset>;
 }
 
 export interface DepreciationActions extends CRUDResource<Depreciation, DepreciationInput> {
   /** Post depreciation */
-  post: Action<{ id: string }, Depreciation>
+  post: Action<{ id: string }, Depreciation>;
 
   /** Reverse depreciation */
-  reverse: Action<{ id: string }, Depreciation>
+  reverse: Action<{ id: string }, Depreciation>;
 }
 
 export interface CurrencyActions extends CRUDResource<Currency, CurrencyInput> {
   /** Set as base currency */
-  setBase: Action<{ id: string }, Currency>
+  setBase: Action<{ id: string }, Currency>;
 
   /** Get exchange rates */
-  getExchangeRates: Action<{ id: string; toCurrency?: string } & ListParams, PaginatedResult<ExchangeRate>>
+  getExchangeRates: Action<{ id: string; toCurrency?: string } & ListParams, PaginatedResult<ExchangeRate>>;
 }
 
 export interface ExchangeRateActions extends CRUDResource<ExchangeRate, ExchangeRateInput> {
   /** Get current rate */
-  getCurrent: Action<{ fromCurrency: string; toCurrency: string }, { rate: number }>
+  getCurrent: Action<{ fromCurrency: string; toCurrency: string }, { rate: number }>;
 
   /** Get historical rate */
-  getHistorical: Action<{ fromCurrency: string; toCurrency: string; date: Date }, { rate: number }>
+  getHistorical: Action<{ fromCurrency: string; toCurrency: string; date: Date }, { rate: number }>;
 
   /** Update from source */
-  updateFromSource: Action<{ source: string }, ExchangeRate[]>
+  updateFromSource: Action<{ source: string }, ExchangeRate[]>;
 }
 
 // =============================================================================
@@ -3427,27 +3375,27 @@ export interface ExchangeRateActions extends CRUDResource<ExchangeRate, Exchange
 // =============================================================================
 
 export interface BudgetVarianceAnalysis {
-  budgetId: string
-  period: { from: Date; to: Date }
-  totalBudget: number
-  totalActual: number
-  totalVariance: number
-  variancePercent: number
+  budgetId: string;
+  period: { from: Date; to: Date };
+  totalBudget: number;
+  totalActual: number;
+  totalVariance: number;
+  variancePercent: number;
   byAccount: Array<{
-    accountId: string
-    accountName: string
-    budgeted: number
-    actual: number
-    variance: number
-    variancePercent: number
-  }>
+    accountId: string;
+    accountName: string;
+    budgeted: number;
+    actual: number;
+    variance: number;
+    variancePercent: number;
+  }>;
   byCategory: Array<{
-    category: string
-    budgeted: number
-    actual: number
-    variance: number
-    variancePercent: number
-  }>
+    category: string;
+    budgeted: number;
+    actual: number;
+    variance: number;
+    variancePercent: number;
+  }>;
 }
 
 // =============================================================================
@@ -3455,124 +3403,124 @@ export interface BudgetVarianceAnalysis {
 // =============================================================================
 
 export interface AccountEvents {
-  created: BaseEvent<'account.created', Account>
-  updated: BaseEvent<'account.updated', Account>
-  deleted: BaseEvent<'account.deleted', { id: string }>
-  closed: BaseEvent<'account.closed', Account>
-  reopened: BaseEvent<'account.reopened', Account>
+  created: BaseEvent<'account.created', Account>;
+  updated: BaseEvent<'account.updated', Account>;
+  deleted: BaseEvent<'account.deleted', { id: string }>;
+  closed: BaseEvent<'account.closed', Account>;
+  reopened: BaseEvent<'account.reopened', Account>;
 }
 
 export interface TransactionEvents {
-  created: BaseEvent<'transaction.created', Transaction>
-  updated: BaseEvent<'transaction.updated', Transaction>
-  deleted: BaseEvent<'transaction.deleted', { id: string }>
-  posted: BaseEvent<'transaction.posted', Transaction>
-  voided: BaseEvent<'transaction.voided', Transaction>
-  reconciled: BaseEvent<'transaction.reconciled', Transaction>
+  created: BaseEvent<'transaction.created', Transaction>;
+  updated: BaseEvent<'transaction.updated', Transaction>;
+  deleted: BaseEvent<'transaction.deleted', { id: string }>;
+  posted: BaseEvent<'transaction.posted', Transaction>;
+  voided: BaseEvent<'transaction.voided', Transaction>;
+  reconciled: BaseEvent<'transaction.reconciled', Transaction>;
 }
 
 export interface JournalEntryEvents {
-  created: BaseEvent<'journal_entry.created', JournalEntry>
-  updated: BaseEvent<'journal_entry.updated', JournalEntry>
-  deleted: BaseEvent<'journal_entry.deleted', { id: string }>
-  posted: BaseEvent<'journal_entry.posted', JournalEntry>
-  approved: BaseEvent<'journal_entry.approved', JournalEntry>
-  reversed: BaseEvent<'journal_entry.reversed', JournalEntry>
+  created: BaseEvent<'journal_entry.created', JournalEntry>;
+  updated: BaseEvent<'journal_entry.updated', JournalEntry>;
+  deleted: BaseEvent<'journal_entry.deleted', { id: string }>;
+  posted: BaseEvent<'journal_entry.posted', JournalEntry>;
+  approved: BaseEvent<'journal_entry.approved', JournalEntry>;
+  reversed: BaseEvent<'journal_entry.reversed', JournalEntry>;
 }
 
 export interface InvoiceEvents {
-  created: BaseEvent<'invoice.created', Invoice>
-  updated: BaseEvent<'invoice.updated', Invoice>
-  deleted: BaseEvent<'invoice.deleted', { id: string }>
-  sent: BaseEvent<'invoice.sent', Invoice>
-  viewed: BaseEvent<'invoice.viewed', Invoice>
-  paid: BaseEvent<'invoice.paid', Invoice>
-  overdue: BaseEvent<'invoice.overdue', Invoice>
-  voided: BaseEvent<'invoice.voided', Invoice>
-  payment_applied: BaseEvent<'invoice.payment_applied', { invoiceId: string; paymentId: string; amount: number }>
+  created: BaseEvent<'invoice.created', Invoice>;
+  updated: BaseEvent<'invoice.updated', Invoice>;
+  deleted: BaseEvent<'invoice.deleted', { id: string }>;
+  sent: BaseEvent<'invoice.sent', Invoice>;
+  viewed: BaseEvent<'invoice.viewed', Invoice>;
+  paid: BaseEvent<'invoice.paid', Invoice>;
+  overdue: BaseEvent<'invoice.overdue', Invoice>;
+  voided: BaseEvent<'invoice.voided', Invoice>;
+  payment_applied: BaseEvent<'invoice.payment_applied', { invoiceId: string; paymentId: string; amount: number }>;
 }
 
 export interface BillEvents {
-  created: BaseEvent<'bill.created', Bill>
-  updated: BaseEvent<'bill.updated', Bill>
-  deleted: BaseEvent<'bill.deleted', { id: string }>
-  approved: BaseEvent<'bill.approved', Bill>
-  paid: BaseEvent<'bill.paid', Bill>
-  overdue: BaseEvent<'bill.overdue', Bill>
-  voided: BaseEvent<'bill.voided', Bill>
-  payment_applied: BaseEvent<'bill.payment_applied', { billId: string; paymentId: string; amount: number }>
+  created: BaseEvent<'bill.created', Bill>;
+  updated: BaseEvent<'bill.updated', Bill>;
+  deleted: BaseEvent<'bill.deleted', { id: string }>;
+  approved: BaseEvent<'bill.approved', Bill>;
+  paid: BaseEvent<'bill.paid', Bill>;
+  overdue: BaseEvent<'bill.overdue', Bill>;
+  voided: BaseEvent<'bill.voided', Bill>;
+  payment_applied: BaseEvent<'bill.payment_applied', { billId: string; paymentId: string; amount: number }>;
 }
 
 export interface PaymentEvents {
-  created: BaseEvent<'payment.created', Payment>
-  updated: BaseEvent<'payment.updated', Payment>
-  deleted: BaseEvent<'payment.deleted', { id: string }>
-  processed: BaseEvent<'payment.processed', Payment>
-  failed: BaseEvent<'payment.failed', { id: string; error: string }>
-  voided: BaseEvent<'payment.voided', Payment>
-  applied: BaseEvent<'payment.applied', { paymentId: string; documentId: string; amount: number }>
+  created: BaseEvent<'payment.created', Payment>;
+  updated: BaseEvent<'payment.updated', Payment>;
+  deleted: BaseEvent<'payment.deleted', { id: string }>;
+  processed: BaseEvent<'payment.processed', Payment>;
+  failed: BaseEvent<'payment.failed', { id: string; error: string }>;
+  voided: BaseEvent<'payment.voided', Payment>;
+  applied: BaseEvent<'payment.applied', { paymentId: string; documentId: string; amount: number }>;
 }
 
 export interface ReceiptEvents {
-  created: BaseEvent<'receipt.created', Receipt>
-  updated: BaseEvent<'receipt.updated', Receipt>
-  deleted: BaseEvent<'receipt.deleted', { id: string }>
-  approved: BaseEvent<'receipt.approved', Receipt>
-  rejected: BaseEvent<'receipt.rejected', Receipt>
-  ocr_processed: BaseEvent<'receipt.ocr_processed', Receipt>
+  created: BaseEvent<'receipt.created', Receipt>;
+  updated: BaseEvent<'receipt.updated', Receipt>;
+  deleted: BaseEvent<'receipt.deleted', { id: string }>;
+  approved: BaseEvent<'receipt.approved', Receipt>;
+  rejected: BaseEvent<'receipt.rejected', Receipt>;
+  ocr_processed: BaseEvent<'receipt.ocr_processed', Receipt>;
 }
 
 export interface BudgetEvents {
-  created: BaseEvent<'budget.created', Budget>
-  updated: BaseEvent<'budget.updated', Budget>
-  deleted: BaseEvent<'budget.deleted', { id: string }>
-  approved: BaseEvent<'budget.approved', Budget>
-  closed: BaseEvent<'budget.closed', Budget>
+  created: BaseEvent<'budget.created', Budget>;
+  updated: BaseEvent<'budget.updated', Budget>;
+  deleted: BaseEvent<'budget.deleted', { id: string }>;
+  approved: BaseEvent<'budget.approved', Budget>;
+  closed: BaseEvent<'budget.closed', Budget>;
 }
 
 export interface ForecastEvents {
-  created: BaseEvent<'forecast.created', Forecast>
-  updated: BaseEvent<'forecast.updated', Forecast>
-  deleted: BaseEvent<'forecast.deleted', { id: string }>
-  generated: BaseEvent<'forecast.generated', Forecast>
+  created: BaseEvent<'forecast.created', Forecast>;
+  updated: BaseEvent<'forecast.updated', Forecast>;
+  deleted: BaseEvent<'forecast.deleted', { id: string }>;
+  generated: BaseEvent<'forecast.generated', Forecast>;
 }
 
 export interface ReconciliationEvents {
-  created: BaseEvent<'reconciliation.created', Reconciliation>
-  updated: BaseEvent<'reconciliation.updated', Reconciliation>
-  deleted: BaseEvent<'reconciliation.deleted', { id: string }>
-  completed: BaseEvent<'reconciliation.completed', Reconciliation>
-  approved: BaseEvent<'reconciliation.approved', Reconciliation>
-  discarded: BaseEvent<'reconciliation.discarded', { id: string }>
+  created: BaseEvent<'reconciliation.created', Reconciliation>;
+  updated: BaseEvent<'reconciliation.updated', Reconciliation>;
+  deleted: BaseEvent<'reconciliation.deleted', { id: string }>;
+  completed: BaseEvent<'reconciliation.completed', Reconciliation>;
+  approved: BaseEvent<'reconciliation.approved', Reconciliation>;
+  discarded: BaseEvent<'reconciliation.discarded', { id: string }>;
 }
 
 export interface ExpenseReportEvents {
-  created: BaseEvent<'expense_report.created', ExpenseReport>
-  updated: BaseEvent<'expense_report.updated', ExpenseReport>
-  deleted: BaseEvent<'expense_report.deleted', { id: string }>
-  submitted: BaseEvent<'expense_report.submitted', ExpenseReport>
-  approved: BaseEvent<'expense_report.approved', ExpenseReport>
-  rejected: BaseEvent<'expense_report.rejected', ExpenseReport>
-  paid: BaseEvent<'expense_report.paid', ExpenseReport>
+  created: BaseEvent<'expense_report.created', ExpenseReport>;
+  updated: BaseEvent<'expense_report.updated', ExpenseReport>;
+  deleted: BaseEvent<'expense_report.deleted', { id: string }>;
+  submitted: BaseEvent<'expense_report.submitted', ExpenseReport>;
+  approved: BaseEvent<'expense_report.approved', ExpenseReport>;
+  rejected: BaseEvent<'expense_report.rejected', ExpenseReport>;
+  paid: BaseEvent<'expense_report.paid', ExpenseReport>;
 }
 
 export interface PayrollEvents {
-  created: BaseEvent<'payroll.created', Payroll>
-  updated: BaseEvent<'payroll.updated', Payroll>
-  deleted: BaseEvent<'payroll.deleted', { id: string }>
-  processed: BaseEvent<'payroll.processed', Payroll>
-  approved: BaseEvent<'payroll.approved', Payroll>
-  paid: BaseEvent<'payroll.paid', Payroll>
-  cancelled: BaseEvent<'payroll.cancelled', Payroll>
+  created: BaseEvent<'payroll.created', Payroll>;
+  updated: BaseEvent<'payroll.updated', Payroll>;
+  deleted: BaseEvent<'payroll.deleted', { id: string }>;
+  processed: BaseEvent<'payroll.processed', Payroll>;
+  approved: BaseEvent<'payroll.approved', Payroll>;
+  paid: BaseEvent<'payroll.paid', Payroll>;
+  cancelled: BaseEvent<'payroll.cancelled', Payroll>;
 }
 
 export interface AssetEvents {
-  created: BaseEvent<'asset.created', Asset>
-  updated: BaseEvent<'asset.updated', Asset>
-  deleted: BaseEvent<'asset.deleted', { id: string }>
-  depreciated: BaseEvent<'asset.depreciated', { assetId: string; depreciationId: string }>
-  disposed: BaseEvent<'asset.disposed', Asset>
-  revalued: BaseEvent<'asset.revalued', Asset>
+  created: BaseEvent<'asset.created', Asset>;
+  updated: BaseEvent<'asset.updated', Asset>;
+  deleted: BaseEvent<'asset.deleted', { id: string }>;
+  depreciated: BaseEvent<'asset.depreciated', { assetId: string; depreciationId: string }>;
+  disposed: BaseEvent<'asset.disposed', Asset>;
+  revalued: BaseEvent<'asset.revalued', Asset>;
 }
 
 // =============================================================================
@@ -3580,68 +3528,41 @@ export interface AssetEvents {
 // =============================================================================
 
 export interface AccountResource extends AccountActions {
-  on: <K extends keyof AccountEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AccountEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AccountEvents, TProxy = unknown>(event: K, handler: EventHandler<AccountEvents[K], TProxy>) => () => void;
 }
 
 export interface TransactionResource extends TransactionActions {
-  on: <K extends keyof TransactionEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<TransactionEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof TransactionEvents, TProxy = unknown>(event: K, handler: EventHandler<TransactionEvents[K], TProxy>) => () => void;
 }
 
 export interface JournalEntryResource extends JournalEntryActions {
-  on: <K extends keyof JournalEntryEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<JournalEntryEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof JournalEntryEvents, TProxy = unknown>(event: K, handler: EventHandler<JournalEntryEvents[K], TProxy>) => () => void;
 }
 
 export interface InvoiceResource extends InvoiceActions {
-  on: <K extends keyof InvoiceEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<InvoiceEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof InvoiceEvents, TProxy = unknown>(event: K, handler: EventHandler<InvoiceEvents[K], TProxy>) => () => void;
 }
 
 export interface BillResource extends BillActions {
-  on: <K extends keyof BillEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<BillEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof BillEvents, TProxy = unknown>(event: K, handler: EventHandler<BillEvents[K], TProxy>) => () => void;
 }
 
 export interface PaymentResource extends PaymentActions {
-  on: <K extends keyof PaymentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PaymentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PaymentEvents, TProxy = unknown>(event: K, handler: EventHandler<PaymentEvents[K], TProxy>) => () => void;
 }
 
 export interface ReceiptResource extends ReceiptActions {
-  on: <K extends keyof ReceiptEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ReceiptEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ReceiptEvents, TProxy = unknown>(event: K, handler: EventHandler<ReceiptEvents[K], TProxy>) => () => void;
 }
 
 export interface BudgetResource extends BudgetActions {
-  on: <K extends keyof BudgetEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<BudgetEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof BudgetEvents, TProxy = unknown>(event: K, handler: EventHandler<BudgetEvents[K], TProxy>) => () => void;
 }
 
 export interface BudgetItemResource extends CRUDResource<BudgetItem, BudgetItemInput> {}
 
 export interface ForecastResource extends ForecastActions {
-  on: <K extends keyof ForecastEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ForecastEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ForecastEvents, TProxy = unknown>(event: K, handler: EventHandler<ForecastEvents[K], TProxy>) => () => void;
 }
 
 export interface TaxRateResource extends TaxRateActions {}
@@ -3653,37 +3574,25 @@ export interface BankAccountResource extends BankAccountActions {}
 export interface BankTransactionResource extends BankTransactionActions {}
 
 export interface ReconciliationResource extends ReconciliationActions {
-  on: <K extends keyof ReconciliationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ReconciliationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ReconciliationEvents, TProxy = unknown>(event: K, handler: EventHandler<ReconciliationEvents[K], TProxy>) => () => void;
 }
 
 export interface FinancialReportResource extends FinancialReportActions {}
 
 export interface ExpenseReportResource extends ExpenseReportActions {
-  on: <K extends keyof ExpenseReportEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ExpenseReportEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ExpenseReportEvents, TProxy = unknown>(event: K, handler: EventHandler<ExpenseReportEvents[K], TProxy>) => () => void;
 }
 
 export interface ExpenseItemResource extends ExpenseItemActions {}
 
 export interface PayrollResource extends PayrollActions {
-  on: <K extends keyof PayrollEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PayrollEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PayrollEvents, TProxy = unknown>(event: K, handler: EventHandler<PayrollEvents[K], TProxy>) => () => void;
 }
 
 export interface PayrollItemResource extends PayrollItemActions {}
 
 export interface AssetResource extends AssetActions {
-  on: <K extends keyof AssetEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AssetEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AssetEvents, TProxy = unknown>(event: K, handler: EventHandler<AssetEvents[K], TProxy>) => () => void;
 }
 
 export interface DepreciationResource extends DepreciationActions {}
@@ -3720,74 +3629,74 @@ export interface ExchangeRateResource extends ExchangeRateActions {}
  */
 export interface FinanceProxy {
   /** Account management */
-  accounts: AccountResource
+  accounts: AccountResource;
 
   /** Transaction management */
-  transactions: TransactionResource
+  transactions: TransactionResource;
 
   /** Journal entry management */
-  journalEntries: JournalEntryResource
+  journalEntries: JournalEntryResource;
 
   /** Invoice management */
-  invoices: InvoiceResource
+  invoices: InvoiceResource;
 
   /** Bill management */
-  bills: BillResource
+  bills: BillResource;
 
   /** Payment management */
-  payments: PaymentResource
+  payments: PaymentResource;
 
   /** Receipt management */
-  receipts: ReceiptResource
+  receipts: ReceiptResource;
 
   /** Budget management */
-  budgets: BudgetResource
+  budgets: BudgetResource;
 
   /** Budget item management */
-  budgetItems: BudgetItemResource
+  budgetItems: BudgetItemResource;
 
   /** Forecast management */
-  forecasts: ForecastResource
+  forecasts: ForecastResource;
 
   /** Tax rate management */
-  taxRates: TaxRateResource
+  taxRates: TaxRateResource;
 
   /** Tax filing management */
-  taxFilings: TaxFilingResource
+  taxFilings: TaxFilingResource;
 
   /** Bank account management */
-  bankAccounts: BankAccountResource
+  bankAccounts: BankAccountResource;
 
   /** Bank transaction management */
-  bankTransactions: BankTransactionResource
+  bankTransactions: BankTransactionResource;
 
   /** Reconciliation management */
-  reconciliations: ReconciliationResource
+  reconciliations: ReconciliationResource;
 
   /** Financial report management */
-  financialReports: FinancialReportResource
+  financialReports: FinancialReportResource;
 
   /** Expense report management */
-  expenseReports: ExpenseReportResource
+  expenseReports: ExpenseReportResource;
 
   /** Expense item management */
-  expenseItems: ExpenseItemResource
+  expenseItems: ExpenseItemResource;
 
   /** Payroll management */
-  payrolls: PayrollResource
+  payrolls: PayrollResource;
 
   /** Payroll item management */
-  payrollItems: PayrollItemResource
+  payrollItems: PayrollItemResource;
 
   /** Asset management */
-  assets: AssetResource
+  assets: AssetResource;
 
   /** Depreciation management */
-  depreciations: DepreciationResource
+  depreciations: DepreciationResource;
 
   /** Currency management */
-  currencies: CurrencyResource
+  currencies: CurrencyResource;
 
   /** Exchange rate management */
-  exchangeRates: ExchangeRateResource
+  exchangeRates: ExchangeRateResource;
 }

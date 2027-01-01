@@ -18,53 +18,53 @@ import {
   type GenerateTextResult,
   type StreamObjectResult,
   type StreamTextResult,
-  type LanguageModel
-} from 'ai'
-import { schema as convertSchema, type SimpleSchema } from './schema.js'
-import type { ZodTypeAny } from 'zod'
+  type LanguageModel,
+} from 'ai';
+import { schema as convertSchema, type SimpleSchema } from './schema.js';
+import type { ZodTypeAny } from 'zod';
 
-type ModelArg = string | LanguageModel
-type SchemaArg = ZodTypeAny | SimpleSchema
+type ModelArg = string | LanguageModel;
+type SchemaArg = ZodTypeAny | SimpleSchema;
 
 interface GenerateObjectOptions<T> {
-  model: ModelArg
-  schema: T
-  prompt?: string
-  messages?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
-  system?: string
-  mode?: 'auto' | 'json' | 'tool'
-  maxTokens?: number
-  temperature?: number
-  topP?: number
-  topK?: number
-  presencePenalty?: number
-  frequencyPenalty?: number
-  seed?: number
-  maxRetries?: number
-  abortSignal?: AbortSignal
-  headers?: Record<string, string>
-  experimental_telemetry?: { isEnabled?: boolean; functionId?: string; metadata?: Record<string, string> }
+  model: ModelArg;
+  schema: T;
+  prompt?: string;
+  messages?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>;
+  system?: string;
+  mode?: 'auto' | 'json' | 'tool';
+  maxTokens?: number;
+  temperature?: number;
+  topP?: number;
+  topK?: number;
+  presencePenalty?: number;
+  frequencyPenalty?: number;
+  seed?: number;
+  maxRetries?: number;
+  abortSignal?: AbortSignal;
+  headers?: Record<string, string>;
+  experimental_telemetry?: { isEnabled?: boolean; functionId?: string; metadata?: Record<string, string> };
 }
 
 interface GenerateTextOptions {
-  model: ModelArg
-  prompt?: string
-  messages?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
-  system?: string
-  maxTokens?: number
-  temperature?: number
-  topP?: number
-  topK?: number
-  presencePenalty?: number
-  frequencyPenalty?: number
-  seed?: number
-  maxRetries?: number
-  abortSignal?: AbortSignal
-  headers?: Record<string, string>
-  tools?: Record<string, unknown>
-  toolChoice?: 'auto' | 'none' | 'required' | { type: 'tool'; toolName: string }
-  maxSteps?: number
-  experimental_telemetry?: { isEnabled?: boolean; functionId?: string; metadata?: Record<string, string> }
+  model: ModelArg;
+  prompt?: string;
+  messages?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>;
+  system?: string;
+  maxTokens?: number;
+  temperature?: number;
+  topP?: number;
+  topK?: number;
+  presencePenalty?: number;
+  frequencyPenalty?: number;
+  seed?: number;
+  maxRetries?: number;
+  abortSignal?: AbortSignal;
+  headers?: Record<string, string>;
+  tools?: Record<string, unknown>;
+  toolChoice?: 'auto' | 'none' | 'required' | { type: 'tool'; toolName: string };
+  maxSteps?: number;
+  experimental_telemetry?: { isEnabled?: boolean; functionId?: string; metadata?: Record<string, string> };
 }
 
 /**
@@ -74,22 +74,19 @@ interface GenerateTextOptions {
 async function resolveModel(modelArg: ModelArg): Promise<LanguageModel> {
   // Already a LanguageModel instance
   if (typeof modelArg !== 'string') {
-    return modelArg
+    return modelArg;
   }
 
   // Use ai-providers for model resolution
-  const { model } = await import('ai-providers')
-  return model(modelArg)
+  const { model } = await import('ai-providers');
+  return model(modelArg);
 }
 
 /**
  * Check if value is a Zod schema
  */
 function isZodSchema(value: unknown): value is ZodTypeAny {
-  return value !== null &&
-    typeof value === 'object' &&
-    '_def' in value &&
-    'parse' in value
+  return value !== null && typeof value === 'object' && '_def' in value && 'parse' in value;
 }
 
 /**
@@ -97,9 +94,9 @@ function isZodSchema(value: unknown): value is ZodTypeAny {
  */
 function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
   if (isZodSchema(schemaArg)) {
-    return schemaArg
+    return schemaArg;
   }
-  return convertSchema(schemaArg as SimpleSchema)
+  return convertSchema(schemaArg as SimpleSchema);
 }
 
 /**
@@ -138,18 +135,16 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * })
  * ```
  */
-export async function generateObject<T>(
-  options: GenerateObjectOptions<T>
-): Promise<GenerateObjectResult<T>> {
-  const model = await resolveModel(options.model)
-  const schema = resolveSchema(options.schema as SchemaArg)
+export async function generateObject<T>(options: GenerateObjectOptions<T>): Promise<GenerateObjectResult<T>> {
+  const model = await resolveModel(options.model);
+  const schema = resolveSchema(options.schema as SchemaArg);
   // Use 'as any' to handle AI SDK v4 API variance
   return sdkGenerateObject({
     ...options,
     model,
     schema,
-    output: 'object'
-  } as any) as Promise<GenerateObjectResult<T>>
+    output: 'object',
+  } as any) as Promise<GenerateObjectResult<T>>;
 }
 
 /**
@@ -175,14 +170,12 @@ export async function generateObject<T>(
  * })
  * ```
  */
-export async function generateText(
-  options: GenerateTextOptions
-): Promise<Awaited<ReturnType<typeof sdkGenerateText>>> {
-  const model = await resolveModel(options.model)
+export async function generateText(options: GenerateTextOptions): Promise<Awaited<ReturnType<typeof sdkGenerateText>>> {
+  const model = await resolveModel(options.model);
   return sdkGenerateText({
     ...options,
-    model
-  } as Parameters<typeof sdkGenerateText>[0])
+    model,
+  } as Parameters<typeof sdkGenerateText>[0]);
 }
 
 /**
@@ -203,18 +196,16 @@ export async function generateText(
  * }
  * ```
  */
-export async function streamObject<T>(
-  options: GenerateObjectOptions<T>
-): Promise<StreamObjectResult<T, T, never>> {
-  const model = await resolveModel(options.model)
-  const schema = resolveSchema(options.schema as SchemaArg)
+export async function streamObject<T>(options: GenerateObjectOptions<T>): Promise<StreamObjectResult<T, T, never>> {
+  const model = await resolveModel(options.model);
+  const schema = resolveSchema(options.schema as SchemaArg);
   // Use 'as any' to handle AI SDK API variance
   return sdkStreamObject({
     ...options,
     model,
     schema,
-    output: 'object'
-  } as any) as unknown as StreamObjectResult<T, T, never>
+    output: 'object',
+  } as any) as unknown as StreamObjectResult<T, T, never>;
 }
 
 /**
@@ -234,12 +225,10 @@ export async function streamObject<T>(
  * }
  * ```
  */
-export async function streamText(
-  options: GenerateTextOptions
-): Promise<ReturnType<typeof sdkStreamText>> {
-  const model = await resolveModel(options.model)
+export async function streamText(options: GenerateTextOptions): Promise<ReturnType<typeof sdkStreamText>> {
+  const model = await resolveModel(options.model);
   return sdkStreamText({
     ...options,
-    model
-  } as Parameters<typeof sdkStreamText>[0])
+    model,
+  } as Parameters<typeof sdkStreamText>[0]);
 }

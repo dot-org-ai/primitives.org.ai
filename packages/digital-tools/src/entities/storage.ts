@@ -8,7 +8,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // File
@@ -234,7 +234,7 @@ export const File: Noun = {
     'virusScanned',
     'quarantined',
   ],
-}
+};
 
 // =============================================================================
 // Folder
@@ -428,7 +428,7 @@ export const Folder: Noun = {
     'compressed',
     'synced',
   ],
-}
+};
 
 // =============================================================================
 // Drive
@@ -590,20 +590,7 @@ export const Drive: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'connect',
-    'disconnect',
-    'sync',
-    'configure',
-    'delete',
-    'share',
-    'unshare',
-    'backup',
-    'restore',
-    'checkQuota',
-    'cleanUp',
-  ],
+  actions: ['create', 'connect', 'disconnect', 'sync', 'configure', 'delete', 'share', 'unshare', 'backup', 'restore', 'checkQuota', 'cleanUp'],
 
   events: [
     'created',
@@ -620,7 +607,7 @@ export const Drive: Noun = {
     'quotaWarning',
     'error',
   ],
-}
+};
 
 // =============================================================================
 // SharedLink
@@ -771,29 +758,10 @@ export const SharedLink: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'revoke',
-    'extend',
-    'updatePermissions',
-    'setPassword',
-    'removePassword',
-    'copy',
-    'delete',
-  ],
+  actions: ['create', 'revoke', 'extend', 'updatePermissions', 'setPassword', 'removePassword', 'copy', 'delete'],
 
-  events: [
-    'created',
-    'accessed',
-    'revoked',
-    'extended',
-    'permissionsUpdated',
-    'passwordSet',
-    'passwordRemoved',
-    'expired',
-    'deleted',
-  ],
-}
+  events: ['created', 'accessed', 'revoked', 'extended', 'permissionsUpdated', 'passwordSet', 'passwordRemoved', 'expired', 'deleted'],
+};
 
 // =============================================================================
 // FileVersion
@@ -807,7 +775,7 @@ export const SharedLink: Noun = {
 export const FileVersion: Noun = {
   singular: 'file version',
   plural: 'file versions',
-  description: 'A version snapshot in a file\'s version history',
+  description: "A version snapshot in a file's version history",
 
   properties: {
     // Identity
@@ -903,29 +871,10 @@ export const FileVersion: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'restore',
-    'download',
-    'compare',
-    'delete',
-    'pin',
-    'unpin',
-    'label',
-  ],
+  actions: ['create', 'restore', 'download', 'compare', 'delete', 'pin', 'unpin', 'label'],
 
-  events: [
-    'created',
-    'restored',
-    'downloaded',
-    'compared',
-    'deleted',
-    'pinned',
-    'unpinned',
-    'labeled',
-    'expired',
-  ],
-}
+  events: ['created', 'restored', 'downloaded', 'compared', 'deleted', 'pinned', 'unpinned', 'labeled', 'expired'],
+};
 
 // =============================================================================
 // StorageQuota
@@ -1043,27 +992,10 @@ export const StorageQuota: Noun = {
     },
   },
 
-  actions: [
-    'check',
-    'update',
-    'upgrade',
-    'downgrade',
-    'cleanUp',
-    'emptyTrash',
-    'deleteOldVersions',
-  ],
+  actions: ['check', 'update', 'upgrade', 'downgrade', 'cleanUp', 'emptyTrash', 'deleteOldVersions'],
 
-  events: [
-    'checked',
-    'updated',
-    'upgraded',
-    'downgraded',
-    'warningThresholdReached',
-    'criticalThresholdReached',
-    'exceeded',
-    'cleanedUp',
-  ],
-}
+  events: ['checked', 'updated', 'upgraded', 'downgraded', 'warningThresholdReached', 'criticalThresholdReached', 'exceeded', 'cleanedUp'],
+};
 
 // =============================================================================
 // Backup
@@ -1234,33 +1166,10 @@ export const Backup: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'restore',
-    'verify',
-    'download',
-    'delete',
-    'schedule',
-    'cancel',
-    'compress',
-    'encrypt',
-    'export',
-  ],
+  actions: ['create', 'restore', 'verify', 'download', 'delete', 'schedule', 'cancel', 'compress', 'encrypt', 'export'],
 
-  events: [
-    'created',
-    'started',
-    'progressed',
-    'completed',
-    'failed',
-    'restored',
-    'verified',
-    'downloaded',
-    'deleted',
-    'scheduled',
-    'expired',
-  ],
-}
+  events: ['created', 'started', 'progressed', 'completed', 'failed', 'restored', 'verified', 'downloaded', 'deleted', 'scheduled', 'expired'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1277,7 +1186,7 @@ export const StorageEntities = {
   FileVersion,
   StorageQuota,
   Backup,
-}
+};
 
 /**
  * Storage entity categories for organization
@@ -1287,4 +1196,4 @@ export const StorageCategories = {
   drives: ['Drive', 'StorageQuota'],
   sharing: ['SharedLink'],
   operations: ['Backup'],
-} as const
+} as const;

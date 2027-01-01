@@ -18,10 +18,10 @@ import type {
   PaginatedResult,
   DomainVerification,
   DomainInfo,
-} from '../types.js'
-import { defineProvider } from '../registry.js'
+} from '../types.js';
+import { defineProvider } from '../registry.js';
 
-const RESEND_API_URL = 'https://api.resend.com'
+const RESEND_API_URL = 'https://api.resend.com';
 
 /**
  * Resend provider info
@@ -35,49 +35,49 @@ export const resendInfo: ProviderInfo = {
   docsUrl: 'https://resend.com/docs',
   requiredConfig: ['apiKey'],
   optionalConfig: ['defaultFrom'],
-}
+};
 
 /**
  * Create Resend email provider
  */
 export function createResendProvider(config: ProviderConfig): EmailProvider {
-  let apiKey: string
-  let defaultFrom: string | undefined
+  let apiKey: string;
+  let defaultFrom: string | undefined;
 
   return {
     info: resendInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      apiKey = cfg.apiKey as string
-      defaultFrom = cfg.defaultFrom as string | undefined
+      apiKey = cfg.apiKey as string;
+      defaultFrom = cfg.defaultFrom as string | undefined;
 
       if (!apiKey) {
-        throw new Error('Resend API key is required')
+        throw new Error('Resend API key is required');
       }
     },
 
     async healthCheck(): Promise<ProviderHealth> {
-      const start = Date.now()
+      const start = Date.now();
       try {
         const response = await fetch(`${RESEND_API_URL}/domains`, {
           headers: {
             Authorization: `Bearer ${apiKey}`,
           },
-        })
+        });
 
         return {
           healthy: response.ok,
           latencyMs: Date.now() - start,
           message: response.ok ? 'Connected' : `HTTP ${response.status}`,
           checkedAt: new Date(),
-        }
+        };
       } catch (error) {
         return {
           healthy: false,
           latencyMs: Date.now() - start,
           message: error instanceof Error ? error.message : 'Unknown error',
           checkedAt: new Date(),
-        }
+        };
       }
     },
 
@@ -86,12 +86,12 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
     },
 
     async send(options: SendEmailOptions): Promise<SendEmailResult> {
-      const from = options.from || defaultFrom
+      const from = options.from || defaultFrom;
       if (!from) {
         return {
           success: false,
           error: { code: 'MISSING_FROM', message: 'From address is required' },
-        }
+        };
       }
 
       const body: Record<string, unknown> = {
@@ -105,18 +105,18 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         ...(options.html && { html: options.html }),
         ...(options.headers && { headers: options.headers }),
         ...(options.tags && { tags: options.tags.map((name) => ({ name })) }),
-      }
+      };
 
       if (options.attachments?.length) {
         body.attachments = options.attachments.map((att) => ({
           filename: att.filename,
           content: typeof att.content === 'string' ? att.content : att.content.toString('base64'),
           content_type: att.contentType,
-        }))
+        }));
       }
 
       if (options.sendAt) {
-        body.scheduled_at = options.sendAt.toISOString()
+        body.scheduled_at = options.sendAt.toISOString();
       }
 
       try {
@@ -127,15 +127,15 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(body),
-        })
+        });
 
-        const data = await response.json()
+        const data = await response.json();
 
         if (response.ok) {
           return {
             success: true,
             messageId: (data as any).id,
-          }
+          };
         }
 
         return {
@@ -144,7 +144,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
             code: (data as any).name || `HTTP_${response.status}`,
             message: (data as any).message || response.statusText,
           },
-        }
+        };
       } catch (error) {
         return {
           success: false,
@@ -152,13 +152,13 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
             code: 'NETWORK_ERROR',
             message: error instanceof Error ? error.message : 'Unknown error',
           },
-        }
+        };
       }
     },
 
     async sendBatch(emails: SendEmailOptions[]): Promise<SendEmailResult[]> {
       // Resend has a batch endpoint
-      const from = defaultFrom
+      const from = defaultFrom;
       const batch = emails.map((options) => ({
         from: options.from || from,
         to: options.to,
@@ -168,7 +168,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         ...(options.replyTo && { reply_to: options.replyTo }),
         ...(options.text && { text: options.text }),
         ...(options.html && { html: options.html }),
-      }))
+      }));
 
       try {
         const response = await fetch(`${RESEND_API_URL}/emails/batch`, {
@@ -178,15 +178,15 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(batch),
-        })
+        });
 
-        const data = await response.json()
+        const data = await response.json();
 
         if (response.ok) {
           return (data as any).data.map((item: any) => ({
             success: true,
             messageId: item.id,
-          }))
+          }));
         }
 
         // If batch fails, return error for all
@@ -196,7 +196,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
             code: (data as any).name || `HTTP_${response.status}`,
             message: (data as any).message || response.statusText,
           },
-        }))
+        }));
       } catch (error) {
         return emails.map(() => ({
           success: false,
@@ -204,7 +204,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
             code: 'NETWORK_ERROR',
             message: error instanceof Error ? error.message : 'Unknown error',
           },
-        }))
+        }));
       }
     },
 
@@ -214,14 +214,14 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
           headers: {
             Authorization: `Bearer ${apiKey}`,
           },
-        })
+        });
 
         if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
+          if (response.status === 404) return null;
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
+        const data = (await response.json()) as any;
         return {
           id: data.id,
           from: data.from,
@@ -233,9 +233,9 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
           html: data.html,
           status: mapResendStatus(data.last_event),
           sentAt: data.created_at ? new Date(data.created_at) : undefined,
-        }
+        };
       } catch {
-        return null
+        return null;
       }
     },
 
@@ -247,20 +247,21 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
           Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({ name: domain }),
-      })
+      });
 
-      const data = (await response.json()) as any
+      const data = (await response.json()) as any;
 
       return {
         domain: data.name,
         verified: data.status === 'verified',
-        dnsRecords: data.records?.map((r: any) => ({
-          type: r.type,
-          name: r.name,
-          value: r.value,
-          verified: r.status === 'verified',
-        })) || [],
-      }
+        dnsRecords:
+          data.records?.map((r: any) => ({
+            type: r.type,
+            name: r.name,
+            value: r.value,
+            verified: r.status === 'verified',
+          })) || [],
+      };
     },
 
     async listDomains(): Promise<DomainInfo[]> {
@@ -268,34 +269,34 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         headers: {
           Authorization: `Bearer ${apiKey}`,
         },
-      })
+      });
 
-      const data = (await response.json()) as any
-      return data.data?.map((d: any) => ({
-        domain: d.name,
-        verified: d.status === 'verified',
-        createdAt: new Date(d.created_at),
-      })) || []
+      const data = (await response.json()) as any;
+      return (
+        data.data?.map((d: any) => ({
+          domain: d.name,
+          verified: d.status === 'verified',
+          createdAt: new Date(d.created_at),
+        })) || []
+      );
     },
-  }
+  };
 }
 
 function mapResendStatus(event: string): EmailData['status'] {
   switch (event) {
     case 'delivered':
-      return 'delivered'
+      return 'delivered';
     case 'bounced':
-      return 'bounced'
+      return 'bounced';
     case 'complained':
-      return 'failed'
+      return 'failed';
     default:
-      return 'sent'
+      return 'sent';
   }
 }
 
 /**
  * Resend provider definition
  */
-export const resendProvider = defineProvider(resendInfo, async (config) =>
-  createResendProvider(config)
-)
+export const resendProvider = defineProvider(resendInfo, async (config) => createResendProvider(config));

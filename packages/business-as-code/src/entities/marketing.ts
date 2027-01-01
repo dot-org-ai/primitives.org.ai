@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Campaign
@@ -216,32 +216,10 @@ export const Campaign: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'schedule',
-    'launch',
-    'pause',
-    'resume',
-    'complete',
-    'cancel',
-    'duplicate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'schedule', 'launch', 'pause', 'resume', 'complete', 'cancel', 'duplicate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'scheduled',
-    'launched',
-    'paused',
-    'resumed',
-    'completed',
-    'cancelled',
-    'duplicated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'scheduled', 'launched', 'paused', 'resumed', 'completed', 'cancelled', 'duplicated', 'archived'],
+};
 
 // =============================================================================
 // Lead
@@ -483,18 +461,7 @@ export const Lead: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'score',
-    'qualify',
-    'assignOwner',
-    'nurture',
-    'convert',
-    'disqualify',
-    'merge',
-    'archive',
-  ],
+  actions: ['create', 'update', 'score', 'qualify', 'assignOwner', 'nurture', 'convert', 'disqualify', 'merge', 'archive'],
 
   events: [
     'created',
@@ -509,7 +476,7 @@ export const Lead: Noun = {
     'unsubscribed',
     'archived',
   ],
-}
+};
 
 // =============================================================================
 // Audience
@@ -619,26 +586,10 @@ export const Audience: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'refresh',
-    'sync',
-    'addMember',
-    'removeMember',
-    'archive',
-  ],
+  actions: ['create', 'update', 'refresh', 'sync', 'addMember', 'removeMember', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'refreshed',
-    'synced',
-    'memberAdded',
-    'memberRemoved',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'refreshed', 'synced', 'memberAdded', 'memberRemoved', 'archived'],
+};
 
 // =============================================================================
 // Content
@@ -675,7 +626,20 @@ export const Content: Noun = {
     type: {
       type: 'string',
       description: 'Content type',
-      examples: ['blog-post', 'ebook', 'whitepaper', 'case-study', 'video', 'webinar', 'podcast', 'infographic', 'template', 'guide', 'landing-page', 'email'],
+      examples: [
+        'blog-post',
+        'ebook',
+        'whitepaper',
+        'case-study',
+        'video',
+        'webinar',
+        'podcast',
+        'infographic',
+        'template',
+        'guide',
+        'landing-page',
+        'email',
+      ],
     },
     format: {
       type: 'string',
@@ -824,30 +788,10 @@ export const Content: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'submit',
-    'approve',
-    'schedule',
-    'publish',
-    'unpublish',
-    'duplicate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'submit', 'approve', 'schedule', 'publish', 'unpublish', 'duplicate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'submitted',
-    'approved',
-    'scheduled',
-    'published',
-    'unpublished',
-    'duplicated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'submitted', 'approved', 'scheduled', 'published', 'unpublished', 'duplicated', 'archived'],
+};
 
 // =============================================================================
 // Funnel
@@ -924,24 +868,10 @@ export const Funnel: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'addStage',
-    'removeStage',
-    'reorderStages',
-    'archive',
-  ],
+  actions: ['create', 'update', 'addStage', 'removeStage', 'reorderStages', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'stageAdded',
-    'stageRemoved',
-    'stagesReordered',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'stageAdded', 'stageRemoved', 'stagesReordered', 'archived'],
+};
 
 // =============================================================================
 // FunnelStage
@@ -1017,20 +947,10 @@ export const FunnelStage: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'move',
-    'delete',
-  ],
+  actions: ['create', 'update', 'move', 'delete'],
 
-  events: [
-    'created',
-    'updated',
-    'moved',
-    'deleted',
-  ],
-}
+  events: ['created', 'updated', 'moved', 'deleted'],
+};
 
 // =============================================================================
 // MarketingEvent
@@ -1201,30 +1121,10 @@ export const MarketingEvent: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'schedule',
-    'openRegistration',
-    'closeRegistration',
-    'start',
-    'end',
-    'cancel',
-    'archive',
-  ],
+  actions: ['create', 'update', 'schedule', 'openRegistration', 'closeRegistration', 'start', 'end', 'cancel', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'scheduled',
-    'registrationOpened',
-    'registrationClosed',
-    'started',
-    'ended',
-    'cancelled',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'scheduled', 'registrationOpened', 'registrationClosed', 'started', 'ended', 'cancelled', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -1238,7 +1138,7 @@ export const MarketingEntities = {
   Funnel,
   FunnelStage,
   MarketingEvent,
-}
+};
 
 export const MarketingCategories = {
   campaigns: ['Campaign'],
@@ -1246,4 +1146,4 @@ export const MarketingCategories = {
   content: ['Content'],
   funnels: ['Funnel', 'FunnelStage'],
   events: ['MarketingEvent'],
-} as const
+} as const;

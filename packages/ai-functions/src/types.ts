@@ -4,37 +4,34 @@
 
 // Use Promise directly for interface definitions
 // The actual RPC layer handles serialization
-type RpcPromise<T> = Promise<T>
+type RpcPromise<T> = Promise<T>;
 
 /**
  * A function definition that can be called by AI
  */
-export interface AIFunctionDefinition<
-  TInput = unknown,
-  TOutput = unknown
-> {
+export interface AIFunctionDefinition<TInput = unknown, TOutput = unknown> {
   /** Unique name for the function */
-  name: string
+  name: string;
   /** Human-readable description for the AI */
-  description: string
+  description: string;
   /** JSON Schema for the input parameters */
-  parameters: JSONSchema
+  parameters: JSONSchema;
   /** The implementation */
-  handler: (input: TInput) => TOutput | Promise<TOutput>
+  handler: (input: TInput) => TOutput | Promise<TOutput>;
 }
 
 /**
  * JSON Schema type (simplified)
  */
 export interface JSONSchema {
-  type?: string
-  properties?: Record<string, JSONSchema>
-  items?: JSONSchema
-  required?: string[]
-  description?: string
-  enum?: unknown[]
-  default?: unknown
-  [key: string]: unknown
+  type?: string;
+  properties?: Record<string, JSONSchema>;
+  items?: JSONSchema;
+  required?: string[];
+  description?: string;
+  enum?: unknown[];
+  default?: unknown;
+  [key: string]: unknown;
 }
 
 /**
@@ -42,21 +39,21 @@ export interface JSONSchema {
  */
 export interface AIGenerateOptions {
   /** The prompt or input */
-  prompt?: string
+  prompt?: string;
   /** System message */
-  system?: string
+  system?: string;
   /** Model to use */
-  model?: string
+  model?: string;
   /** Temperature (0-1) */
-  temperature?: number
+  temperature?: number;
   /** Maximum tokens to generate */
-  maxTokens?: number
+  maxTokens?: number;
   /** Stop sequences */
-  stop?: string[]
+  stop?: string[];
   /** Structured output schema */
-  schema?: JSONSchema
+  schema?: JSONSchema;
   /** Available functions */
-  functions?: AIFunctionDefinition[]
+  functions?: AIFunctionDefinition[];
 }
 
 /**
@@ -64,17 +61,17 @@ export interface AIGenerateOptions {
  */
 export interface AIGenerateResult {
   /** Generated text */
-  text: string
+  text: string;
   /** Structured output (if schema was provided) */
-  object?: unknown
+  object?: unknown;
   /** Function calls (if functions were provided) */
-  functionCalls?: AIFunctionCall[]
+  functionCalls?: AIFunctionCall[];
   /** Token usage */
   usage?: {
-    promptTokens: number
-    completionTokens: number
-    totalTokens: number
-  }
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+  };
 }
 
 /**
@@ -82,9 +79,9 @@ export interface AIGenerateResult {
  */
 export interface AIFunctionCall {
   /** Name of the function to call */
-  name: string
+  name: string;
   /** Arguments as JSON */
-  arguments: unknown
+  arguments: unknown;
 }
 
 /**
@@ -92,109 +89,108 @@ export interface AIFunctionCall {
  */
 export interface AIClient {
   /** Generate text or structured output */
-  generate(options: AIGenerateOptions): RpcPromise<AIGenerateResult>
+  generate(options: AIGenerateOptions): RpcPromise<AIGenerateResult>;
 
   /** Execute an action */
-  do(action: string, context?: unknown): RpcPromise<unknown>
+  do(action: string, context?: unknown): RpcPromise<unknown>;
 
   /** Type checking / validation */
-  is(value: unknown, type: string | JSONSchema): RpcPromise<boolean>
+  is(value: unknown, type: string | JSONSchema): RpcPromise<boolean>;
 
   /** Generate code */
-  code(prompt: string, language?: string): RpcPromise<string>
+  code(prompt: string, language?: string): RpcPromise<string>;
 
   /** Make a decision */
-  decide<T extends string>(options: T[], context?: string): RpcPromise<T>
+  decide<T extends string>(options: T[], context?: string): RpcPromise<T>;
 
   /** Generate a diagram */
-  diagram(description: string, format?: 'mermaid' | 'svg' | 'ascii'): RpcPromise<string>
+  diagram(description: string, format?: 'mermaid' | 'svg' | 'ascii'): RpcPromise<string>;
 
   /** Generate an image */
-  image(prompt: string, options?: ImageOptions): RpcPromise<ImageResult>
+  image(prompt: string, options?: ImageOptions): RpcPromise<ImageResult>;
 
   /** Generate a video */
-  video(prompt: string, options?: VideoOptions): RpcPromise<VideoResult>
+  video(prompt: string, options?: VideoOptions): RpcPromise<VideoResult>;
 
   /** Write/generate text content */
-  write(prompt: string, options?: WriteOptions): RpcPromise<string>
+  write(prompt: string, options?: WriteOptions): RpcPromise<string>;
 
   /** Generate a list of items with names and descriptions */
-  list(prompt: string): RpcPromise<ListResult>
+  list(prompt: string): RpcPromise<ListResult>;
 
   /** Generate multiple named lists of items */
-  lists(prompt: string): RpcPromise<ListsResult>
+  lists(prompt: string): RpcPromise<ListsResult>;
 }
 
 export interface ImageOptions {
-  width?: number
-  height?: number
-  style?: string
-  model?: string
+  width?: number;
+  height?: number;
+  style?: string;
+  model?: string;
 }
 
 export interface ImageResult {
-  url: string
-  base64?: string
-  width: number
-  height: number
+  url: string;
+  base64?: string;
+  width: number;
+  height: number;
 }
 
 export interface VideoOptions {
-  duration?: number
-  width?: number
-  height?: number
-  fps?: number
-  model?: string
+  duration?: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  model?: string;
 }
 
 export interface VideoResult {
-  url: string
-  duration: number
-  width: number
-  height: number
+  url: string;
+  duration: number;
+  width: number;
+  height: number;
 }
 
 export interface WriteOptions {
-  tone?: string
-  length?: 'short' | 'medium' | 'long'
-  format?: 'text' | 'markdown' | 'html'
+  tone?: string;
+  length?: 'short' | 'medium' | 'long';
+  format?: 'text' | 'markdown' | 'html';
 }
 
 /**
  * Type for functions that support both regular calls and tagged template literals
  */
-export type TemplateFunction<TArgs extends unknown[], TReturn> =
-  & ((prompt: string, ...args: TArgs) => TReturn)
-  & ((strings: TemplateStringsArray, ...values: unknown[]) => TReturn)
+export type TemplateFunction<TArgs extends unknown[], TReturn> = ((prompt: string, ...args: TArgs) => TReturn) &
+  ((strings: TemplateStringsArray, ...values: unknown[]) => TReturn);
 
 /**
  * A single item in a list
  */
 export interface ListItem {
-  name: string
-  description: string
+  name: string;
+  description: string;
 }
 
 /**
  * Result of the list() function
  */
 export interface ListResult {
-  items: ListItem[]
+  items: ListItem[];
 }
 
 /**
  * A named list containing items
  */
 export interface NamedList {
-  name: string
-  items: ListItem[]
+  name: string;
+  items: ListItem[];
 }
 
 /**
  * Result of the lists() function
  */
 export interface ListsResult {
-  lists: NamedList[]
+  lists: NamedList[];
 }
 
 // ============================================================================
@@ -204,12 +200,12 @@ export interface ListsResult {
 /**
  * Supported programming languages for code generation
  */
-export type CodeLanguage = 'typescript' | 'javascript' | 'python' | 'go' | 'rust'
+export type CodeLanguage = 'typescript' | 'javascript' | 'python' | 'go' | 'rust';
 
 /**
  * Output types for generative functions
  */
-export type GenerativeOutputType = 'string' | 'object' | 'image' | 'video' | 'audio'
+export type GenerativeOutputType = 'string' | 'object' | 'image' | 'video' | 'audio';
 
 /**
  * Human interaction channels
@@ -221,13 +217,13 @@ export type GenerativeOutputType = 'string' | 'object' | 'image' | 'video' | 'au
  * - workspace: Team collaboration platforms (Slack, Teams, Discord)
  * - web: Web-based interface (browser, web app)
  */
-export type HumanChannel = 'chat' | 'email' | 'phone' | 'sms' | 'workspace' | 'web'
+export type HumanChannel = 'chat' | 'email' | 'phone' | 'sms' | 'workspace' | 'web';
 
 /**
  * Legacy channel type for backwards compatibility
  * @deprecated Use HumanChannel instead
  */
-export type LegacyHumanChannel = 'slack' | 'email' | 'web' | 'sms' | 'custom'
+export type LegacyHumanChannel = 'slack' | 'email' | 'web' | 'sms' | 'custom';
 
 /**
  * Schema limitations that apply across providers
@@ -235,25 +231,25 @@ export type LegacyHumanChannel = 'slack' | 'email' | 'web' | 'sms' | 'custom'
  */
 export interface SchemaLimitations {
   /** OpenAI requires additionalProperties: false on all objects */
-  noAdditionalProperties: true
+  noAdditionalProperties: true;
   /** OpenAI requires all properties in 'required' - no optional keys */
-  allPropertiesRequired: true
+  allPropertiesRequired: true;
   /** OpenAI doesn't support default values */
-  noDefaultValues: true
+  noDefaultValues: true;
   /** No recursive schema definitions (all providers) */
-  noRecursiveSchemas: true
+  noRecursiveSchemas: true;
   /** No external $ref URLs (all providers) */
-  noExternalRefs: true
+  noExternalRefs: true;
   /** Anthropic doesn't support min/max on numbers */
-  noNumericBounds: true
+  noNumericBounds: true;
   /** Anthropic doesn't support minLength/maxLength on strings */
-  noStringLengthBounds: true
+  noStringLengthBounds: true;
   /** Anthropic only supports minItems of 0 or 1 */
-  limitedArrayMinItems: true
+  limitedArrayMinItems: true;
   /** Anthropic doesn't support complex types in enums */
-  simpleEnumsOnly: true
+  simpleEnumsOnly: true;
   /** Anthropic doesn't support lookahead/lookbehind in regex */
-  simpleRegexOnly: true
+  simpleRegexOnly: true;
 }
 
 /**
@@ -261,13 +257,13 @@ export interface SchemaLimitations {
  */
 export interface BaseFunctionDefinition<TArgs = unknown, TReturn = unknown> {
   /** Function name (used as the callable identifier) */
-  name: string
+  name: string;
   /** Human-readable description of what this function does */
-  description?: string
+  description?: string;
   /** Arguments schema - SimpleSchema or Zod schema */
-  args: TArgs
+  args: TArgs;
   /** Return type schema - SimpleSchema or Zod schema (optional) */
-  returnType?: TReturn
+  returnType?: TReturn;
 }
 
 /**
@@ -292,17 +288,16 @@ export interface BaseFunctionDefinition<TArgs = unknown, TReturn = unknown> {
  * })
  * ```
  */
-export interface CodeFunctionDefinition<TArgs = unknown, TReturn = unknown>
-  extends BaseFunctionDefinition<TArgs, TReturn> {
-  type: 'code'
+export interface CodeFunctionDefinition<TArgs = unknown, TReturn = unknown> extends BaseFunctionDefinition<TArgs, TReturn> {
+  type: 'code';
   /** Target programming language */
-  language?: CodeLanguage
+  language?: CodeLanguage;
   /** Additional context or requirements for code generation */
-  instructions?: string
+  instructions?: string;
   /** Whether to include vitest tests (default: true) */
-  includeTests?: boolean
+  includeTests?: boolean;
   /** Whether to include example usage (default: true) */
-  includeExamples?: boolean
+  includeExamples?: boolean;
 }
 
 /**
@@ -310,15 +305,15 @@ export interface CodeFunctionDefinition<TArgs = unknown, TReturn = unknown>
  */
 export interface CodeFunctionResult {
   /** The generated implementation code */
-  code: string
+  code: string;
   /** Generated vitest test code */
-  tests?: string
+  tests?: string;
   /** Generated example usage code */
-  examples?: string
+  examples?: string;
   /** The language the code was generated in */
-  language: CodeLanguage
+  language: CodeLanguage;
   /** JSDoc or equivalent documentation */
-  documentation: string
+  documentation: string;
 }
 
 /**
@@ -336,19 +331,18 @@ export interface CodeFunctionResult {
  * })
  * ```
  */
-export interface GenerativeFunctionDefinition<TArgs = unknown, TReturn = unknown>
-  extends BaseFunctionDefinition<TArgs, TReturn> {
-  type: 'generative'
+export interface GenerativeFunctionDefinition<TArgs = unknown, TReturn = unknown> extends BaseFunctionDefinition<TArgs, TReturn> {
+  type: 'generative';
   /** What type of output this function produces */
-  output: GenerativeOutputType
+  output: GenerativeOutputType;
   /** System prompt for the AI */
-  system?: string
+  system?: string;
   /** Prompt template with {{arg}} placeholders */
-  promptTemplate?: string
+  promptTemplate?: string;
   /** Model to use (defaults to 'sonnet') */
-  model?: string
+  model?: string;
   /** Temperature for generation (0-2) */
-  temperature?: number
+  temperature?: number;
 }
 
 /**
@@ -356,15 +350,15 @@ export interface GenerativeFunctionDefinition<TArgs = unknown, TReturn = unknown
  */
 export interface GenerativeFunctionResult<T = unknown> {
   /** Generated text (if output is 'string') */
-  text?: string
+  text?: string;
   /** Generated object (if output is 'object') */
-  object?: T
+  object?: T;
   /** Generated image (if output is 'image') */
-  image?: ImageResult
+  image?: ImageResult;
   /** Generated video (if output is 'video') */
-  video?: VideoResult
+  video?: VideoResult;
   /** Generated audio URL (if output is 'audio') */
-  audio?: { url: string; duration: number }
+  audio?: { url: string; duration: number };
 }
 
 /**
@@ -386,21 +380,20 @@ export interface GenerativeFunctionResult<T = unknown> {
  * })
  * ```
  */
-export interface AgenticFunctionDefinition<TArgs = unknown, TReturn = unknown>
-  extends BaseFunctionDefinition<TArgs, TReturn> {
-  type: 'agentic'
+export interface AgenticFunctionDefinition<TArgs = unknown, TReturn = unknown> extends BaseFunctionDefinition<TArgs, TReturn> {
+  type: 'agentic';
   /** Instructions for the agent on how to accomplish the task */
-  instructions: string
+  instructions: string;
   /** Prompt template with {{arg}} placeholders */
-  promptTemplate?: string
+  promptTemplate?: string;
   /** Tools available to the agent */
-  tools?: AIFunctionDefinition[]
+  tools?: AIFunctionDefinition[];
   /** Maximum number of iterations before stopping (default: 10) */
-  maxIterations?: number
+  maxIterations?: number;
   /** Model to use for the agent (defaults to 'sonnet') */
-  model?: string
+  model?: string;
   /** Whether to stream intermediate results */
-  stream?: boolean
+  stream?: boolean;
 }
 
 /**
@@ -408,15 +401,15 @@ export interface AgenticFunctionDefinition<TArgs = unknown, TReturn = unknown>
  */
 export interface AgenticExecutionState {
   /** Current iteration number */
-  iteration: number
+  iteration: number;
   /** Tool calls made so far */
-  toolCalls: AIFunctionCall[]
+  toolCalls: AIFunctionCall[];
   /** Intermediate results */
-  intermediateResults: unknown[]
+  intermediateResults: unknown[];
   /** Whether the agent has completed */
-  completed: boolean
+  completed: boolean;
   /** Final result (if completed) */
-  result?: unknown
+  result?: unknown;
 }
 
 /**
@@ -448,19 +441,18 @@ export interface AgenticExecutionState {
  * })
  * ```
  */
-export interface HumanFunctionDefinition<TArgs = unknown, TReturn = unknown>
-  extends BaseFunctionDefinition<TArgs, TReturn> {
-  type: 'human'
+export interface HumanFunctionDefinition<TArgs = unknown, TReturn = unknown> extends BaseFunctionDefinition<TArgs, TReturn> {
+  type: 'human';
   /** How to interact with the human */
-  channel: HumanChannel
+  channel: HumanChannel;
   /** Instructions shown to the human */
-  instructions: string
+  instructions: string;
   /** Prompt template with {{arg}} placeholders for the request */
-  promptTemplate?: string
+  promptTemplate?: string;
   /** Timeout in milliseconds (default: none - wait indefinitely) */
-  timeout?: number
+  timeout?: number;
   /** Who should handle this (e.g., user ID, email, channel ID) */
-  assignee?: string
+  assignee?: string;
 }
 
 /**
@@ -468,22 +460,22 @@ export interface HumanFunctionDefinition<TArgs = unknown, TReturn = unknown>
  */
 export interface HumanFunctionResult<T = unknown> {
   /** The human's response */
-  response: T
+  response: T;
   /** Who responded */
-  respondedBy?: string
+  respondedBy?: string;
   /** When they responded */
-  respondedAt?: Date
+  respondedAt?: Date;
   /** Channel-specific artifacts */
   artifacts?: {
     /** Slack BlockKit JSON */
-    slackBlocks?: unknown[]
+    slackBlocks?: unknown[];
     /** Email HTML template */
-    emailHtml?: string
+    emailHtml?: string;
     /** Web form component */
-    webComponent?: string
+    webComponent?: string;
     /** SMS message text */
-    smsText?: string
-  }
+    smsText?: string;
+  };
 }
 
 /**
@@ -493,18 +485,18 @@ export type FunctionDefinition<TArgs = unknown, TReturn = unknown> =
   | CodeFunctionDefinition<TArgs, TReturn>
   | GenerativeFunctionDefinition<TArgs, TReturn>
   | AgenticFunctionDefinition<TArgs, TReturn>
-  | HumanFunctionDefinition<TArgs, TReturn>
+  | HumanFunctionDefinition<TArgs, TReturn>;
 
 /**
  * Result of defineFunction - a callable with metadata
  */
 export interface DefinedFunction<TArgs = unknown, TReturn = unknown> {
   /** The original definition */
-  definition: FunctionDefinition<TArgs, TReturn>
+  definition: FunctionDefinition<TArgs, TReturn>;
   /** Call the function */
-  call: (args: TArgs) => Promise<TReturn>
+  call: (args: TArgs) => Promise<TReturn>;
   /** Get the function as a tool definition for AI */
-  asTool: () => AIFunctionDefinition<TArgs, TReturn>
+  asTool: () => AIFunctionDefinition<TArgs, TReturn>;
 }
 
 /**
@@ -514,17 +506,17 @@ export interface DefinedFunction<TArgs = unknown, TReturn = unknown> {
  */
 export interface FunctionRegistry {
   /** Get a function by name */
-  get(name: string): DefinedFunction | undefined
+  get(name: string): DefinedFunction | undefined;
   /** Set/store a function */
-  set(name: string, fn: DefinedFunction): void
+  set(name: string, fn: DefinedFunction): void;
   /** Check if a function exists */
-  has(name: string): boolean
+  has(name: string): boolean;
   /** List all function names */
-  list(): string[]
+  list(): string[];
   /** Delete a function */
-  delete(name: string): boolean
+  delete(name: string): boolean;
   /** Clear all functions */
-  clear(): void
+  clear(): void;
 }
 
 /**
@@ -532,9 +524,9 @@ export interface FunctionRegistry {
  */
 export interface AutoDefineResult {
   /** The determined function type */
-  type: 'code' | 'generative' | 'agentic' | 'human'
+  type: 'code' | 'generative' | 'agentic' | 'human';
   /** Reasoning for why this type was chosen */
-  reasoning: string
+  reasoning: string;
   /** The complete function definition */
-  definition: FunctionDefinition
+  definition: FunctionDefinition;
 }

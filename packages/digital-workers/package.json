@@ -24,6 +24,12 @@
     "ai-workflows": "workspace:*",
     "rpc.do": "^0.1.0"
   },
-  "keywords": ["ai", "agents", "humans", "workers", "primitives"],
+  "keywords": [
+    "ai",
+    "agents",
+    "humans",
+    "workers",
+    "primitives"
+  ],
   "license": "MIT"
 }

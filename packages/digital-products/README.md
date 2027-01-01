@@ -35,7 +35,7 @@ npm install digital-products ai-functions
 ### Define an App
 
 ```typescript
-import { App, Route, State, Auth } from 'digital-products'
+import { App, Route, State, Auth } from 'digital-products';
 
 const myApp = App({
   id: 'my-app',
@@ -65,13 +65,13 @@ const myApp = App({
     provider: 'clerk',
     protectedRoutes: ['/dashboard', '/profile'],
   }),
-})
+});
 ```
 
 ### Define an API
 
 ```typescript
-import { API, Endpoint, APIAuth, RateLimit } from 'digital-products'
+import { API, Endpoint, APIAuth, RateLimit } from 'digital-products';
 
 const myAPI = API({
   id: 'my-api',
@@ -109,13 +109,13 @@ const myAPI = API({
     window: 60, // 60 seconds
     onExceeded: 'reject',
   }),
-})
+});
 ```
 
 ### Define Content
 
 ```typescript
-import { Content, Workflow } from 'digital-products'
+import { Content, Workflow } from 'digital-products';
 
 const blogContent = Content({
   id: 'blog',
@@ -139,17 +139,15 @@ const blogContent = Content({
       { from: 'review', to: 'published', action: 'approve' },
       { from: 'review', to: 'draft', action: 'reject' },
     ],
-    approvals: [
-      { state: 'review', roles: ['editor', 'admin'] },
-    ],
+    approvals: [{ state: 'review', roles: ['editor', 'admin'] }],
   }),
-})
+});
 ```
 
 ### Define Data
 
 ```typescript
-import { Data, Index, Relationship, Validate } from 'digital-products'
+import { Data, Index, Relationship, Validate } from 'digital-products';
 
 const userData = Data({
   id: 'users',
@@ -164,24 +162,16 @@ const userData = Data({
     role: 'admin | user | guest',
   },
   provider: 'postgres',
-  indexes: [
-    Index('email_idx', ['email'], { unique: true }),
-    Index('role_idx', ['role']),
-  ],
-  relationships: [
-    Relationship('one-to-many', 'userId', 'posts', 'author'),
-  ],
-  validation: [
-    Validate('email', 'email', 'Must be a valid email'),
-    Validate('name', 'required', 'Name is required'),
-  ],
-})
+  indexes: [Index('email_idx', ['email'], { unique: true }), Index('role_idx', ['role'])],
+  relationships: [Relationship('one-to-many', 'userId', 'posts', 'author')],
+  validation: [Validate('email', 'email', 'Must be a valid email'), Validate('name', 'required', 'Name is required')],
+});
 ```
 
 ### Define a Dataset
 
 ```typescript
-import { Dataset } from 'digital-products'
+import { Dataset } from 'digital-products';
 
 const movieDataset = Dataset({
   id: 'movies',
@@ -201,13 +191,13 @@ const movieDataset = Dataset({
   size: 1000000,
   license: 'CC-BY-4.0',
   updateFrequency: 'daily',
-})
+});
 ```
 
 ### Define a Site
 
 ```typescript
-import { Site, Nav, SEO, Analytics } from 'digital-products'
+import { Site, Nav, SEO, Analytics } from 'digital-products';
 
 const docsSite = Site({
   id: 'docs',
@@ -217,18 +207,12 @@ const docsSite = Site({
   generator: 'fumadocs',
   structure: {
     home: '/docs/index.mdx',
-    docs: [
-      '/docs/getting-started.mdx',
-      '/docs/api-reference.mdx',
-    ],
+    docs: ['/docs/getting-started.mdx', '/docs/api-reference.mdx'],
   },
   navigation: [
     Nav('Home', '/'),
     Nav('Docs', '/docs', {
-      children: [
-        Nav('Getting Started', '/docs/getting-started'),
-        Nav('API Reference', '/docs/api-reference'),
-      ],
+      children: [Nav('Getting Started', '/docs/getting-started'), Nav('API Reference', '/docs/api-reference')],
     }),
   ],
   seo: SEO({
@@ -239,13 +223,13 @@ const docsSite = Site({
     twitterCard: 'summary_large_image',
   }),
   analytics: Analytics('plausible', 'docs.example.com'),
-})
+});
 ```
 
 ### Define an MCP Server
 
 ```typescript
-import { MCP, Tool, Resource, Prompt } from 'digital-products'
+import { MCP, Tool, Resource, Prompt } from 'digital-products';
 
 const mcpServer = MCP({
   id: 'my-mcp',
@@ -262,24 +246,15 @@ const mcpServer = MCP({
       path: 'File path to read',
     }),
   ],
-  resources: [
-    Resource('file://project', 'Project Files', 'Access to all project files'),
-  ],
-  prompts: [
-    Prompt(
-      'codeReview',
-      'Review code for best practices',
-      'Review the following code:\n\n{{code}}',
-      { code: 'Code to review' }
-    ),
-  ],
-})
+  resources: [Resource('file://project', 'Project Files', 'Access to all project files')],
+  prompts: [Prompt('codeReview', 'Review code for best practices', 'Review the following code:\n\n{{code}}', { code: 'Code to review' })],
+});
 ```
 
 ### Define an SDK
 
 ```typescript
-import { SDK, Export, Example } from 'digital-products'
+import { SDK, Export, Example } from 'digital-products';
 
 const mySDK = SDK({
   id: 'my-sdk',
@@ -322,31 +297,34 @@ console.log(users)`,
       '{ users: [...] }'
     ),
   ],
-})
+});
 ```
 
 ### Using the Registry
 
 ```typescript
-import { registry } from 'digital-products'
+import { registry } from 'digital-products';
 
 // List all registered products
-const allProducts = registry.list()
-console.log('All products:', allProducts.map(p => p.name))
+const allProducts = registry.list();
+console.log(
+  'All products:',
+  allProducts.map((p) => p.name)
+);
 
 // Get a specific product
-const myApp = registry.get('my-app')
+const myApp = registry.get('my-app');
 
 // List products by type
-const apps = registry.listByType('app')
-const apis = registry.listByType('api')
-const sites = registry.listByType('site')
+const apps = registry.listByType('app');
+const apis = registry.listByType('api');
+const sites = registry.listByType('site');
 
 // Remove a product
-registry.remove('my-app')
+registry.remove('my-app');
 
 // Clear all products
-registry.clear()
+registry.clear();
 ```
 
 ## Product Types
@@ -354,6 +332,7 @@ registry.clear()
 ### App
 
 Interactive user-facing applications with:
+
 - Routes and navigation
 - State management
 - Authentication
@@ -362,6 +341,7 @@ Interactive user-facing applications with:
 ### API
 
 Programmatic interfaces with:
+
 - Endpoints (REST, GraphQL, RPC, gRPC, WebSocket)
 - Request/response schemas
 - Authentication
@@ -371,6 +351,7 @@ Programmatic interfaces with:
 ### Content
 
 Text and media content with:
+
 - Multiple formats (Markdown, MDX, HTML, JSON, YAML)
 - Structured schemas and frontmatter
 - Categories and taxonomy
@@ -379,6 +360,7 @@ Text and media content with:
 ### Data
 
 Structured data definitions with:
+
 - Schema definitions
 - Database provider configuration
 - Indexes and relationships
@@ -387,6 +369,7 @@ Structured data definitions with:
 ### Dataset
 
 Curated data collections with:
+
 - Multiple formats (JSON, CSV, Parquet, Arrow, Avro)
 - Schema definitions
 - License information
@@ -395,6 +378,7 @@ Curated data collections with:
 ### Site
 
 Websites and documentation with:
+
 - Site structure and navigation
 - SEO configuration
 - Analytics integration
@@ -403,6 +387,7 @@ Websites and documentation with:
 ### MCP
 
 Model Context Protocol servers with:
+
 - Transport configuration (stdio, HTTP, WebSocket)
 - Tools for AI agents
 - Resources and prompts
@@ -411,6 +396,7 @@ Model Context Protocol servers with:
 ### SDK
 
 Software development kits with:
+
 - Target language/platform
 - Exported functions, classes, and types
 - Installation instructions
@@ -422,29 +408,29 @@ This package also provides comprehensive entity definitions following the Noun p
 
 ### Entity Categories
 
-| Category | Entities |
-|----------|----------|
-| **Products** | DigitalProduct, SaaSProduct, App, Platform, Marketplace |
-| **Interfaces** | API, Endpoint, SDK, MCP, Plugin, Integration, Webhook |
-| **Content** | ContentProduct, DataProduct, Dataset, Documentation, Template |
-| **Web** | Site, Component, Widget, Theme |
-| **AI** | AIProduct, Model, Agent, Prompt, Tool |
-| **Lifecycle** | Version, Release, Deployment, Environment, Feature |
+| Category       | Entities                                                      |
+| -------------- | ------------------------------------------------------------- |
+| **Products**   | DigitalProduct, SaaSProduct, App, Platform, Marketplace       |
+| **Interfaces** | API, Endpoint, SDK, MCP, Plugin, Integration, Webhook         |
+| **Content**    | ContentProduct, DataProduct, Dataset, Documentation, Template |
+| **Web**        | Site, Component, Widget, Theme                                |
+| **AI**         | AIProduct, Model, Agent, Prompt, Tool                         |
+| **Lifecycle**  | Version, Release, Deployment, Environment, Feature            |
 
 ### Using Entity Definitions
 
 ```typescript
-import { Nouns, ProductEntities, AIEntities } from 'digital-products'
+import { Nouns, ProductEntities, AIEntities } from 'digital-products';
 
 // Access entities through the Nouns namespace
-const appEntity = Nouns.App
-console.log(appEntity.singular)  // 'app'
-console.log(appEntity.actions)   // ['create', 'update', 'deploy', ...]
-console.log(appEntity.events)    // ['created', 'updated', 'deployed', ...]
+const appEntity = Nouns.App;
+console.log(appEntity.singular); // 'app'
+console.log(appEntity.actions); // ['create', 'update', 'deploy', ...]
+console.log(appEntity.events); // ['created', 'updated', 'deployed', ...]
 
 // Or access category collections directly
-const allProducts = ProductEntities
-const allAI = AIEntities
+const allProducts = ProductEntities;
+const allAI = AIEntities;
 ```
 
 ### Entity Structure
@@ -473,7 +459,7 @@ const App: Noun = {
 
   actions: ['create', 'update', 'build', 'test', 'deploy', 'release', 'rollback', 'pause', 'deprecate'],
   events: ['created', 'updated', 'built', 'tested', 'deployed', 'released', 'rolledBack', 'paused', 'deprecated'],
-}
+};
 ```
 
 ## TypeScript Support
@@ -491,7 +477,7 @@ import type {
   MCPDefinition,
   SDKDefinition,
   ProductDefinition,
-} from 'digital-products'
+} from 'digital-products';
 ```
 
 ## Design Principles

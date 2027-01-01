@@ -6,7 +6,7 @@ export function baseOptions(): BaseLayoutProps {
     nav: {
       title: (
         <>
-          <Image src="/org-ai.svg" alt="" width={24} height={24} />
+          <Image src='/org-ai.svg' alt='' width={24} height={24} />
           Primitives.org.ai
         </>
       ),

@@ -7,6 +7,6 @@
  * @packageDocumentation
  */
 
-export * from './web.js'
-export * from './data.js'
-export * from './communication.js'
+export * from './web.js';
+export * from './data.js';
+export * from './communication.js';

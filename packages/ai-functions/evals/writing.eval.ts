@@ -5,13 +5,13 @@
  * Uses a strong model (sonnet) to judge output quality.
  */
 
-import { evalite } from 'evalite'
-import { generateText, generateObject } from '../src/generate.js'
-import { schema } from '../src/schema.js'
-import { createModelVariants, type EvalModel } from '../src/eval/models.js'
+import { evalite } from 'evalite';
+import { generateText, generateObject } from '../src/generate.js';
+import { schema } from '../src/schema.js';
+import { createModelVariants, type EvalModel } from '../src/eval/models.js';
 
 // Use sonnet as the judge model
-const JUDGE_MODEL = 'sonnet'
+const JUDGE_MODEL = 'sonnet';
 
 // Writing test cases
 const TEST_CASES = [
@@ -30,24 +30,24 @@ const TEST_CASES = [
     prompt: 'Explain how photosynthesis works in simple terms for a high school student.',
     criteria: ['Accurate content', 'Clear language', 'Logical flow'],
   },
-]
+];
 
-const modelVariants = createModelVariants({ tiers: ['fast'] })
+const modelVariants = createModelVariants({ tiers: ['fast'] });
 
 evalite.each(modelVariants)('Writing Quality', {
-  data: TEST_CASES.map(tc => ({ input: tc })),
+  data: TEST_CASES.map((tc) => ({ input: tc })),
 
   task: async (input, variant) => {
-    const model = variant as EvalModel
-    const startTime = Date.now()
+    const model = variant as EvalModel;
+    const startTime = Date.now();
 
     // Generate the writing
     const { text, usage } = await generateText({
       model: model.id,
       prompt: input.prompt,
-    })
+    });
 
-    const latencyMs = Date.now() - startTime
+    const latencyMs = Date.now() - startTime;
 
     return {
       text,
@@ -58,7 +58,7 @@ evalite.each(modelVariants)('Writing Quality', {
       provider: model.provider,
       latencyMs,
       usage,
-    }
+    };
   },
 
   scorers: [
@@ -83,13 +83,13 @@ Writing:
 """
 ${output.text}
 """`,
-        })
+        });
 
-        const avg = ((object.clarity as number) + (object.engagement as number) + (object.accuracy as number)) / 3
+        const avg = ((object.clarity as number) + (object.engagement as number) + (object.accuracy as number)) / 3;
         return {
           score: avg,
           metadata: object,
-        }
+        };
       },
     },
 
@@ -98,10 +98,10 @@ ${output.text}
       name: 'Appropriate Length',
       description: 'Whether output has reasonable length',
       scorer: ({ output }) => {
-        const words = (output.text as string).split(/\s+/).length
-        if (words < 20) return { score: 0.3, metadata: { words } }
-        if (words > 500) return { score: 0.7, metadata: { words } }
-        return { score: 1, metadata: { words } }
+        const words = (output.text as string).split(/\s+/).length;
+        if (words < 20) return { score: 0.3, metadata: { words } };
+        if (words > 500) return { score: 0.7, metadata: { words } };
+        return { score: 1, metadata: { words } };
       },
     },
   ],
@@ -114,4 +114,4 @@ ${output.text}
   ],
 
   trialCount: 2, // Run twice for variance
-})
+});

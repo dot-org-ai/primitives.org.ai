@@ -66,7 +66,7 @@
 // Core Types
 // ============================================================================
 
-export type * from './types.js'
+export type * from './types.js';
 
 export type {
   Task,
@@ -92,13 +92,13 @@ export type {
   GenerativeFunctionDefinition,
   AgenticFunctionDefinition,
   HumanFunctionDefinition,
-} from './types.js'
+} from './types.js';
 
 // ============================================================================
 // Task Queue
 // ============================================================================
 
-export { taskQueue, createTaskQueue } from './queue.js'
+export { taskQueue, createTaskQueue } from './queue.js';
 
 // ============================================================================
 // Task Management
@@ -116,7 +116,7 @@ export {
   createSubtask,
   getSubtasks,
   waitForTask,
-} from './task.js'
+} from './task.js';
 
 // ============================================================================
 // Project & Workflow DSL
@@ -132,7 +132,7 @@ export type {
   Project,
   ProjectStatus,
   CreateProjectOptions,
-} from './project.js'
+} from './project.js';
 
 export {
   task,
@@ -146,16 +146,12 @@ export {
   getReadyTasks,
   hasCycles,
   sortTasks,
-} from './project.js'
+} from './project.js';
 
 // ============================================================================
 // Markdown Integration
 // ============================================================================
 
-export type { SerializeOptions } from './markdown.js'
+export type { SerializeOptions } from './markdown.js';
 
-export {
-  parseMarkdown,
-  toMarkdown,
-  syncStatusFromMarkdown,
-} from './markdown.js'
+export { parseMarkdown, toMarkdown, syncStatusFromMarkdown } from './markdown.js';

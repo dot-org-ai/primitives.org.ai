@@ -2,21 +2,21 @@
  * Service provider for managing multiple services
  */
 
-import type { Provider, ServiceClient, ClientConfig } from './types.js'
-import { Client } from './client.js'
+import type { Provider, ServiceClient, ClientConfig } from './types.js';
+import { Client } from './client.js';
 
 /**
  * Provider configuration
  */
 export interface ProviderConfig {
   /** Provider name */
-  name: string
+  name: string;
   /** Base URL for all services */
-  baseUrl: string
+  baseUrl: string;
   /** Authentication configuration */
-  auth?: ClientConfig['auth']
+  auth?: ClientConfig['auth'];
   /** Available services */
-  services?: string[]
+  services?: string[];
 }
 
 /**
@@ -51,17 +51,17 @@ export function Provider(config: ProviderConfig): Provider {
 
     service<T extends ServiceClient>(serviceName: string): T {
       // Construct service URL
-      const serviceUrl = `${config.baseUrl}/${serviceName}`
+      const serviceUrl = `${config.baseUrl}/${serviceName}`;
 
       // Create a client for this service
       const client = Client({
         url: serviceUrl,
         auth: config.auth,
-      })
+      });
 
-      return client as T
+      return client as T;
     },
-  }
+  };
 }
 
 /**
@@ -82,15 +82,8 @@ export const providers = {
           secret: credentials.secretAccessKey,
         },
       },
-      services: [
-        'translate',
-        'comprehend',
-        'polly',
-        'rekognition',
-        'textract',
-        'transcribe',
-      ],
-    })
+      services: ['translate', 'comprehend', 'polly', 'rekognition', 'textract', 'transcribe'],
+    });
   },
 
   /**
@@ -104,14 +97,8 @@ export const providers = {
         type: 'api-key',
         credentials: { apiKey: credentials.apiKey },
       },
-      services: [
-        'translate',
-        'language',
-        'speech',
-        'texttospeech',
-        'vision',
-      ],
-    })
+      services: ['translate', 'language', 'speech', 'texttospeech', 'vision'],
+    });
   },
 
   /**
@@ -125,14 +112,8 @@ export const providers = {
         type: 'api-key',
         credentials: { apiKey: credentials.subscriptionKey },
       },
-      services: [
-        'translator',
-        'language',
-        'speech',
-        'vision',
-        'form-recognizer',
-      ],
-    })
+      services: ['translator', 'language', 'speech', 'vision', 'form-recognizer'],
+    });
   },
 
   /**
@@ -146,14 +127,8 @@ export const providers = {
         type: 'api-key',
         credentials: { apiKey: credentials.apiKey },
       },
-      services: [
-        'chat',
-        'completions',
-        'embeddings',
-        'images',
-        'audio',
-      ],
-    })
+      services: ['chat', 'completions', 'embeddings', 'images', 'audio'],
+    });
   },
 
   /**
@@ -167,17 +142,14 @@ export const providers = {
         type: 'api-key',
         credentials: { apiKey: credentials.apiKey },
       },
-      services: [
-        'messages',
-        'completions',
-      ],
-    })
+      services: ['messages', 'completions'],
+    });
   },
 
   /**
    * Custom provider
    */
   custom(config: ProviderConfig): Provider {
-    return Provider(config)
+    return Provider(config);
   },
-}
+};

@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Email
@@ -185,7 +185,7 @@ export const Email: Noun = {
     'labeled',
     'moved',
   ],
-}
+};
 
 /**
  * Email thread/conversation
@@ -236,7 +236,7 @@ export const EmailThread: Noun = {
   actions: ['archive', 'delete', 'markRead', 'markUnread', 'mute', 'unmute'],
 
   events: ['updated', 'archived', 'deleted', 'muted'],
-}
+};
 
 // =============================================================================
 // Spreadsheet
@@ -302,34 +302,10 @@ export const Spreadsheet: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'open',
-    'save',
-    'export',
-    'import',
-    'share',
-    'duplicate',
-    'rename',
-    'delete',
-    'addSheet',
-    'removeSheet',
-  ],
+  actions: ['create', 'open', 'save', 'export', 'import', 'share', 'duplicate', 'rename', 'delete', 'addSheet', 'removeSheet'],
 
-  events: [
-    'created',
-    'opened',
-    'saved',
-    'exported',
-    'imported',
-    'shared',
-    'duplicated',
-    'renamed',
-    'deleted',
-    'sheetAdded',
-    'sheetRemoved',
-  ],
-}
+  events: ['created', 'opened', 'saved', 'exported', 'imported', 'shared', 'duplicated', 'renamed', 'deleted', 'sheetAdded', 'sheetRemoved'],
+};
 
 /**
  * Individual sheet/worksheet within a spreadsheet
@@ -411,20 +387,8 @@ export const Sheet: Noun = {
     'deleteColumn',
   ],
 
-  events: [
-    'renamed',
-    'duplicated',
-    'deleted',
-    'hidden',
-    'shown',
-    'protected',
-    'cleared',
-    'sorted',
-    'filtered',
-    'rowInserted',
-    'columnInserted',
-  ],
-}
+  events: ['renamed', 'duplicated', 'deleted', 'hidden', 'shown', 'protected', 'cleared', 'sorted', 'filtered', 'rowInserted', 'columnInserted'],
+};
 
 /**
  * Cell within a sheet
@@ -481,7 +445,7 @@ export const Cell: Noun = {
   actions: ['set', 'clear', 'format', 'addNote', 'removeNote', 'copy', 'cut', 'paste'],
 
   events: ['changed', 'cleared', 'formatted', 'noteAdded', 'noteRemoved'],
-}
+};
 
 // =============================================================================
 // Document
@@ -600,7 +564,7 @@ export const Document: Noun = {
     'deleted',
     'restored',
   ],
-}
+};
 
 // =============================================================================
 // Presentation
@@ -705,7 +669,7 @@ export const Presentation: Noun = {
     'slidesReordered',
     'themeApplied',
   ],
-}
+};
 
 /**
  * Individual slide within a presentation
@@ -760,33 +724,10 @@ export const Slide: Noun = {
     },
   },
 
-  actions: [
-    'edit',
-    'duplicate',
-    'delete',
-    'hide',
-    'show',
-    'move',
-    'addElement',
-    'removeElement',
-    'setLayout',
-    'setTransition',
-    'addNote',
-  ],
+  actions: ['edit', 'duplicate', 'delete', 'hide', 'show', 'move', 'addElement', 'removeElement', 'setLayout', 'setTransition', 'addNote'],
 
-  events: [
-    'edited',
-    'duplicated',
-    'deleted',
-    'hidden',
-    'shown',
-    'moved',
-    'elementAdded',
-    'elementRemoved',
-    'layoutChanged',
-    'transitionChanged',
-  ],
-}
+  events: ['edited', 'duplicated', 'deleted', 'hidden', 'shown', 'moved', 'elementAdded', 'elementRemoved', 'layoutChanged', 'transitionChanged'],
+};
 
 // =============================================================================
 // Phone / Voice Call
@@ -892,20 +833,7 @@ export const PhoneCall: Noun = {
     },
   },
 
-  actions: [
-    'dial',
-    'answer',
-    'hangup',
-    'hold',
-    'resume',
-    'transfer',
-    'mute',
-    'unmute',
-    'record',
-    'stopRecording',
-    'sendDtmf',
-    'addParticipant',
-  ],
+  actions: ['dial', 'answer', 'hangup', 'hold', 'resume', 'transfer', 'mute', 'unmute', 'record', 'stopRecording', 'sendDtmf', 'addParticipant'],
 
   events: [
     'initiated',
@@ -921,7 +849,7 @@ export const PhoneCall: Noun = {
     'ended',
     'voicemailLeft',
   ],
-}
+};
 
 /**
  * Voicemail message
@@ -973,7 +901,7 @@ export const Voicemail: Noun = {
   actions: ['play', 'markRead', 'markUnread', 'delete', 'transcribe', 'callback'],
 
   events: ['received', 'played', 'read', 'deleted', 'transcribed'],
-}
+};
 
 // =============================================================================
 // Channel / Team Messaging (Slack/Teams/Discord alternative naming)
@@ -1046,28 +974,10 @@ export const Workspace: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'configure',
-    'invite',
-    'remove',
-    'archive',
-    'delete',
-    'createChannel',
-    'setPermissions',
-  ],
+  actions: ['create', 'configure', 'invite', 'remove', 'archive', 'delete', 'createChannel', 'setPermissions'],
 
-  events: [
-    'created',
-    'configured',
-    'memberJoined',
-    'memberLeft',
-    'memberRemoved',
-    'channelCreated',
-    'archived',
-    'deleted',
-  ],
-}
+  events: ['created', 'configured', 'memberJoined', 'memberLeft', 'memberRemoved', 'channelCreated', 'archived', 'deleted'],
+};
 
 /**
  * Channel - A communication channel within a workspace
@@ -1150,22 +1060,7 @@ export const Channel: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'rename',
-    'setTopic',
-    'invite',
-    'remove',
-    'join',
-    'leave',
-    'archive',
-    'unarchive',
-    'delete',
-    'pin',
-    'unpin',
-    'mute',
-    'unmute',
-  ],
+  actions: ['create', 'rename', 'setTopic', 'invite', 'remove', 'join', 'leave', 'archive', 'unarchive', 'delete', 'pin', 'unpin', 'mute', 'unmute'],
 
   events: [
     'created',
@@ -1182,7 +1077,7 @@ export const Channel: Noun = {
     'muted',
     'unmuted',
   ],
-}
+};
 
 /**
  * Message - A message in a channel or direct conversation
@@ -1273,33 +1168,10 @@ export const Message: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'edit',
-    'delete',
-    'react',
-    'unreact',
-    'reply',
-    'pin',
-    'unpin',
-    'share',
-    'bookmark',
-    'report',
-  ],
+  actions: ['send', 'edit', 'delete', 'react', 'unreact', 'reply', 'pin', 'unpin', 'share', 'bookmark', 'report'],
 
-  events: [
-    'sent',
-    'edited',
-    'deleted',
-    'reacted',
-    'unreacted',
-    'replied',
-    'pinned',
-    'unpinned',
-    'shared',
-    'bookmarked',
-  ],
-}
+  events: ['sent', 'edited', 'deleted', 'reacted', 'unreacted', 'replied', 'pinned', 'unpinned', 'shared', 'bookmarked'],
+};
 
 /**
  * Thread - A threaded conversation within a channel
@@ -1349,7 +1221,7 @@ export const Thread: Noun = {
   actions: ['reply', 'subscribe', 'unsubscribe', 'markRead'],
 
   events: ['replied', 'subscribed', 'unsubscribed', 'read'],
-}
+};
 
 /**
  * DirectMessage - Private one-on-one or group conversation
@@ -1397,28 +1269,10 @@ export const DirectMessage: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'archive',
-    'leave',
-    'addParticipant',
-    'removeParticipant',
-    'mute',
-    'unmute',
-    'markRead',
-  ],
+  actions: ['send', 'archive', 'leave', 'addParticipant', 'removeParticipant', 'mute', 'unmute', 'markRead'],
 
-  events: [
-    'messageSent',
-    'archived',
-    'left',
-    'participantAdded',
-    'participantRemoved',
-    'muted',
-    'unmuted',
-    'read',
-  ],
-}
+  events: ['messageSent', 'archived', 'left', 'participantAdded', 'participantRemoved', 'muted', 'unmuted', 'read'],
+};
 
 /**
  * Member - A member of a workspace
@@ -1482,29 +1336,10 @@ export const Member: Noun = {
     },
   },
 
-  actions: [
-    'invite',
-    'remove',
-    'setRole',
-    'setStatus',
-    'setPresence',
-    'mention',
-    'message',
-    'block',
-    'unblock',
-  ],
+  actions: ['invite', 'remove', 'setRole', 'setStatus', 'setPresence', 'mention', 'message', 'block', 'unblock'],
 
-  events: [
-    'joined',
-    'left',
-    'removed',
-    'roleChanged',
-    'statusChanged',
-    'presenceChanged',
-    'blocked',
-    'unblocked',
-  ],
-}
+  events: ['joined', 'left', 'removed', 'roleChanged', 'statusChanged', 'presenceChanged', 'blocked', 'unblocked'],
+};
 
 /**
  * Reaction - An emoji reaction to a message
@@ -1540,7 +1375,7 @@ export const Reaction: Noun = {
   actions: ['add', 'remove'],
 
   events: ['added', 'removed'],
-}
+};
 
 // =============================================================================
 // Supporting Entities
@@ -1586,7 +1421,7 @@ export const Attachment: Noun = {
   actions: ['upload', 'download', 'preview', 'delete', 'share'],
 
   events: ['uploaded', 'downloaded', 'previewed', 'deleted', 'shared'],
-}
+};
 
 /**
  * Contact - A person's contact information
@@ -1642,7 +1477,7 @@ export const Contact: Noun = {
   actions: ['create', 'update', 'delete', 'merge', 'export', 'import'],
 
   events: ['created', 'updated', 'deleted', 'merged', 'exported', 'imported'],
-}
+};
 
 /**
  * Comment - A comment on a document or other entity
@@ -1688,7 +1523,7 @@ export const Comment: Noun = {
   actions: ['create', 'edit', 'delete', 'resolve', 'unresolve', 'reply'],
 
   events: ['created', 'edited', 'deleted', 'resolved', 'unresololved', 'replied'],
-}
+};
 
 /**
  * Revision - A version/revision of a document
@@ -1735,7 +1570,7 @@ export const Revision: Noun = {
   actions: ['view', 'restore', 'compare', 'download'],
 
   events: ['created', 'restored', 'compared'],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1779,7 +1614,7 @@ export const DigitalToolEntities = {
   Contact,
   Comment,
   Revision,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1792,4 +1627,4 @@ export const DigitalToolCategories = {
   phone: ['PhoneCall', 'Voicemail'],
   messaging: ['Workspace', 'Channel', 'Message', 'Thread', 'DirectMessage', 'Member', 'Reaction'],
   shared: ['Attachment', 'Contact'],
-} as const
+} as const;

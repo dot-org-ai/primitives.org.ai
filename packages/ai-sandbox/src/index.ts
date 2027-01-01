@@ -8,14 +8,6 @@
  * @packageDocumentation
  */
 
-export { evaluate, createEvaluator } from './evaluate.js'
+export { evaluate, createEvaluator } from './evaluate.js';
 
-export type {
-  EvaluateOptions,
-  EvaluateResult,
-  LogEntry,
-  TestResults,
-  TestResult,
-  SandboxEnv,
-  SDKConfig
-} from './types.js'
+export type { EvaluateOptions, EvaluateResult, LogEntry, TestResults, TestResult, SandboxEnv, SDKConfig } from './types.js';

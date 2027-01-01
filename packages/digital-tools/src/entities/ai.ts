@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Model
@@ -110,22 +110,10 @@ export const Model: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'deactivate',
-    'test',
-  ],
+  actions: ['create', 'update', 'activate', 'deactivate', 'test'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deactivated',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deactivated', 'deprecated'],
+};
 
 // =============================================================================
 // Prompt
@@ -239,24 +227,10 @@ export const Prompt: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'unpublish',
-    'duplicate',
-    'version',
-    'test',
-  ],
+  actions: ['create', 'update', 'publish', 'unpublish', 'duplicate', 'version', 'test'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'unpublished',
-    'versioned',
-  ],
-}
+  events: ['created', 'updated', 'published', 'unpublished', 'versioned'],
+};
 
 // =============================================================================
 // Completion
@@ -383,20 +357,10 @@ export const Completion: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'cancel',
-    'retry',
-  ],
+  actions: ['create', 'cancel', 'retry'],
 
-  events: [
-    'started',
-    'streamed',
-    'completed',
-    'failed',
-    'cancelled',
-  ],
-}
+  events: ['started', 'streamed', 'completed', 'failed', 'cancelled'],
+};
 
 // =============================================================================
 // AIConversation
@@ -481,22 +445,10 @@ export const AIConversation: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'archive',
-    'delete',
-    'fork',
-  ],
+  actions: ['create', 'update', 'archive', 'delete', 'fork'],
 
-  events: [
-    'created',
-    'updated',
-    'messageAdded',
-    'archived',
-    'deleted',
-  ],
-}
+  events: ['created', 'updated', 'messageAdded', 'archived', 'deleted'],
+};
 
 // =============================================================================
 // Agent
@@ -594,25 +546,10 @@ export const Agent: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'pause',
-    'archive',
-    'duplicate',
-    'invoke',
-  ],
+  actions: ['create', 'update', 'activate', 'pause', 'archive', 'duplicate', 'invoke'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'paused',
-    'archived',
-    'invoked',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'paused', 'archived', 'invoked'],
+};
 
 // =============================================================================
 // Embedding
@@ -682,17 +619,10 @@ export const Embedding: Noun = {
 
   relationships: {},
 
-  actions: [
-    'create',
-    'delete',
-    'search',
-  ],
+  actions: ['create', 'delete', 'search'],
 
-  events: [
-    'created',
-    'deleted',
-  ],
-}
+  events: ['created', 'deleted'],
+};
 
 // =============================================================================
 // FineTune
@@ -796,20 +726,10 @@ export const FineTune: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'cancel',
-  ],
+  actions: ['create', 'cancel'],
 
-  events: [
-    'created',
-    'started',
-    'progressed',
-    'succeeded',
-    'failed',
-    'cancelled',
-  ],
-}
+  events: ['created', 'started', 'progressed', 'succeeded', 'failed', 'cancelled'],
+};
 
 // =============================================================================
 // Exports
@@ -823,7 +743,7 @@ export const AIEntities = {
   Agent,
   Embedding,
   FineTune,
-}
+};
 
 export const AICategories = {
   models: ['Model', 'FineTune'],
@@ -832,4 +752,4 @@ export const AICategories = {
   conversations: ['AIConversation'],
   agents: ['Agent'],
   embeddings: ['Embedding'],
-} as const
+} as const;

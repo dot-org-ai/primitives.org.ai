@@ -24,7 +24,7 @@ import {
   Export,
   Example,
   registry,
-} from './src/index.js'
+} from './src/index.js';
 
 // Example 1: Define an App
 const myApp = App({
@@ -55,7 +55,7 @@ const myApp = App({
     provider: 'clerk',
     protectedRoutes: ['/dashboard', '/profile'],
   }),
-})
+});
 
 // Example 2: Define an API
 const myAPI = API({
@@ -88,7 +88,7 @@ const myAPI = API({
     type: 'bearer',
     header: 'Authorization',
   },
-})
+});
 
 // Example 3: Define Content
 const blogContent = Content({
@@ -113,7 +113,7 @@ const blogContent = Content({
       { from: 'review', to: 'draft', action: 'reject' },
     ],
   }),
-})
+});
 
 // Example 4: Define Data
 const userData = Data({
@@ -129,15 +129,9 @@ const userData = Data({
     role: 'admin | user | guest',
   },
   provider: 'postgres',
-  indexes: [
-    Index('email_idx', ['email'], { unique: true }),
-    Index('role_idx', ['role']),
-  ],
-  validation: [
-    Validate('email', 'email', 'Must be a valid email'),
-    Validate('name', 'required', 'Name is required'),
-  ],
-})
+  indexes: [Index('email_idx', ['email'], { unique: true }), Index('role_idx', ['role'])],
+  validation: [Validate('email', 'email', 'Must be a valid email'), Validate('name', 'required', 'Name is required')],
+});
 
 // Example 5: Define a Dataset
 const movieDataset = Dataset({
@@ -156,7 +150,7 @@ const movieDataset = Dataset({
   size: 1000000,
   license: 'CC-BY-4.0',
   updateFrequency: 'daily',
-})
+});
 
 // Example 6: Define a Site
 const docsSite = Site({
@@ -168,10 +162,7 @@ const docsSite = Site({
   navigation: [
     Nav('Home', '/'),
     Nav('Docs', '/docs', {
-      children: [
-        Nav('Getting Started', '/docs/getting-started'),
-        Nav('API Reference', '/docs/api-reference'),
-      ],
+      children: [Nav('Getting Started', '/docs/getting-started'), Nav('API Reference', '/docs/api-reference')],
     }),
   ],
   seo: SEO({
@@ -179,7 +170,7 @@ const docsSite = Site({
     description: 'Official documentation for My Product',
     keywords: ['docs', 'api', 'reference'],
   }),
-})
+});
 
 // Example 7: Define an MCP Server
 const mcpServer = MCP({
@@ -197,7 +188,7 @@ const mcpServer = MCP({
       path: 'File path to read',
     }),
   ],
-})
+});
 
 // Example 8: Define an SDK
 const mySDK = SDK({
@@ -228,9 +219,18 @@ const users = await client.get('/users')
 console.log(users)`
     ),
   ],
-})
+});
 
 // Access the registry
-console.log('Registered products:', registry.list().map((p) => p.name))
-console.log('Apps:', registry.listByType('app').map((p) => p.name))
-console.log('APIs:', registry.listByType('api').map((p) => p.name))
+console.log(
+  'Registered products:',
+  registry.list().map((p) => p.name)
+);
+console.log(
+  'Apps:',
+  registry.listByType('app').map((p) => p.name)
+);
+console.log(
+  'APIs:',
+  registry.listByType('api').map((p) => p.name)
+);

@@ -13,7 +13,7 @@
 // Site (Deployed web presence with type enumeration)
 // =============================================================================
 
-export { Site, SiteEntities, SiteTypes, type SiteType } from './site.js'
+export { Site, SiteEntities, SiteTypes, type SiteType } from './site.js';
 
 // =============================================================================
 // Message (unified: email, text, chat, direct, voicemail)
@@ -34,7 +34,7 @@ export {
   // Collections
   CommunicationEntities as MessageEntities,
   CommunicationCategories as MessageCategories,
-} from './communication.js'
+} from './communication.js';
 
 // =============================================================================
 // Productivity (Calendar, Tasks, Notes)
@@ -52,7 +52,7 @@ export {
   Bookmark,
   ProductivityEntities,
   ProductivityCategories,
-} from './productivity.js'
+} from './productivity.js';
 
 // =============================================================================
 // Project (Projects, Issues, Sprints, Repositories)
@@ -69,7 +69,7 @@ export {
   Epic,
   ProjectManagementEntities as ProjectEntities,
   ProjectManagementCategories as ProjectCategories,
-} from './project-management.js'
+} from './project-management.js';
 
 // =============================================================================
 // Code (Repositories, PRs, Commits)
@@ -87,7 +87,7 @@ export {
   WorkflowRun,
   DevelopmentEntities as CodeEntities,
   DevelopmentCategories as CodeCategories,
-} from './development.js'
+} from './development.js';
 
 // =============================================================================
 // Sales (Leads, Deals, Accounts)
@@ -105,7 +105,7 @@ export {
   Product as CRMProduct,
   CRMEntities as SalesEntities,
   CRMCategories as SalesCategories,
-} from './crm.js'
+} from './crm.js';
 
 // =============================================================================
 // Finance (Stripe-based: Payments, Billing, Connect, Treasury, Issuing)
@@ -167,7 +167,7 @@ export {
   // Collections
   FinanceEntities,
   FinanceCategories,
-} from './finance.js'
+} from './finance.js';
 
 // =============================================================================
 // Support (Tickets, Conversations, Help)
@@ -184,24 +184,13 @@ export {
   SatisfactionRating,
   SupportEntities,
   SupportCategories,
-} from './support.js'
+} from './support.js';
 
 // =============================================================================
 // Media (Images, Videos, Audio)
 // =============================================================================
 
-export {
-  Image,
-  Video,
-  Audio,
-  Screenshot,
-  Album,
-  MediaLibrary,
-  Transcript,
-  Caption,
-  MediaEntities,
-  MediaCategories,
-} from './media.js'
+export { Image, Video, Audio, Screenshot, Album, MediaLibrary, Transcript, Caption, MediaEntities, MediaCategories } from './media.js';
 
 // =============================================================================
 // Marketing (Campaigns, Audiences, Templates)
@@ -218,7 +207,7 @@ export {
   UTMLink,
   MarketingEntities,
   MarketingCategories,
-} from './marketing.js'
+} from './marketing.js';
 
 // =============================================================================
 // Knowledge (Wiki, Articles, Glossary)
@@ -237,7 +226,7 @@ export {
   Category,
   KnowledgeEntities,
   KnowledgeCategories,
-} from './knowledge.js'
+} from './knowledge.js';
 
 // =============================================================================
 // Commerce (Products, Orders, Carts)
@@ -255,40 +244,19 @@ export {
   Review,
   EcommerceEntities as CommerceEntities,
   EcommerceCategories as CommerceCategories,
-} from './ecommerce.js'
+} from './ecommerce.js';
 
 // =============================================================================
 // Analytics (Reports, Dashboards, Metrics)
 // =============================================================================
 
-export {
-  Report,
-  Dashboard,
-  Widget,
-  Metric,
-  Goal,
-  DataSource,
-  Query,
-  Alert,
-  AnalyticsEntities,
-  AnalyticsCategories,
-} from './analytics.js'
+export { Report, Dashboard, Widget, Metric, Goal, DataSource, Query, Alert, AnalyticsEntities, AnalyticsCategories } from './analytics.js';
 
 // =============================================================================
 // Storage (Files, Folders, Drives)
 // =============================================================================
 
-export {
-  File,
-  Folder,
-  Drive,
-  SharedLink,
-  FileVersion,
-  StorageQuota,
-  Backup,
-  StorageEntities,
-  StorageCategories,
-} from './storage.js'
+export { File, Folder, Drive, SharedLink, FileVersion, StorageQuota, Backup, StorageEntities, StorageCategories } from './storage.js';
 
 // =============================================================================
 // Meeting (Video Conferencing, Webinars)
@@ -310,7 +278,7 @@ export {
   Waitlist,
   VideoConferencingEntities as MeetingEntities,
   VideoConferencingCategories as MeetingCategories,
-} from './video-conferencing.js'
+} from './video-conferencing.js';
 
 // =============================================================================
 // Form (Forms, Surveys, Quizzes)
@@ -328,7 +296,7 @@ export {
   QuizResult,
   FormsEntities as FormEntities,
   FormsCategories as FormCategories,
-} from './forms.js'
+} from './forms.js';
 
 // =============================================================================
 // Signature (E-signatures, DocuSign, DocuSeal)
@@ -344,49 +312,25 @@ export {
   AuditTrail,
   SignatureEntities,
   SignatureCategories,
-} from './signature.js'
+} from './signature.js';
 
 // =============================================================================
 // Document (Word Processing: Google Docs, Word, Markdown)
 // =============================================================================
 
-export {
-  Document,
-  DocumentVersion,
-  DocumentComment,
-  DocumentCollaborator,
-  DocumentEntities,
-  DocumentCategories,
-} from './document.js'
+export { Document, DocumentVersion, DocumentComment, DocumentCollaborator, DocumentEntities, DocumentCategories } from './document.js';
 
 // =============================================================================
 // Spreadsheet (Google Sheets, Excel, CSV)
 // =============================================================================
 
-export {
-  Spreadsheet,
-  Sheet,
-  Cell,
-  Range,
-  Chart,
-  PivotTable,
-  SpreadsheetEntities,
-  SpreadsheetCategories,
-} from './spreadsheet.js'
+export { Spreadsheet, Sheet, Cell, Range, Chart, PivotTable, SpreadsheetEntities, SpreadsheetCategories } from './spreadsheet.js';
 
 // =============================================================================
 // Presentation (Google Slides, PowerPoint, Reveal.js)
 // =============================================================================
 
-export {
-  Presentation,
-  Slide,
-  SlideElement,
-  SpeakerNotes,
-  Animation,
-  PresentationEntities,
-  PresentationCategories,
-} from './presentation.js'
+export { Presentation, Slide, SlideElement, SpeakerNotes, Animation, PresentationEntities, PresentationCategories } from './presentation.js';
 
 // =============================================================================
 // Infrastructure (Firebase, GCP, AWS - Config, Database, Hosting, Functions)
@@ -407,7 +351,7 @@ export {
   StorageObject,
   InfrastructureEntities,
   InfrastructureCategories,
-} from './infrastructure.js'
+} from './infrastructure.js';
 
 // =============================================================================
 // Experiment (Analytics, A/B Testing, Feature Flags)
@@ -426,7 +370,7 @@ export {
   Cohort,
   ExperimentEntities,
   ExperimentCategories,
-} from './experiment.js'
+} from './experiment.js';
 
 // =============================================================================
 // Advertising (Google Ads, Meta Ads, LinkedIn Ads)
@@ -443,7 +387,7 @@ export {
   AdAudience,
   AdvertisingEntities,
   AdvertisingCategories,
-} from './advertising.js'
+} from './advertising.js';
 
 // =============================================================================
 // Video (YouTube, Twitch, Video Platforms)
@@ -460,7 +404,7 @@ export {
   ChannelSubscription,
   VideoEntities,
   VideoCategories,
-} from './video.js'
+} from './video.js';
 
 // =============================================================================
 // Identity (WorkOS, Auth0, SSO, Directory)
@@ -480,7 +424,7 @@ export {
   OrganizationMember,
   IdentityEntities,
   IdentityCategories,
-} from './identity.js'
+} from './identity.js';
 
 // =============================================================================
 // Notification (Push, SMS, Email, In-App)
@@ -498,65 +442,31 @@ export {
   InAppNotification,
   NotificationEntities,
   NotificationCategories,
-} from './notification.js'
+} from './notification.js';
 
 // =============================================================================
 // HR (Employees, Teams, Time Off)
 // =============================================================================
 
-export {
-  Employee,
-  Team,
-  TimeOff,
-  PerformanceReview,
-  Benefit,
-  Payroll,
-  HREntities,
-  HRCategories,
-} from './hr.js'
+export { Employee, Team, TimeOff, PerformanceReview, Benefit, Payroll, HREntities, HRCategories } from './hr.js';
 
 // =============================================================================
 // Recruiting (Jobs, Candidates, Interviews)
 // =============================================================================
 
-export {
-  Job,
-  Candidate,
-  Application,
-  Interview,
-  Offer,
-  RecruitingEntities,
-  RecruitingCategories,
-} from './recruiting.js'
+export { Job, Candidate, Application, Interview, Offer, RecruitingEntities, RecruitingCategories } from './recruiting.js';
 
 // =============================================================================
 // Design (Figma, Sketch, Design Systems)
 // =============================================================================
 
-export {
-  DesignFile,
-  Component,
-  DesignSystem,
-  Style,
-  Prototype,
-  DesignComment,
-  DesignEntities,
-  DesignCategories,
-} from './design.js'
+export { DesignFile, Component, DesignSystem, Style, Prototype, DesignComment, DesignEntities, DesignCategories } from './design.js';
 
 // =============================================================================
 // Shipping (Shipments, Packages, Carriers)
 // =============================================================================
 
-export {
-  Shipment,
-  Package,
-  TrackingEvent,
-  Carrier,
-  Rate,
-  ShippingEntities,
-  ShippingCategories,
-} from './shipping.js'
+export { Shipment, Package, TrackingEvent, Carrier, Rate, ShippingEntities, ShippingCategories } from './shipping.js';
 
 // =============================================================================
 // Automation (Workflows, Triggers, Actions)
@@ -571,63 +481,53 @@ export {
   Integration,
   AutomationEntities,
   AutomationCategories,
-} from './automation.js'
+} from './automation.js';
 
 // =============================================================================
 // AI (Models, Prompts, Completions, Agents)
 // =============================================================================
 
-export {
-  Model,
-  Prompt,
-  Completion,
-  AIConversation,
-  Agent,
-  Embedding,
-  FineTune,
-  AIEntities,
-  AICategories,
-} from './ai.js'
+export { Model, Prompt, Completion, AIConversation, Agent, Embedding, FineTune, AIEntities, AICategories } from './ai.js';
 
 // =============================================================================
 // All Entities Collection
 // =============================================================================
 
 // Site
-import { SiteEntities } from './site.js'
+import { SiteEntities } from './site.js';
 
 // Tool Entities
-import { CommunicationEntities as MessageEntities } from './communication.js'
-import { ProductivityEntities } from './productivity.js'
-import { ProjectManagementEntities as ProjectEntities } from './project-management.js'
-import { DevelopmentEntities as CodeEntities } from './development.js'
-import { CRMEntities as SalesEntities } from './crm.js'
-import { FinanceEntities } from './finance.js'
-import { SupportEntities } from './support.js'
-import { MediaEntities } from './media.js'
-import { MarketingEntities } from './marketing.js'
-import { KnowledgeEntities } from './knowledge.js'
-import { EcommerceEntities as CommerceEntities } from './ecommerce.js'
-import { AnalyticsEntities } from './analytics.js'
-import { StorageEntities } from './storage.js'
-import { VideoConferencingEntities as MeetingEntities } from './video-conferencing.js'
-import { FormsEntities as FormEntities } from './forms.js'
-import { SignatureEntities } from './signature.js'
-import { DocumentEntities } from './document.js'
-import { SpreadsheetEntities } from './spreadsheet.js'
-import { PresentationEntities } from './presentation.js'
-import { InfrastructureEntities } from './infrastructure.js'
-import { ExperimentEntities } from './experiment.js'
-import { AdvertisingEntities } from './advertising.js'
-import { VideoEntities } from './video.js'
-import { IdentityEntities } from './identity.js'
-import { NotificationEntities } from './notification.js'
-import { HREntities } from './hr.js'
-import { RecruitingEntities } from './recruiting.js'
-import { DesignEntities } from './design.js'
-import { ShippingEntities } from './shipping.js'
-import { AutomationEntities } from './automation.js'
-import { AIEntities } from './ai.js'
+import { CommunicationEntities as MessageEntities } from './communication.js';
+import { ProductivityEntities } from './productivity.js';
+import { ProjectManagementEntities as ProjectEntities } from './project-management.js';
+import { DevelopmentEntities as CodeEntities } from './development.js';
+import { CRMEntities as SalesEntities } from './crm.js';
+import { FinanceEntities } from './finance.js';
+import { SupportEntities } from './support.js';
+import { MediaEntities } from './media.js';
+import { MarketingEntities } from './marketing.js';
+import { KnowledgeEntities } from './knowledge.js';
+import { EcommerceEntities as CommerceEntities } from './ecommerce.js';
+import { AnalyticsEntities } from './analytics.js';
+import { StorageEntities } from './storage.js';
+import { VideoConferencingEntities as MeetingEntities } from './video-conferencing.js';
+import { FormsEntities as FormEntities } from './forms.js';
+import { SignatureEntities } from './signature.js';
+import { DocumentEntities } from './document.js';
+import { SpreadsheetEntities } from './spreadsheet.js';
+import { PresentationEntities } from './presentation.js';
+import { InfrastructureEntities } from './infrastructure.js';
+import { ExperimentEntities } from './experiment.js';
+import { AdvertisingEntities } from './advertising.js';
+import { VideoEntities } from './video.js';
+import { IdentityEntities } from './identity.js';
+import { NotificationEntities } from './notification.js';
+import { HREntities } from './hr.js';
+import { RecruitingEntities } from './recruiting.js';
+import { DesignEntities } from './design.js';
+import { ShippingEntities } from './shipping.js';
+import { AutomationEntities } from './automation.js';
+import { AIEntities } from './ai.js';
 
 /**
  * All digital tool entities organized by category (single-word keys)
@@ -668,7 +568,7 @@ export const AllEntities = {
   shipping: ShippingEntities,
   automation: AutomationEntities,
   ai: AIEntities,
-} as const
+} as const;
 
 /**
  * All entity category names (single-word identifiers)
@@ -708,9 +608,9 @@ export const EntityCategories = [
   'shipping',
   'automation',
   'ai',
-] as const
+] as const;
 
-export type EntityCategory = (typeof EntityCategories)[number]
+export type EntityCategory = (typeof EntityCategories)[number];
 
 // =============================================================================
 // Legacy aliases for backwards compatibility
@@ -728,4 +628,4 @@ export {
   InfrastructureEntities as CloudEntities,
   ExperimentEntities as ExperimentationEntities,
   VideoEntities as StreamingEntities,
-}
+};

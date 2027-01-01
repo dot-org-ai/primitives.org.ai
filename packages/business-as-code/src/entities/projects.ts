@@ -1,4 +1,4 @@
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 /**
  * Project Management Entities
@@ -12,8 +12,16 @@ export const Project: Noun = {
   properties: {
     name: { type: 'string', description: 'Project name' },
     description: { type: 'string', description: 'Project description' },
-    type: { type: 'string', description: 'Type of project', examples: ['product', 'internal', 'client', 'research', 'infrastructure', 'migration', 'integration', 'transformation'] },
-    status: { type: 'string', description: 'Project status', examples: ['proposed', 'planning', 'approved', 'active', 'on-hold', 'completed', 'cancelled', 'archived'] },
+    type: {
+      type: 'string',
+      description: 'Type of project',
+      examples: ['product', 'internal', 'client', 'research', 'infrastructure', 'migration', 'integration', 'transformation'],
+    },
+    status: {
+      type: 'string',
+      description: 'Project status',
+      examples: ['proposed', 'planning', 'approved', 'active', 'on-hold', 'completed', 'cancelled', 'archived'],
+    },
     phase: { type: 'string', description: 'Current phase', examples: ['initiation', 'planning', 'execution', 'monitoring', 'closure'] },
     priority: { type: 'string', description: 'Project priority', examples: ['critical', 'high', 'medium', 'low'] },
     methodology: { type: 'string', description: 'Project methodology', examples: ['agile', 'scrum', 'kanban', 'waterfall', 'hybrid', 'lean'] },
@@ -63,8 +71,21 @@ export const Project: Noun = {
     subProjects: { type: 'project[]', description: 'Sub-projects', backref: 'parentProject' },
   },
   actions: ['create', 'update', 'plan', 'approve', 'start', 'pause', 'resume', 'complete', 'cancel', 'archive', 'replan', 'review'],
-  events: ['created', 'updated', 'planned', 'approved', 'started', 'paused', 'resumed', 'completed', 'cancelled', 'archived', 'replanned', 'reviewed'],
-}
+  events: [
+    'created',
+    'updated',
+    'planned',
+    'approved',
+    'started',
+    'paused',
+    'resumed',
+    'completed',
+    'cancelled',
+    'archived',
+    'replanned',
+    'reviewed',
+  ],
+};
 
 export const Task: Noun = {
   singular: 'task',
@@ -73,10 +94,18 @@ export const Task: Noun = {
   properties: {
     name: { type: 'string', description: 'Task name' },
     description: { type: 'string', description: 'Task description' },
-    type: { type: 'string', description: 'Type of task', examples: ['task', 'bug', 'feature', 'improvement', 'research', 'documentation', 'test', 'review', 'deployment'] },
+    type: {
+      type: 'string',
+      description: 'Type of task',
+      examples: ['task', 'bug', 'feature', 'improvement', 'research', 'documentation', 'test', 'review', 'deployment'],
+    },
     status: { type: 'string', description: 'Task status', examples: ['backlog', 'todo', 'in-progress', 'review', 'blocked', 'done', 'cancelled'] },
     priority: { type: 'string', description: 'Task priority', examples: ['critical', 'high', 'medium', 'low'] },
-    resolution: { type: 'string', description: 'Resolution status', examples: ['unresolved', 'fixed', 'wont-fix', 'duplicate', 'cannot-reproduce', 'deferred'] },
+    resolution: {
+      type: 'string',
+      description: 'Resolution status',
+      examples: ['unresolved', 'fixed', 'wont-fix', 'duplicate', 'cannot-reproduce', 'deferred'],
+    },
     estimate: { type: 'number', description: 'Estimated hours/points' },
     timeSpent: { type: 'number', description: 'Time spent' },
     remaining: { type: 'number', description: 'Time remaining' },
@@ -113,8 +142,22 @@ export const Task: Noun = {
     relatedTasks: { type: 'task[]', description: 'Related tasks', backref: 'relatedTasks' },
   },
   actions: ['create', 'update', 'assign', 'start', 'pause', 'resume', 'complete', 'cancel', 'reopen', 'block', 'unblock', 'estimate', 'review'],
-  events: ['created', 'updated', 'assigned', 'started', 'paused', 'resumed', 'completed', 'cancelled', 'reopened', 'blocked', 'unblocked', 'estimated', 'reviewed'],
-}
+  events: [
+    'created',
+    'updated',
+    'assigned',
+    'started',
+    'paused',
+    'resumed',
+    'completed',
+    'cancelled',
+    'reopened',
+    'blocked',
+    'unblocked',
+    'estimated',
+    'reviewed',
+  ],
+};
 
 export const Milestone: Noun = {
   singular: 'milestone',
@@ -123,7 +166,11 @@ export const Milestone: Noun = {
   properties: {
     name: { type: 'string', description: 'Milestone name' },
     description: { type: 'string', description: 'Milestone description' },
-    type: { type: 'string', description: 'Type of milestone', examples: ['phase-gate', 'release', 'delivery', 'review', 'approval', 'launch', 'go-live'] },
+    type: {
+      type: 'string',
+      description: 'Type of milestone',
+      examples: ['phase-gate', 'release', 'delivery', 'review', 'approval', 'launch', 'go-live'],
+    },
     status: { type: 'string', description: 'Milestone status', examples: ['planned', 'in-progress', 'completed', 'delayed', 'at-risk', 'cancelled'] },
     targetDate: { type: 'date', description: 'Target date' },
     actualDate: { type: 'date', description: 'Actual completion date', optional: true },
@@ -149,7 +196,7 @@ export const Milestone: Noun = {
   },
   actions: ['create', 'update', 'start', 'complete', 'delay', 'approve', 'cancel', 'review'],
   events: ['created', 'updated', 'started', 'completed', 'delayed', 'approved', 'cancelled', 'reviewed'],
-}
+};
 
 export const Sprint: Noun = {
   singular: 'sprint',
@@ -192,7 +239,7 @@ export const Sprint: Noun = {
   },
   actions: ['create', 'update', 'plan', 'start', 'complete', 'cancel', 'review', 'retrospect'],
   events: ['created', 'updated', 'planned', 'started', 'completed', 'cancelled', 'reviewed', 'retrospected'],
-}
+};
 
 export const Deliverable: Noun = {
   singular: 'deliverable',
@@ -201,8 +248,16 @@ export const Deliverable: Noun = {
   properties: {
     name: { type: 'string', description: 'Deliverable name' },
     description: { type: 'string', description: 'Deliverable description' },
-    type: { type: 'string', description: 'Type of deliverable', examples: ['document', 'software', 'report', 'design', 'prototype', 'training', 'process', 'artifact'] },
-    status: { type: 'string', description: 'Deliverable status', examples: ['planned', 'in-progress', 'review', 'approved', 'delivered', 'rejected'] },
+    type: {
+      type: 'string',
+      description: 'Type of deliverable',
+      examples: ['document', 'software', 'report', 'design', 'prototype', 'training', 'process', 'artifact'],
+    },
+    status: {
+      type: 'string',
+      description: 'Deliverable status',
+      examples: ['planned', 'in-progress', 'review', 'approved', 'delivered', 'rejected'],
+    },
     format: { type: 'string', description: 'Deliverable format' },
     version: { type: 'string', description: 'Current version' },
     dueDate: { type: 'date', description: 'Due date' },
@@ -229,7 +284,7 @@ export const Deliverable: Noun = {
   },
   actions: ['create', 'update', 'start', 'submit', 'review', 'approve', 'reject', 'revise', 'deliver', 'accept'],
   events: ['created', 'updated', 'started', 'submitted', 'reviewed', 'approved', 'rejected', 'revised', 'delivered', 'accepted'],
-}
+};
 
 export const Epic: Noun = {
   singular: 'epic',
@@ -266,7 +321,7 @@ export const Epic: Noun = {
   },
   actions: ['create', 'update', 'refine', 'start', 'complete', 'cancel', 'split', 'prioritize'],
   events: ['created', 'updated', 'refined', 'started', 'completed', 'cancelled', 'split', 'prioritized'],
-}
+};
 
 export const Story: Noun = {
   singular: 'story',
@@ -305,7 +360,7 @@ export const Story: Noun = {
   },
   actions: ['create', 'update', 'refine', 'estimate', 'assign', 'start', 'complete', 'reject', 'split'],
   events: ['created', 'updated', 'refined', 'estimated', 'assigned', 'started', 'completed', 'rejected', 'split'],
-}
+};
 
 export const Resource: Noun = {
   singular: 'resource',
@@ -343,7 +398,7 @@ export const Resource: Noun = {
   },
   actions: ['create', 'update', 'allocate', 'deallocate', 'reassign', 'book', 'release'],
   events: ['created', 'updated', 'allocated', 'deallocated', 'reassigned', 'booked', 'released'],
-}
+};
 
 // Export all project entities
 export const ProjectEntities = {
@@ -355,6 +410,6 @@ export const ProjectEntities = {
   Epic,
   Story,
   Resource,
-}
+};
 
-export default ProjectEntities
+export default ProjectEntities;

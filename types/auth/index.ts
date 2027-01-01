@@ -8,16 +8,7 @@
  * @module auth
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Enums & Status Types
@@ -26,7 +17,7 @@ import type {
 /**
  * User account status.
  */
-export type UserStatus = 'active' | 'inactive' | 'suspended' | 'pending_verification' | 'deleted'
+export type UserStatus = 'active' | 'inactive' | 'suspended' | 'pending_verification' | 'deleted';
 
 /**
  * Identity provider types.
@@ -44,47 +35,47 @@ export type IdentityProvider =
   | 'oidc'
   | 'okta'
   | 'auth0'
-  | 'custom'
+  | 'custom';
 
 /**
  * Session status.
  */
-export type SessionStatus = 'active' | 'expired' | 'revoked' | 'logged_out'
+export type SessionStatus = 'active' | 'expired' | 'revoked' | 'logged_out';
 
 /**
  * Token type.
  */
-export type TokenType = 'access' | 'refresh' | 'id' | 'verification' | 'reset' | 'invite'
+export type TokenType = 'access' | 'refresh' | 'id' | 'verification' | 'reset' | 'invite';
 
 /**
  * Role type.
  */
-export type RoleType = 'system' | 'organization' | 'custom'
+export type RoleType = 'system' | 'organization' | 'custom';
 
 /**
  * Permission scope.
  */
-export type PermissionScope = 'global' | 'organization' | 'project' | 'resource'
+export type PermissionScope = 'global' | 'organization' | 'project' | 'resource';
 
 /**
  * MFA type.
  */
-export type MFAType = 'totp' | 'sms' | 'email' | 'webauthn' | 'backup_codes'
+export type MFAType = 'totp' | 'sms' | 'email' | 'webauthn' | 'backup_codes';
 
 /**
  * MFA status.
  */
-export type MFAStatus = 'enabled' | 'disabled' | 'pending_setup' | 'suspended'
+export type MFAStatus = 'enabled' | 'disabled' | 'pending_setup' | 'suspended';
 
 /**
  * Invitation status.
  */
-export type InvitationStatus = 'pending' | 'accepted' | 'expired' | 'revoked'
+export type InvitationStatus = 'pending' | 'accepted' | 'expired' | 'revoked';
 
 /**
  * Login attempt result.
  */
-export type LoginResult = 'success' | 'failed' | 'locked' | 'mfa_required' | 'suspended'
+export type LoginResult = 'success' | 'failed' | 'locked' | 'mfa_required' | 'suspended';
 
 // =============================================================================
 // User
@@ -115,88 +106,88 @@ export type LoginResult = 'success' | 'failed' | 'locked' | 'mfa_required' | 'su
  */
 export interface User {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Primary email address */
-  email: string
+  email: string;
 
   /** Email verification status */
-  emailVerified: boolean
+  emailVerified: boolean;
 
   /** Username (if applicable) */
-  username?: string
+  username?: string;
 
   /** Display name */
-  displayName?: string
+  displayName?: string;
 
   /** First name */
-  firstName?: string
+  firstName?: string;
 
   /** Last name */
-  lastName?: string
+  lastName?: string;
 
   /** Avatar/profile picture URL */
-  avatarUrl?: string
+  avatarUrl?: string;
 
   /** Phone number */
-  phone?: string
+  phone?: string;
 
   /** Phone verification status */
-  phoneVerified?: boolean
+  phoneVerified?: boolean;
 
   /** User status */
-  status: UserStatus
+  status: UserStatus;
 
   /** Preferred locale */
-  locale?: string
+  locale?: string;
 
   /** Timezone */
-  timezone?: string
+  timezone?: string;
 
   /** Last login timestamp */
-  lastLoginAt?: Date
+  lastLoginAt?: Date;
 
   /** Last password change timestamp */
-  lastPasswordChangeAt?: Date
+  lastPasswordChangeAt?: Date;
 
   /** Failed login attempts count */
-  failedLoginAttempts?: number
+  failedLoginAttempts?: number;
 
   /** Account locked until */
-  lockedUntil?: Date
+  lockedUntil?: Date;
 
   /** Terms accepted timestamp */
-  termsAcceptedAt?: Date
+  termsAcceptedAt?: Date;
 
   /** Privacy policy accepted timestamp */
-  privacyAcceptedAt?: Date
+  privacyAcceptedAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    firebase?: string
-    cognito?: string
-    supabase?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    firebase?: string;
+    cognito?: string;
+    supabase?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 
   /** Deletion timestamp (soft delete) */
-  deletedAt?: Date
+  deletedAt?: Date;
 }
 
-export type UserInput = Input<User>
-export type UserOutput = Output<User>
+export type UserInput = Input<User>;
+export type UserOutput = Output<User>;
 
 // =============================================================================
 // Identity
@@ -222,55 +213,55 @@ export type UserOutput = Output<User>
  */
 export interface Identity {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID this identity belongs to */
-  userId: string
+  userId: string;
 
   /** Identity provider */
-  provider: IdentityProvider
+  provider: IdentityProvider;
 
   /** Provider-specific user ID */
-  providerId: string
+  providerId: string;
 
   /** Email from provider */
-  providerEmail?: string
+  providerEmail?: string;
 
   /** Provider-specific data */
-  providerData?: Record<string, unknown>
+  providerData?: Record<string, unknown>;
 
   /** Access token (if stored) */
-  accessToken?: string
+  accessToken?: string;
 
   /** Refresh token (if stored) */
-  refreshToken?: string
+  refreshToken?: string;
 
   /** Token expiry */
-  tokenExpiresAt?: Date
+  tokenExpiresAt?: Date;
 
   /** Last used timestamp */
-  lastUsedAt?: Date
+  lastUsedAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type IdentityInput = Input<Identity>
-export type IdentityOutput = Output<Identity>
+export type IdentityInput = Input<Identity>;
+export type IdentityOutput = Output<Identity>;
 
 // =============================================================================
 // Credential
@@ -295,49 +286,49 @@ export type IdentityOutput = Output<Identity>
  */
 export interface Credential {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID this credential belongs to */
-  userId: string
+  userId: string;
 
   /** Credential type */
-  type: 'password' | 'pin' | 'passkey' | 'custom'
+  type: 'password' | 'pin' | 'passkey' | 'custom';
 
   /** Hashed password/credential */
-  hashedPassword?: string
+  hashedPassword?: string;
 
   /** Hashing algorithm used */
-  algorithm?: 'bcrypt' | 'argon2' | 'scrypt' | 'pbkdf2'
+  algorithm?: 'bcrypt' | 'argon2' | 'scrypt' | 'pbkdf2';
 
   /** Salt (if not included in hash) */
-  salt?: string
+  salt?: string;
 
   /** Iterations (for algorithms that use it) */
-  iterations?: number
+  iterations?: number;
 
   /** Previous passwords (hashed) */
-  passwordHistory?: string[]
+  passwordHistory?: string[];
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CredentialInput = Input<Credential>
-export type CredentialOutput = Output<Credential>
+export type CredentialInput = Input<Credential>;
+export type CredentialOutput = Output<Credential>;
 
 // =============================================================================
 // Session
@@ -364,67 +355,67 @@ export type CredentialOutput = Output<Credential>
  */
 export interface Session {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Session status */
-  status: SessionStatus
+  status: SessionStatus;
 
   /** Device ID (if tracked) */
-  deviceId?: string
+  deviceId?: string;
 
   /** IP address */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent string */
-  userAgent?: string
+  userAgent?: string;
 
   /** Geo location */
   location?: {
-    country?: string
-    region?: string
-    city?: string
-    latitude?: number
-    longitude?: number
-  }
+    country?: string;
+    region?: string;
+    city?: string;
+    latitude?: number;
+    longitude?: number;
+  };
 
   /** Session expiry */
-  expiresAt: Date
+  expiresAt: Date;
 
   /** Last activity timestamp */
-  lastActivityAt: Date
+  lastActivityAt: Date;
 
   /** Logout timestamp */
-  loggedOutAt?: Date
+  loggedOutAt?: Date;
 
   /** Revocation reason */
-  revocationReason?: string
+  revocationReason?: string;
 
   /** Remember me flag */
-  rememberMe?: boolean
+  rememberMe?: boolean;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SessionInput = Input<Session>
-export type SessionOutput = Output<Session>
+export type SessionInput = Input<Session>;
+export type SessionOutput = Output<Session>;
 
 // =============================================================================
 // Token
@@ -449,64 +440,64 @@ export type SessionOutput = Output<Session>
  */
 export interface Token {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID (if user-specific) */
-  userId?: string
+  userId?: string;
 
   /** Token type */
-  type: TokenType
+  type: TokenType;
 
   /** Token string (hashed in storage) */
-  token: string
+  token: string;
 
   /** Token scopes */
-  scopes?: string[]
+  scopes?: string[];
 
   /** Related session ID */
-  sessionId?: string
+  sessionId?: string;
 
   /** Token expiry */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Used/redeemed timestamp */
-  usedAt?: Date
+  usedAt?: Date;
 
   /** Revoked flag */
-  revoked?: boolean
+  revoked?: boolean;
 
   /** Revocation timestamp */
-  revokedAt?: Date
+  revokedAt?: Date;
 
   /** Revocation reason */
-  revocationReason?: string
+  revocationReason?: string;
 
   /** IP address of creation */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent of creation */
-  userAgent?: string
+  userAgent?: string;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TokenInput = Input<Token>
-export type TokenOutput = Output<Token>
+export type TokenInput = Input<Token>;
+export type TokenOutput = Output<Token>;
 
 // =============================================================================
 // APIKey
@@ -532,73 +523,73 @@ export type TokenOutput = Output<Token>
  */
 export interface APIKey {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID who owns this key */
-  userId: string
+  userId: string;
 
   /** Organization ID (if org-scoped) */
-  organizationId?: string
+  organizationId?: string;
 
   /** Key name/description */
-  name: string
+  name: string;
 
   /** API key string (hashed in storage) */
-  key: string
+  key: string;
 
   /** Prefix for display (e.g., 'sk_live_') */
-  prefix?: string
+  prefix?: string;
 
   /** Last 4 characters for display */
-  last4?: string
+  last4?: string;
 
   /** Key scopes/permissions */
-  scopes?: string[]
+  scopes?: string[];
 
   /** Rate limit (requests per minute) */
-  rateLimit?: number
+  rateLimit?: number;
 
   /** Allowed IP addresses */
-  allowedIPs?: string[]
+  allowedIPs?: string[];
 
   /** Last used timestamp */
-  lastUsedAt?: Date
+  lastUsedAt?: Date;
 
   /** Usage count */
-  usageCount?: number
+  usageCount?: number;
 
   /** Expiry date */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Revoked flag */
-  revoked?: boolean
+  revoked?: boolean;
 
   /** Revocation timestamp */
-  revokedAt?: Date
+  revokedAt?: Date;
 
   /** Revocation reason */
-  revocationReason?: string
+  revocationReason?: string;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type APIKeyInput = Input<APIKey>
-export type APIKeyOutput = Output<APIKey>
+export type APIKeyInput = Input<APIKey>;
+export type APIKeyOutput = Output<APIKey>;
 
 // =============================================================================
 // OAuth2Client
@@ -624,76 +615,76 @@ export type APIKeyOutput = Output<APIKey>
  */
 export interface OAuth2Client {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** OAuth2 client ID */
-  clientId: string
+  clientId: string;
 
   /** Client secret (hashed) */
-  clientSecret?: string
+  clientSecret?: string;
 
   /** Client name */
-  name: string
+  name: string;
 
   /** Client description */
-  description?: string
+  description?: string;
 
   /** Logo URL */
-  logoUrl?: string
+  logoUrl?: string;
 
   /** Homepage URL */
-  homepageUrl?: string
+  homepageUrl?: string;
 
   /** Privacy policy URL */
-  privacyUrl?: string
+  privacyUrl?: string;
 
   /** Terms of service URL */
-  termsUrl?: string
+  termsUrl?: string;
 
   /** Owner user ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Owner organization ID */
-  ownerOrganizationId?: string
+  ownerOrganizationId?: string;
 
   /** Redirect URIs */
-  redirectUris: string[]
+  redirectUris: string[];
 
   /** Allowed grant types */
-  grantTypes: Array<'authorization_code' | 'implicit' | 'password' | 'client_credentials' | 'refresh_token'>
+  grantTypes: Array<'authorization_code' | 'implicit' | 'password' | 'client_credentials' | 'refresh_token'>;
 
   /** Allowed scopes */
-  scopes: string[]
+  scopes: string[];
 
   /** Client type */
-  clientType?: 'public' | 'confidential'
+  clientType?: 'public' | 'confidential';
 
   /** Trusted/first-party flag */
-  trusted?: boolean
+  trusted?: boolean;
 
   /** Active/enabled status */
-  active?: boolean
+  active?: boolean;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type OAuth2ClientInput = Input<OAuth2Client>
-export type OAuth2ClientOutput = Output<OAuth2Client>
+export type OAuth2ClientInput = Input<OAuth2Client>;
+export type OAuth2ClientOutput = Output<OAuth2Client>;
 
 // =============================================================================
 // OAuth2Grant
@@ -718,58 +709,58 @@ export type OAuth2ClientOutput = Output<OAuth2Client>
  */
 export interface OAuth2Grant {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID who granted authorization */
-  userId: string
+  userId: string;
 
   /** OAuth2 client ID */
-  clientId: string
+  clientId: string;
 
   /** Granted scopes */
-  scopes: string[]
+  scopes: string[];
 
   /** Authorization code (if using code flow) */
-  authorizationCode?: string
+  authorizationCode?: string;
 
   /** Code challenge (PKCE) */
-  codeChallenge?: string
+  codeChallenge?: string;
 
   /** Code challenge method */
-  codeChallengeMethod?: 'plain' | 'S256'
+  codeChallengeMethod?: 'plain' | 'S256';
 
   /** Redirect URI used */
-  redirectUri?: string
+  redirectUri?: string;
 
   /** Grant status */
-  status: 'active' | 'revoked' | 'expired'
+  status: 'active' | 'revoked' | 'expired';
 
   /** Grant expiry */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Revoked timestamp */
-  revokedAt?: Date
+  revokedAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type OAuth2GrantInput = Input<OAuth2Grant>
-export type OAuth2GrantOutput = Output<OAuth2Grant>
+export type OAuth2GrantInput = Input<OAuth2Grant>;
+export type OAuth2GrantOutput = Output<OAuth2Grant>;
 
 // =============================================================================
 // OAuth2Token
@@ -796,55 +787,55 @@ export type OAuth2GrantOutput = Output<OAuth2Grant>
  */
 export interface OAuth2Token {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Related grant ID */
-  grantId: string
+  grantId: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Client ID */
-  clientId: string
+  clientId: string;
 
   /** Token type */
-  type: 'access' | 'refresh'
+  type: 'access' | 'refresh';
 
   /** Token string (hashed in storage) */
-  token: string
+  token: string;
 
   /** Token scopes */
-  scopes: string[]
+  scopes: string[];
 
   /** Token expiry */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Revoked flag */
-  revoked?: boolean
+  revoked?: boolean;
 
   /** Revocation timestamp */
-  revokedAt?: Date
+  revokedAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type OAuth2TokenInput = Input<OAuth2Token>
-export type OAuth2TokenOutput = Output<OAuth2Token>
+export type OAuth2TokenInput = Input<OAuth2Token>;
+export type OAuth2TokenOutput = Output<OAuth2Token>;
 
 // =============================================================================
 // Role
@@ -869,55 +860,55 @@ export type OAuth2TokenOutput = Output<OAuth2Token>
  */
 export interface Role {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Role name (slug) */
-  name: string
+  name: string;
 
   /** Display name */
-  displayName: string
+  displayName: string;
 
   /** Role description */
-  description?: string
+  description?: string;
 
   /** Role type */
-  type: RoleType
+  type: RoleType;
 
   /** Organization ID (if org-scoped) */
-  organizationId?: string
+  organizationId?: string;
 
   /** Permission IDs or names */
-  permissions?: string[]
+  permissions?: string[];
 
   /** Inherits from role IDs */
-  inheritsFrom?: string[]
+  inheritsFrom?: string[];
 
   /** System/protected flag */
-  system?: boolean
+  system?: boolean;
 
   /** Active flag */
-  active?: boolean
+  active?: boolean;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type RoleInput = Input<Role>
-export type RoleOutput = Output<Role>
+export type RoleInput = Input<Role>;
+export type RoleOutput = Output<Role>;
 
 // =============================================================================
 // Permission
@@ -943,49 +934,49 @@ export type RoleOutput = Output<Role>
  */
 export interface Permission {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Permission name (e.g., 'read:users') */
-  name: string
+  name: string;
 
   /** Display name */
-  displayName: string
+  displayName: string;
 
   /** Permission description */
-  description?: string
+  description?: string;
 
   /** Permission scope */
-  scope: PermissionScope
+  scope: PermissionScope;
 
   /** Resource type */
-  resource?: string
+  resource?: string;
 
   /** Action/operation */
-  action?: string
+  action?: string;
 
   /** System/protected flag */
-  system?: boolean
+  system?: boolean;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PermissionInput = Input<Permission>
-export type PermissionOutput = Output<Permission>
+export type PermissionInput = Input<Permission>;
+export type PermissionOutput = Output<Permission>;
 
 // =============================================================================
 // RoleAssignment
@@ -1008,55 +999,55 @@ export type PermissionOutput = Output<Permission>
  */
 export interface RoleAssignment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Role ID */
-  roleId: string
+  roleId: string;
 
   /** Assignment scope */
-  scope?: 'global' | 'organization' | 'project' | 'resource'
+  scope?: 'global' | 'organization' | 'project' | 'resource';
 
   /** Organization ID (if org-scoped) */
-  organizationId?: string
+  organizationId?: string;
 
   /** Project ID (if project-scoped) */
-  projectId?: string
+  projectId?: string;
 
   /** Resource ID (if resource-scoped) */
-  resourceId?: string
+  resourceId?: string;
 
   /** Resource type (if resource-scoped) */
-  resourceType?: string
+  resourceType?: string;
 
   /** Granted by user ID */
-  grantedBy?: string
+  grantedBy?: string;
 
   /** Assignment expiry */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type RoleAssignmentInput = Input<RoleAssignment>
-export type RoleAssignmentOutput = Output<RoleAssignment>
+export type RoleAssignmentInput = Input<RoleAssignment>;
+export type RoleAssignmentOutput = Output<RoleAssignment>;
 
 // =============================================================================
 // Policy
@@ -1083,55 +1074,55 @@ export type RoleAssignmentOutput = Output<RoleAssignment>
  */
 export interface Policy {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Policy name */
-  name: string
+  name: string;
 
   /** Display name */
-  displayName: string
+  displayName: string;
 
   /** Policy description */
-  description?: string
+  description?: string;
 
   /** Effect (allow or deny) */
-  effect: 'allow' | 'deny'
+  effect: 'allow' | 'deny';
 
   /** Actions/permissions */
-  actions: string[]
+  actions: string[];
 
   /** Resources */
-  resources: string[]
+  resources: string[];
 
   /** Conditions (IAM-style) */
-  conditions?: Record<string, unknown>
+  conditions?: Record<string, unknown>;
 
   /** Priority (for conflict resolution) */
-  priority?: number
+  priority?: number;
 
   /** Active flag */
-  active?: boolean
+  active?: boolean;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PolicyInput = Input<Policy>
-export type PolicyOutput = Output<Policy>
+export type PolicyInput = Input<Policy>;
+export type PolicyOutput = Output<Policy>;
 
 // =============================================================================
 // PolicyBinding
@@ -1154,43 +1145,43 @@ export type PolicyOutput = Output<Policy>
  */
 export interface PolicyBinding {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Policy ID */
-  policyId: string
+  policyId: string;
 
   /** Principal type */
-  principalType: 'user' | 'group' | 'role' | 'service_account'
+  principalType: 'user' | 'group' | 'role' | 'service_account';
 
   /** Principal ID */
-  principalId: string
+  principalId: string;
 
   /** Organization ID (if org-scoped) */
-  organizationId?: string
+  organizationId?: string;
 
   /** Binding expiry */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PolicyBindingInput = Input<PolicyBinding>
-export type PolicyBindingOutput = Output<PolicyBinding>
+export type PolicyBindingInput = Input<PolicyBinding>;
+export type PolicyBindingOutput = Output<PolicyBinding>;
 
 // =============================================================================
 // Group
@@ -1214,52 +1205,52 @@ export type PolicyBindingOutput = Output<PolicyBinding>
  */
 export interface Group {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Group name (slug) */
-  name: string
+  name: string;
 
   /** Display name */
-  displayName: string
+  displayName: string;
 
   /** Group description */
-  description?: string
+  description?: string;
 
   /** Organization ID (if org-scoped) */
-  organizationId?: string
+  organizationId?: string;
 
   /** Parent group ID */
-  parentGroupId?: string
+  parentGroupId?: string;
 
   /** Member count */
-  memberCount?: number
+  memberCount?: number;
 
   /** Role IDs assigned to group */
-  roleIds?: string[]
+  roleIds?: string[];
 
   /** Active flag */
-  active?: boolean
+  active?: boolean;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type GroupInput = Input<Group>
-export type GroupOutput = Output<Group>
+export type GroupInput = Input<Group>;
+export type GroupOutput = Output<Group>;
 
 // =============================================================================
 // GroupMembership
@@ -1282,43 +1273,43 @@ export type GroupOutput = Output<Group>
  */
 export interface GroupMembership {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Group ID */
-  groupId: string
+  groupId: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Role in group */
-  role?: 'owner' | 'admin' | 'member'
+  role?: 'owner' | 'admin' | 'member';
 
   /** Joined timestamp */
-  joinedAt?: Date
+  joinedAt?: Date;
 
   /** Added by user ID */
-  addedBy?: string
+  addedBy?: string;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type GroupMembershipInput = Input<GroupMembership>
-export type GroupMembershipOutput = Output<GroupMembership>
+export type GroupMembershipInput = Input<GroupMembership>;
+export type GroupMembershipOutput = Output<GroupMembership>;
 
 // =============================================================================
 // Organization
@@ -1344,73 +1335,73 @@ export type GroupMembershipOutput = Output<GroupMembership>
  */
 export interface Organization {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Organization name */
-  name: string
+  name: string;
 
   /** Organization slug */
-  slug: string
+  slug: string;
 
   /** Display name */
-  displayName?: string
+  displayName?: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Logo URL */
-  logoUrl?: string
+  logoUrl?: string;
 
   /** Website URL */
-  websiteUrl?: string
+  websiteUrl?: string;
 
   /** Primary domain */
-  domain?: string
+  domain?: string;
 
   /** Verified domains */
-  verifiedDomains?: string[]
+  verifiedDomains?: string[];
 
   /** Organization status */
-  status?: 'active' | 'suspended' | 'deleted'
+  status?: 'active' | 'suspended' | 'deleted';
 
   /** Subscription plan */
-  plan?: string
+  plan?: string;
 
   /** Member count */
-  memberCount?: number
+  memberCount?: number;
 
   /** Settings */
   settings?: {
-    allowSignup?: boolean
-    requireEmailVerification?: boolean
-    requireMFA?: boolean
-    sessionTimeout?: number
-    [key: string]: unknown
-  }
+    allowSignup?: boolean;
+    requireEmailVerification?: boolean;
+    requireMFA?: boolean;
+    sessionTimeout?: number;
+    [key: string]: unknown;
+  };
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 
   /** Deletion timestamp (soft delete) */
-  deletedAt?: Date
+  deletedAt?: Date;
 }
 
-export type OrganizationInput = Input<Organization>
-export type OrganizationOutput = Output<Organization>
+export type OrganizationInput = Input<Organization>;
+export type OrganizationOutput = Output<Organization>;
 
 // =============================================================================
 // OrganizationMember
@@ -1434,49 +1425,49 @@ export type OrganizationOutput = Output<Organization>
  */
 export interface OrganizationMember {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Organization ID */
-  organizationId: string
+  organizationId: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Role in organization */
-  role: 'owner' | 'admin' | 'member' | 'billing' | 'guest'
+  role: 'owner' | 'admin' | 'member' | 'billing' | 'guest';
 
   /** Joined timestamp */
-  joinedAt?: Date
+  joinedAt?: Date;
 
   /** Invited by user ID */
-  invitedBy?: string
+  invitedBy?: string;
 
   /** Invitation ID */
-  invitationId?: string
+  invitationId?: string;
 
   /** Active status */
-  active?: boolean
+  active?: boolean;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type OrganizationMemberInput = Input<OrganizationMember>
-export type OrganizationMemberOutput = Output<OrganizationMember>
+export type OrganizationMemberInput = Input<OrganizationMember>;
+export type OrganizationMemberOutput = Output<OrganizationMember>;
 
 // =============================================================================
 // Invitation
@@ -1502,70 +1493,70 @@ export type OrganizationMemberOutput = Output<OrganizationMember>
  */
 export interface Invitation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Email address invited */
-  email: string
+  email: string;
 
   /** Organization ID (if org invitation) */
-  organizationId?: string
+  organizationId?: string;
 
   /** Group ID (if group invitation) */
-  groupId?: string
+  groupId?: string;
 
   /** Role to assign */
-  role?: string
+  role?: string;
 
   /** Invitation status */
-  status: InvitationStatus
+  status: InvitationStatus;
 
   /** Invited by user ID */
-  invitedBy?: string
+  invitedBy?: string;
 
   /** Invitation token */
-  token?: string
+  token?: string;
 
   /** Accepted by user ID */
-  acceptedBy?: string
+  acceptedBy?: string;
 
   /** Accepted timestamp */
-  acceptedAt?: Date
+  acceptedAt?: Date;
 
   /** Expiry timestamp */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Revoked by user ID */
-  revokedBy?: string
+  revokedBy?: string;
 
   /** Revoked timestamp */
-  revokedAt?: Date
+  revokedAt?: Date;
 
   /** Revocation reason */
-  revocationReason?: string
+  revocationReason?: string;
 
   /** Custom message */
-  message?: string
+  message?: string;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type InvitationInput = Input<Invitation>
-export type InvitationOutput = Output<Invitation>
+export type InvitationInput = Input<Invitation>;
+export type InvitationOutput = Output<Invitation>;
 
 // =============================================================================
 // MFA
@@ -1591,67 +1582,67 @@ export type InvitationOutput = Output<Invitation>
  */
 export interface MFA {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** MFA type */
-  type: MFAType
+  type: MFAType;
 
   /** MFA status */
-  status: MFAStatus
+  status: MFAStatus;
 
   /** Device/method name */
-  name?: string
+  name?: string;
 
   /** TOTP secret (encrypted) */
-  secret?: string
+  secret?: string;
 
   /** Phone number (for SMS) */
-  phone?: string
+  phone?: string;
 
   /** Email (for email MFA) */
-  email?: string
+  email?: string;
 
   /** WebAuthn credential ID */
-  credentialId?: string
+  credentialId?: string;
 
   /** WebAuthn public key */
-  publicKey?: string
+  publicKey?: string;
 
   /** Backup codes (encrypted) */
-  backupCodes?: string[]
+  backupCodes?: string[];
 
   /** Last used timestamp */
-  lastUsedAt?: Date
+  lastUsedAt?: Date;
 
   /** Primary/default flag */
-  primary?: boolean
+  primary?: boolean;
 
   /** Verified timestamp */
-  verifiedAt?: Date
+  verifiedAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MFAInput = Input<MFA>
-export type MFAOutput = Output<MFA>
+export type MFAInput = Input<MFA>;
+export type MFAOutput = Output<MFA>;
 
 // =============================================================================
 // MFAChallenge
@@ -1676,61 +1667,61 @@ export type MFAOutput = Output<MFA>
  */
 export interface MFAChallenge {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** MFA configuration ID */
-  mfaId: string
+  mfaId: string;
 
   /** Challenge type */
-  type: MFAType
+  type: MFAType;
 
   /** Challenge status */
-  status: 'pending' | 'verified' | 'failed' | 'expired'
+  status: 'pending' | 'verified' | 'failed' | 'expired';
 
   /** Session ID being verified */
-  sessionId?: string
+  sessionId?: string;
 
   /** Challenge code (for SMS/email) */
-  code?: string
+  code?: string;
 
   /** Challenge data (for WebAuthn) */
-  challengeData?: string
+  challengeData?: string;
 
   /** Attempts count */
-  attempts?: number
+  attempts?: number;
 
   /** Max attempts allowed */
-  maxAttempts?: number
+  maxAttempts?: number;
 
   /** Verified timestamp */
-  verifiedAt?: Date
+  verifiedAt?: Date;
 
   /** Expiry timestamp */
-  expiresAt: Date
+  expiresAt: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type MFAChallengeInput = Input<MFAChallenge>
-export type MFAChallengeOutput = Output<MFAChallenge>
+export type MFAChallengeInput = Input<MFAChallenge>;
+export type MFAChallengeOutput = Output<MFAChallenge>;
 
 // =============================================================================
 // RecoveryCode
@@ -1753,43 +1744,43 @@ export type MFAChallengeOutput = Output<MFAChallenge>
  */
 export interface RecoveryCode {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Recovery code (hashed) */
-  code: string
+  code: string;
 
   /** Used flag */
-  used: boolean
+  used: boolean;
 
   /** Used timestamp */
-  usedAt?: Date
+  usedAt?: Date;
 
   /** Used from IP */
-  usedFromIp?: string
+  usedFromIp?: string;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type RecoveryCodeInput = Input<RecoveryCode>
-export type RecoveryCodeOutput = Output<RecoveryCode>
+export type RecoveryCodeInput = Input<RecoveryCode>;
+export type RecoveryCodeOutput = Output<RecoveryCode>;
 
 // =============================================================================
 // PasswordReset
@@ -1813,52 +1804,52 @@ export type RecoveryCodeOutput = Output<RecoveryCode>
  */
 export interface PasswordReset {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Email address */
-  email: string
+  email: string;
 
   /** Reset token (hashed) */
-  token: string
+  token: string;
 
   /** Used flag */
-  used: boolean
+  used: boolean;
 
   /** Used timestamp */
-  usedAt?: Date
+  usedAt?: Date;
 
   /** Expiry timestamp */
-  expiresAt: Date
+  expiresAt: Date;
 
   /** IP address of request */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent of request */
-  userAgent?: string
+  userAgent?: string;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PasswordResetInput = Input<PasswordReset>
-export type PasswordResetOutput = Output<PasswordReset>
+export type PasswordResetInput = Input<PasswordReset>;
+export type PasswordResetOutput = Output<PasswordReset>;
 
 // =============================================================================
 // EmailVerification
@@ -1883,52 +1874,52 @@ export type PasswordResetOutput = Output<PasswordReset>
  */
 export interface EmailVerification {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Email address to verify */
-  email: string
+  email: string;
 
   /** Verification token (hashed) */
-  token: string
+  token: string;
 
   /** Verified flag */
-  verified: boolean
+  verified: boolean;
 
   /** Verified timestamp */
-  verifiedAt?: Date
+  verifiedAt?: Date;
 
   /** Expiry timestamp */
-  expiresAt: Date
+  expiresAt: Date;
 
   /** IP address of verification */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent of verification */
-  userAgent?: string
+  userAgent?: string;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type EmailVerificationInput = Input<EmailVerification>
-export type EmailVerificationOutput = Output<EmailVerification>
+export type EmailVerificationInput = Input<EmailVerification>;
+export type EmailVerificationOutput = Output<EmailVerification>;
 
 // =============================================================================
 // AuditLog
@@ -1955,81 +1946,81 @@ export type EmailVerificationOutput = Output<EmailVerification>
  */
 export interface AuditLog {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID performing action */
-  userId?: string
+  userId?: string;
 
   /** Organization ID */
-  organizationId?: string
+  organizationId?: string;
 
   /** Action performed */
-  action: string
+  action: string;
 
   /** Resource type */
-  resource?: string
+  resource?: string;
 
   /** Resource ID */
-  resourceId?: string
+  resourceId?: string;
 
   /** Action result */
-  result: 'success' | 'failure' | 'error'
+  result: 'success' | 'failure' | 'error';
 
   /** Error message (if failed) */
-  errorMessage?: string
+  errorMessage?: string;
 
   /** IP address */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent */
-  userAgent?: string
+  userAgent?: string;
 
   /** Geo location */
   location?: {
-    country?: string
-    region?: string
-    city?: string
-  }
+    country?: string;
+    region?: string;
+    city?: string;
+  };
 
   /** Request details */
   request?: {
-    method?: string
-    path?: string
-    query?: Record<string, unknown>
-  }
+    method?: string;
+    path?: string;
+    query?: Record<string, unknown>;
+  };
 
   /** Response details */
   response?: {
-    status?: number
-    duration?: number
-  }
+    status?: number;
+    duration?: number;
+  };
 
   /** Changes made (before/after) */
   changes?: {
-    before?: Record<string, unknown>
-    after?: Record<string, unknown>
-  }
+    before?: Record<string, unknown>;
+    after?: Record<string, unknown>;
+  };
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AuditLogInput = Input<AuditLog>
-export type AuditLogOutput = Output<AuditLog>
+export type AuditLogInput = Input<AuditLog>;
+export type AuditLogOutput = Output<AuditLog>;
 
 // =============================================================================
 // LoginAttempt
@@ -2054,65 +2045,65 @@ export type AuditLogOutput = Output<AuditLog>
  */
 export interface LoginAttempt {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID (if known) */
-  userId?: string
+  userId?: string;
 
   /** Email/username attempted */
-  email?: string
+  email?: string;
 
   /** Login result */
-  result: LoginResult
+  result: LoginResult;
 
   /** Failure reason */
-  failureReason?: string
+  failureReason?: string;
 
   /** IP address */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent */
-  userAgent?: string
+  userAgent?: string;
 
   /** Geo location */
   location?: {
-    country?: string
-    region?: string
-    city?: string
-  }
+    country?: string;
+    region?: string;
+    city?: string;
+  };
 
   /** Device fingerprint */
-  deviceFingerprint?: string
+  deviceFingerprint?: string;
 
   /** MFA required flag */
-  mfaRequired?: boolean
+  mfaRequired?: boolean;
 
   /** MFA verified flag */
-  mfaVerified?: boolean
+  mfaVerified?: boolean;
 
   /** Session ID (if successful) */
-  sessionId?: string
+  sessionId?: string;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type LoginAttemptInput = Input<LoginAttempt>
-export type LoginAttemptOutput = Output<LoginAttempt>
+export type LoginAttemptInput = Input<LoginAttempt>;
+export type LoginAttemptOutput = Output<LoginAttempt>;
 
 // =============================================================================
 // Device
@@ -2137,71 +2128,71 @@ export type LoginAttemptOutput = Output<LoginAttempt>
  */
 export interface Device {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Device name */
-  name?: string
+  name?: string;
 
   /** Device type */
-  type?: 'desktop' | 'mobile' | 'tablet' | 'other'
+  type?: 'desktop' | 'mobile' | 'tablet' | 'other';
 
   /** Device fingerprint/hash */
-  fingerprint: string
+  fingerprint: string;
 
   /** Trusted flag */
-  trusted: boolean
+  trusted: boolean;
 
   /** IP address */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent */
-  userAgent?: string
+  userAgent?: string;
 
   /** Operating system */
-  os?: string
+  os?: string;
 
   /** Browser */
-  browser?: string
+  browser?: string;
 
   /** Last used timestamp */
-  lastUsedAt?: Date
+  lastUsedAt?: Date;
 
   /** Last location */
   lastLocation?: {
-    country?: string
-    region?: string
-    city?: string
-  }
+    country?: string;
+    region?: string;
+    city?: string;
+  };
 
   /** Revoked flag */
-  revoked?: boolean
+  revoked?: boolean;
 
   /** Revoked timestamp */
-  revokedAt?: Date
+  revokedAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DeviceInput = Input<Device>
-export type DeviceOutput = Output<Device>
+export type DeviceInput = Input<Device>;
+export type DeviceOutput = Output<Device>;
 
 // =============================================================================
 // IPWhitelist
@@ -2225,49 +2216,49 @@ export type DeviceOutput = Output<Device>
  */
 export interface IPWhitelist {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Organization ID (if org-scoped) */
-  organizationId?: string
+  organizationId?: string;
 
   /** User ID (if user-scoped) */
-  userId?: string
+  userId?: string;
 
   /** IP address or CIDR range */
-  ipAddress: string
+  ipAddress: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Active flag */
-  active: boolean
+  active: boolean;
 
   /** Added by user ID */
-  addedBy?: string
+  addedBy?: string;
 
   /** Expiry timestamp */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Arbitrary metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider IDs */
   externalIds?: {
-    auth0?: string
-    okta?: string
-    clerk?: string
-    [key: string]: string | undefined
-  }
+    auth0?: string;
+    okta?: string;
+    clerk?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type IPWhitelistInput = Input<IPWhitelist>
-export type IPWhitelistOutput = Output<IPWhitelist>
+export type IPWhitelistInput = Input<IPWhitelist>;
+export type IPWhitelistOutput = Output<IPWhitelist>;
 
 // =============================================================================
 // Actions Interfaces
@@ -2275,482 +2266,488 @@ export type IPWhitelistOutput = Output<IPWhitelist>
 
 export interface UserActions extends CRUDResource<User, UserInput> {
   /** Get user by email */
-  getByEmail: Action<{ email: string }, User>
+  getByEmail: Action<{ email: string }, User>;
 
   /** Get user by username */
-  getByUsername: Action<{ username: string }, User>
+  getByUsername: Action<{ username: string }, User>;
 
   /** Verify email */
-  verifyEmail: Action<{ id: string; token: string }, User>
+  verifyEmail: Action<{ id: string; token: string }, User>;
 
   /** Update password */
-  updatePassword: Action<{ id: string; currentPassword: string; newPassword: string }, User>
+  updatePassword: Action<{ id: string; currentPassword: string; newPassword: string }, User>;
 
   /** Request password reset */
-  requestPasswordReset: Action<{ email: string }, { success: boolean }>
+  requestPasswordReset: Action<{ email: string }, { success: boolean }>;
 
   /** Reset password */
-  resetPassword: Action<{ token: string; newPassword: string }, User>
+  resetPassword: Action<{ token: string; newPassword: string }, User>;
 
   /** Suspend user */
-  suspend: Action<{ id: string; reason?: string }, User>
+  suspend: Action<{ id: string; reason?: string }, User>;
 
   /** Activate user */
-  activate: Action<{ id: string }, User>
+  activate: Action<{ id: string }, User>;
 
   /** Delete user (soft delete) */
-  softDelete: Action<{ id: string }, User>
+  softDelete: Action<{ id: string }, User>;
 
   /** Get user sessions */
-  getSessions: Action<{ id: string } & ListParams, PaginatedResult<Session>>
+  getSessions: Action<{ id: string } & ListParams, PaginatedResult<Session>>;
 
   /** Get user roles */
-  getRoles: Action<{ id: string }, Role[]>
+  getRoles: Action<{ id: string }, Role[]>;
 
   /** Get user permissions */
-  getPermissions: Action<{ id: string }, Permission[]>
+  getPermissions: Action<{ id: string }, Permission[]>;
 
   /** Check permission */
-  hasPermission: Action<{ id: string; permission: string }, boolean>
+  hasPermission: Action<{ id: string; permission: string }, boolean>;
 
   /** Get user organizations */
-  getOrganizations: Action<{ id: string } & ListParams, PaginatedResult<Organization>>
+  getOrganizations: Action<{ id: string } & ListParams, PaginatedResult<Organization>>;
 
   /** Get audit logs */
-  getAuditLogs: Action<{ id: string } & ListParams, PaginatedResult<AuditLog>>
+  getAuditLogs: Action<{ id: string } & ListParams, PaginatedResult<AuditLog>>;
 }
 
 export interface IdentityActions extends CRUDResource<Identity, IdentityInput> {
   /** Get identities by user */
-  getByUser: Action<{ userId: string }, Identity[]>
+  getByUser: Action<{ userId: string }, Identity[]>;
 
   /** Get identity by provider */
-  getByProvider: Action<{ userId: string; provider: IdentityProvider }, Identity>
+  getByProvider: Action<{ userId: string; provider: IdentityProvider }, Identity>;
 
   /** Link identity */
-  link: Action<{ userId: string; provider: IdentityProvider; providerId: string }, Identity>
+  link: Action<{ userId: string; provider: IdentityProvider; providerId: string }, Identity>;
 
   /** Unlink identity */
-  unlink: Action<{ id: string }, void>
+  unlink: Action<{ id: string }, void>;
 }
 
 export interface CredentialActions extends CRUDResource<Credential, CredentialInput> {
   /** Get credential by user */
-  getByUser: Action<{ userId: string }, Credential>
+  getByUser: Action<{ userId: string }, Credential>;
 
   /** Verify password */
-  verifyPassword: Action<{ userId: string; password: string }, boolean>
+  verifyPassword: Action<{ userId: string; password: string }, boolean>;
 
   /** Update password */
-  updatePassword: Action<{ userId: string; password: string }, Credential>
+  updatePassword: Action<{ userId: string; password: string }, Credential>;
 }
 
 export interface SessionActions extends CRUDResource<Session, SessionInput> {
   /** Get active sessions by user */
-  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<Session>>
+  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<Session>>;
 
   /** Revoke session */
-  revoke: Action<{ id: string; reason?: string }, Session>
+  revoke: Action<{ id: string; reason?: string }, Session>;
 
   /** Revoke all user sessions */
-  revokeAll: Action<{ userId: string; exceptSessionId?: string }, { count: number }>
+  revokeAll: Action<{ userId: string; exceptSessionId?: string }, { count: number }>;
 
   /** Refresh session */
-  refresh: Action<{ id: string }, Session>
+  refresh: Action<{ id: string }, Session>;
 
   /** Get session by token */
-  getByToken: Action<{ token: string }, Session>
+  getByToken: Action<{ token: string }, Session>;
 }
 
 export interface TokenActions extends CRUDResource<Token, TokenInput> {
   /** Get tokens by user */
-  getByUser: Action<{ userId: string; type?: TokenType } & ListParams, PaginatedResult<Token>>
+  getByUser: Action<{ userId: string; type?: TokenType } & ListParams, PaginatedResult<Token>>;
 
   /** Verify token */
-  verify: Action<{ token: string }, Token>
+  verify: Action<{ token: string }, Token>;
 
   /** Revoke token */
-  revoke: Action<{ id: string; reason?: string }, Token>
+  revoke: Action<{ id: string; reason?: string }, Token>;
 
   /** Refresh token */
-  refresh: Action<{ refreshToken: string }, { accessToken: Token; refreshToken: Token }>
+  refresh: Action<{ refreshToken: string }, { accessToken: Token; refreshToken: Token }>;
 
   /** Decode token */
-  decode: Action<{ token: string }, Record<string, unknown>>
+  decode: Action<{ token: string }, Record<string, unknown>>;
 }
 
 export interface APIKeyActions extends CRUDResource<APIKey, APIKeyInput> {
   /** Get API keys by user */
-  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<APIKey>>
+  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<APIKey>>;
 
   /** Verify API key */
-  verify: Action<{ key: string }, APIKey>
+  verify: Action<{ key: string }, APIKey>;
 
   /** Revoke API key */
-  revoke: Action<{ id: string; reason?: string }, APIKey>
+  revoke: Action<{ id: string; reason?: string }, APIKey>;
 
   /** Rotate API key */
-  rotate: Action<{ id: string }, APIKey>
+  rotate: Action<{ id: string }, APIKey>;
 
   /** Record usage */
-  recordUsage: Action<{ id: string }, APIKey>
+  recordUsage: Action<{ id: string }, APIKey>;
 }
 
 export interface OAuth2ClientActions extends CRUDResource<OAuth2Client, OAuth2ClientInput> {
   /** Get client by client ID */
-  getByClientId: Action<{ clientId: string }, OAuth2Client>
+  getByClientId: Action<{ clientId: string }, OAuth2Client>;
 
   /** Verify client secret */
-  verifySecret: Action<{ clientId: string; clientSecret: string }, boolean>
+  verifySecret: Action<{ clientId: string; clientSecret: string }, boolean>;
 
   /** Rotate client secret */
-  rotateSecret: Action<{ id: string }, OAuth2Client>
+  rotateSecret: Action<{ id: string }, OAuth2Client>;
 
   /** Get grants */
-  getGrants: Action<{ id: string } & ListParams, PaginatedResult<OAuth2Grant>>
+  getGrants: Action<{ id: string } & ListParams, PaginatedResult<OAuth2Grant>>;
 }
 
 export interface OAuth2GrantActions extends CRUDResource<OAuth2Grant, OAuth2GrantInput> {
   /** Get grants by user */
-  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<OAuth2Grant>>
+  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<OAuth2Grant>>;
 
   /** Get grants by client */
-  getByClient: Action<{ clientId: string } & ListParams, PaginatedResult<OAuth2Grant>>
+  getByClient: Action<{ clientId: string } & ListParams, PaginatedResult<OAuth2Grant>>;
 
   /** Revoke grant */
-  revoke: Action<{ id: string }, OAuth2Grant>
+  revoke: Action<{ id: string }, OAuth2Grant>;
 
   /** Exchange authorization code */
-  exchangeCode: Action<{ code: string; clientId: string; redirectUri: string }, OAuth2Token>
+  exchangeCode: Action<{ code: string; clientId: string; redirectUri: string }, OAuth2Token>;
 }
 
 export interface OAuth2TokenActions extends CRUDResource<OAuth2Token, OAuth2TokenInput> {
   /** Get tokens by grant */
-  getByGrant: Action<{ grantId: string }, OAuth2Token[]>
+  getByGrant: Action<{ grantId: string }, OAuth2Token[]>;
 
   /** Verify token */
-  verify: Action<{ token: string }, OAuth2Token>
+  verify: Action<{ token: string }, OAuth2Token>;
 
   /** Revoke token */
-  revoke: Action<{ id: string }, OAuth2Token>
+  revoke: Action<{ id: string }, OAuth2Token>;
 
   /** Refresh access token */
-  refresh: Action<{ refreshToken: string }, OAuth2Token>
+  refresh: Action<{ refreshToken: string }, OAuth2Token>;
 }
 
 export interface RoleActions extends CRUDResource<Role, RoleInput> {
   /** Get role by name */
-  getByName: Action<{ name: string; organizationId?: string }, Role>
+  getByName: Action<{ name: string; organizationId?: string }, Role>;
 
   /** Add permission */
-  addPermission: Action<{ id: string; permissionId: string }, Role>
+  addPermission: Action<{ id: string; permissionId: string }, Role>;
 
   /** Remove permission */
-  removePermission: Action<{ id: string; permissionId: string }, Role>
+  removePermission: Action<{ id: string; permissionId: string }, Role>;
 
   /** Get permissions */
-  getPermissions: Action<{ id: string }, Permission[]>
+  getPermissions: Action<{ id: string }, Permission[]>;
 
   /** Get users with role */
-  getUsers: Action<{ id: string } & ListParams, PaginatedResult<User>>
+  getUsers: Action<{ id: string } & ListParams, PaginatedResult<User>>;
 }
 
 export interface PermissionActions extends CRUDResource<Permission, PermissionInput> {
   /** Get permission by name */
-  getByName: Action<{ name: string }, Permission>
+  getByName: Action<{ name: string }, Permission>;
 
   /** Get roles with permission */
-  getRoles: Action<{ id: string } & ListParams, PaginatedResult<Role>>
+  getRoles: Action<{ id: string } & ListParams, PaginatedResult<Role>>;
 }
 
 export interface RoleAssignmentActions extends CRUDResource<RoleAssignment, RoleAssignmentInput> {
   /** Get assignments by user */
-  getByUser: Action<{ userId: string }, RoleAssignment[]>
+  getByUser: Action<{ userId: string }, RoleAssignment[]>;
 
   /** Get assignments by role */
-  getByRole: Action<{ roleId: string } & ListParams, PaginatedResult<RoleAssignment>>
+  getByRole: Action<{ roleId: string } & ListParams, PaginatedResult<RoleAssignment>>;
 
   /** Revoke assignment */
-  revoke: Action<{ id: string }, void>
+  revoke: Action<{ id: string }, void>;
 }
 
 export interface PolicyActions extends CRUDResource<Policy, PolicyInput> {
   /** Get policy by name */
-  getByName: Action<{ name: string }, Policy>
+  getByName: Action<{ name: string }, Policy>;
 
   /** Evaluate policy */
-  evaluate: Action<{
-    policyId: string
-    principal: string
-    action: string
-    resource: string
-    context?: Record<string, unknown>
-  }, { allowed: boolean; reason?: string }>
+  evaluate: Action<
+    {
+      policyId: string;
+      principal: string;
+      action: string;
+      resource: string;
+      context?: Record<string, unknown>;
+    },
+    { allowed: boolean; reason?: string }
+  >;
 
   /** Get bindings */
-  getBindings: Action<{ id: string } & ListParams, PaginatedResult<PolicyBinding>>
+  getBindings: Action<{ id: string } & ListParams, PaginatedResult<PolicyBinding>>;
 }
 
 export interface PolicyBindingActions extends CRUDResource<PolicyBinding, PolicyBindingInput> {
   /** Get bindings by policy */
-  getByPolicy: Action<{ policyId: string } & ListParams, PaginatedResult<PolicyBinding>>
+  getByPolicy: Action<{ policyId: string } & ListParams, PaginatedResult<PolicyBinding>>;
 
   /** Get bindings by principal */
-  getByPrincipal: Action<{ principalType: string; principalId: string }, PolicyBinding[]>
+  getByPrincipal: Action<{ principalType: string; principalId: string }, PolicyBinding[]>;
 
   /** Revoke binding */
-  revoke: Action<{ id: string }, void>
+  revoke: Action<{ id: string }, void>;
 }
 
 export interface GroupActions extends CRUDResource<Group, GroupInput> {
   /** Get group by name */
-  getByName: Action<{ name: string; organizationId?: string }, Group>
+  getByName: Action<{ name: string; organizationId?: string }, Group>;
 
   /** Add member */
-  addMember: Action<{ id: string; userId: string; role?: string }, GroupMembership>
+  addMember: Action<{ id: string; userId: string; role?: string }, GroupMembership>;
 
   /** Remove member */
-  removeMember: Action<{ id: string; userId: string }, void>
+  removeMember: Action<{ id: string; userId: string }, void>;
 
   /** Get members */
-  getMembers: Action<{ id: string } & ListParams, PaginatedResult<User>>
+  getMembers: Action<{ id: string } & ListParams, PaginatedResult<User>>;
 
   /** Assign role */
-  assignRole: Action<{ id: string; roleId: string }, Group>
+  assignRole: Action<{ id: string; roleId: string }, Group>;
 
   /** Unassign role */
-  unassignRole: Action<{ id: string; roleId: string }, Group>
+  unassignRole: Action<{ id: string; roleId: string }, Group>;
 }
 
 export interface GroupMembershipActions extends CRUDResource<GroupMembership, GroupMembershipInput> {
   /** Get memberships by user */
-  getByUser: Action<{ userId: string }, GroupMembership[]>
+  getByUser: Action<{ userId: string }, GroupMembership[]>;
 
   /** Get memberships by group */
-  getByGroup: Action<{ groupId: string } & ListParams, PaginatedResult<GroupMembership>>
+  getByGroup: Action<{ groupId: string } & ListParams, PaginatedResult<GroupMembership>>;
 
   /** Update role */
-  updateRole: Action<{ id: string; role: string }, GroupMembership>
+  updateRole: Action<{ id: string; role: string }, GroupMembership>;
 }
 
 export interface OrganizationActions extends CRUDResource<Organization, OrganizationInput> {
   /** Get organization by slug */
-  getBySlug: Action<{ slug: string }, Organization>
+  getBySlug: Action<{ slug: string }, Organization>;
 
   /** Get organization by domain */
-  getByDomain: Action<{ domain: string }, Organization>
+  getByDomain: Action<{ domain: string }, Organization>;
 
   /** Add member */
-  addMember: Action<{ id: string; userId: string; role: string }, OrganizationMember>
+  addMember: Action<{ id: string; userId: string; role: string }, OrganizationMember>;
 
   /** Remove member */
-  removeMember: Action<{ id: string; userId: string }, void>
+  removeMember: Action<{ id: string; userId: string }, void>;
 
   /** Get members */
-  getMembers: Action<{ id: string } & ListParams, PaginatedResult<OrganizationMember>>
+  getMembers: Action<{ id: string } & ListParams, PaginatedResult<OrganizationMember>>;
 
   /** Update member role */
-  updateMemberRole: Action<{ id: string; userId: string; role: string }, OrganizationMember>
+  updateMemberRole: Action<{ id: string; userId: string; role: string }, OrganizationMember>;
 
   /** Verify domain */
-  verifyDomain: Action<{ id: string; domain: string; verificationCode: string }, Organization>
+  verifyDomain: Action<{ id: string; domain: string; verificationCode: string }, Organization>;
 
   /** Update settings */
-  updateSettings: Action<{ id: string; settings: Record<string, unknown> }, Organization>
+  updateSettings: Action<{ id: string; settings: Record<string, unknown> }, Organization>;
 
   /** Suspend organization */
-  suspend: Action<{ id: string; reason?: string }, Organization>
+  suspend: Action<{ id: string; reason?: string }, Organization>;
 
   /** Activate organization */
-  activate: Action<{ id: string }, Organization>
+  activate: Action<{ id: string }, Organization>;
 }
 
 export interface OrganizationMemberActions extends CRUDResource<OrganizationMember, OrganizationMemberInput> {
   /** Get members by organization */
-  getByOrganization: Action<{ organizationId: string } & ListParams, PaginatedResult<OrganizationMember>>
+  getByOrganization: Action<{ organizationId: string } & ListParams, PaginatedResult<OrganizationMember>>;
 
   /** Get memberships by user */
-  getByUser: Action<{ userId: string }, OrganizationMember[]>
+  getByUser: Action<{ userId: string }, OrganizationMember[]>;
 
   /** Update role */
-  updateRole: Action<{ id: string; role: string }, OrganizationMember>
+  updateRole: Action<{ id: string; role: string }, OrganizationMember>;
 
   /** Deactivate member */
-  deactivate: Action<{ id: string }, OrganizationMember>
+  deactivate: Action<{ id: string }, OrganizationMember>;
 
   /** Activate member */
-  activate: Action<{ id: string }, OrganizationMember>
+  activate: Action<{ id: string }, OrganizationMember>;
 }
 
 export interface InvitationActions extends CRUDResource<Invitation, InvitationInput> {
   /** Get invitations by organization */
-  getByOrganization: Action<{ organizationId: string; status?: InvitationStatus } & ListParams, PaginatedResult<Invitation>>
+  getByOrganization: Action<{ organizationId: string; status?: InvitationStatus } & ListParams, PaginatedResult<Invitation>>;
 
   /** Get invitation by token */
-  getByToken: Action<{ token: string }, Invitation>
+  getByToken: Action<{ token: string }, Invitation>;
 
   /** Accept invitation */
-  accept: Action<{ id: string; userId: string }, { invitation: Invitation; member: OrganizationMember }>
+  accept: Action<{ id: string; userId: string }, { invitation: Invitation; member: OrganizationMember }>;
 
   /** Revoke invitation */
-  revoke: Action<{ id: string; reason?: string }, Invitation>
+  revoke: Action<{ id: string; reason?: string }, Invitation>;
 
   /** Resend invitation */
-  resend: Action<{ id: string }, Invitation>
+  resend: Action<{ id: string }, Invitation>;
 }
 
 export interface MFAActions extends CRUDResource<MFA, MFAInput> {
   /** Get MFA methods by user */
-  getByUser: Action<{ userId: string }, MFA[]>
+  getByUser: Action<{ userId: string }, MFA[]>;
 
   /** Setup TOTP */
-  setupTOTP: Action<{ userId: string; name?: string }, { mfa: MFA; secret: string; qrCode: string }>
+  setupTOTP: Action<{ userId: string; name?: string }, { mfa: MFA; secret: string; qrCode: string }>;
 
   /** Verify TOTP setup */
-  verifyTOTP: Action<{ id: string; code: string }, MFA>
+  verifyTOTP: Action<{ id: string; code: string }, MFA>;
 
   /** Setup SMS */
-  setupSMS: Action<{ userId: string; phone: string }, MFA>
+  setupSMS: Action<{ userId: string; phone: string }, MFA>;
 
   /** Verify SMS setup */
-  verifySMS: Action<{ id: string; code: string }, MFA>
+  verifySMS: Action<{ id: string; code: string }, MFA>;
 
   /** Setup WebAuthn */
-  setupWebAuthn: Action<{ userId: string; name?: string }, { mfa: MFA; challenge: string }>
+  setupWebAuthn: Action<{ userId: string; name?: string }, { mfa: MFA; challenge: string }>;
 
   /** Verify WebAuthn setup */
-  verifyWebAuthn: Action<{ id: string; credential: Record<string, unknown> }, MFA>
+  verifyWebAuthn: Action<{ id: string; credential: Record<string, unknown> }, MFA>;
 
   /** Generate backup codes */
-  generateBackupCodes: Action<{ userId: string }, { mfa: MFA; codes: string[] }>
+  generateBackupCodes: Action<{ userId: string }, { mfa: MFA; codes: string[] }>;
 
   /** Disable MFA */
-  disable: Action<{ id: string }, MFA>
+  disable: Action<{ id: string }, MFA>;
 
   /** Set primary */
-  setPrimary: Action<{ id: string }, MFA>
+  setPrimary: Action<{ id: string }, MFA>;
 }
 
 export interface MFAChallengeActions extends CRUDResource<MFAChallenge, MFAChallengeInput> {
   /** Create challenge */
-  createChallenge: Action<{ userId: string; mfaId: string; sessionId?: string }, MFAChallenge>
+  createChallenge: Action<{ userId: string; mfaId: string; sessionId?: string }, MFAChallenge>;
 
   /** Verify challenge */
-  verify: Action<{ id: string; code: string }, MFAChallenge>
+  verify: Action<{ id: string; code: string }, MFAChallenge>;
 
   /** Verify backup code */
-  verifyBackupCode: Action<{ userId: string; code: string }, { success: boolean }>
+  verifyBackupCode: Action<{ userId: string; code: string }, { success: boolean }>;
 }
 
 export interface RecoveryCodeActions extends CRUDResource<RecoveryCode, RecoveryCodeInput> {
   /** Get recovery codes by user */
-  getByUser: Action<{ userId: string }, RecoveryCode[]>
+  getByUser: Action<{ userId: string }, RecoveryCode[]>;
 
   /** Generate codes */
-  generate: Action<{ userId: string; count?: number }, { codes: string[] }>
+  generate: Action<{ userId: string; count?: number }, { codes: string[] }>;
 
   /** Use recovery code */
-  use: Action<{ userId: string; code: string }, { success: boolean }>
+  use: Action<{ userId: string; code: string }, { success: boolean }>;
 
   /** Regenerate codes */
-  regenerate: Action<{ userId: string }, { codes: string[] }>
+  regenerate: Action<{ userId: string }, { codes: string[] }>;
 }
 
 export interface PasswordResetActions extends CRUDResource<PasswordReset, PasswordResetInput> {
   /** Create password reset */
-  createReset: Action<{ email: string }, PasswordReset>
+  createReset: Action<{ email: string }, PasswordReset>;
 
   /** Verify reset token */
-  verifyToken: Action<{ token: string }, PasswordReset>
+  verifyToken: Action<{ token: string }, PasswordReset>;
 
   /** Complete password reset */
-  complete: Action<{ token: string; newPassword: string }, { success: boolean }>
+  complete: Action<{ token: string; newPassword: string }, { success: boolean }>;
 }
 
 export interface EmailVerificationActions extends CRUDResource<EmailVerification, EmailVerificationInput> {
   /** Create verification */
-  createVerification: Action<{ userId: string; email: string }, EmailVerification>
+  createVerification: Action<{ userId: string; email: string }, EmailVerification>;
 
   /** Verify email */
-  verify: Action<{ token: string }, EmailVerification>
+  verify: Action<{ token: string }, EmailVerification>;
 
   /** Resend verification */
-  resend: Action<{ userId: string; email: string }, EmailVerification>
+  resend: Action<{ userId: string; email: string }, EmailVerification>;
 }
 
 export interface AuditLogActions extends CRUDResource<AuditLog, AuditLogInput> {
   /** Get logs by user */
-  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<AuditLog>>
+  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<AuditLog>>;
 
   /** Get logs by organization */
-  getByOrganization: Action<{ organizationId: string } & ListParams, PaginatedResult<AuditLog>>
+  getByOrganization: Action<{ organizationId: string } & ListParams, PaginatedResult<AuditLog>>;
 
   /** Get logs by action */
-  getByAction: Action<{ action: string } & ListParams, PaginatedResult<AuditLog>>
+  getByAction: Action<{ action: string } & ListParams, PaginatedResult<AuditLog>>;
 
   /** Get logs by resource */
-  getByResource: Action<{ resource: string; resourceId?: string } & ListParams, PaginatedResult<AuditLog>>
+  getByResource: Action<{ resource: string; resourceId?: string } & ListParams, PaginatedResult<AuditLog>>;
 
   /** Search logs */
-  search: Action<{ query: string; filters?: Record<string, unknown> } & ListParams, PaginatedResult<AuditLog>>
+  search: Action<{ query: string; filters?: Record<string, unknown> } & ListParams, PaginatedResult<AuditLog>>;
 }
 
 export interface LoginAttemptActions extends CRUDResource<LoginAttempt, LoginAttemptInput> {
   /** Get attempts by user */
-  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<LoginAttempt>>
+  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<LoginAttempt>>;
 
   /** Get attempts by email */
-  getByEmail: Action<{ email: string } & ListParams, PaginatedResult<LoginAttempt>>
+  getByEmail: Action<{ email: string } & ListParams, PaginatedResult<LoginAttempt>>;
 
   /** Get attempts by IP */
-  getByIP: Action<{ ipAddress: string } & ListParams, PaginatedResult<LoginAttempt>>
+  getByIP: Action<{ ipAddress: string } & ListParams, PaginatedResult<LoginAttempt>>;
 
   /** Get failed attempts */
-  getFailedAttempts: Action<{ userId?: string; email?: string; ipAddress?: string; since?: Date }, LoginAttempt[]>
+  getFailedAttempts: Action<{ userId?: string; email?: string; ipAddress?: string; since?: Date }, LoginAttempt[]>;
 
   /** Record attempt */
-  record: Action<{
-    userId?: string
-    email?: string
-    result: LoginResult
-    ipAddress?: string
-    userAgent?: string
-    metadata?: Record<string, unknown>
-  }, LoginAttempt>
+  record: Action<
+    {
+      userId?: string;
+      email?: string;
+      result: LoginResult;
+      ipAddress?: string;
+      userAgent?: string;
+      metadata?: Record<string, unknown>;
+    },
+    LoginAttempt
+  >;
 }
 
 export interface DeviceActions extends CRUDResource<Device, DeviceInput> {
   /** Get devices by user */
-  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<Device>>
+  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<Device>>;
 
   /** Get device by fingerprint */
-  getByFingerprint: Action<{ fingerprint: string }, Device>
+  getByFingerprint: Action<{ fingerprint: string }, Device>;
 
   /** Trust device */
-  trust: Action<{ id: string }, Device>
+  trust: Action<{ id: string }, Device>;
 
   /** Revoke device */
-  revoke: Action<{ id: string }, Device>
+  revoke: Action<{ id: string }, Device>;
 
   /** Update last used */
-  updateLastUsed: Action<{ id: string }, Device>
+  updateLastUsed: Action<{ id: string }, Device>;
 }
 
 export interface IPWhitelistActions extends CRUDResource<IPWhitelist, IPWhitelistInput> {
   /** Get entries by organization */
-  getByOrganization: Action<{ organizationId: string } & ListParams, PaginatedResult<IPWhitelist>>
+  getByOrganization: Action<{ organizationId: string } & ListParams, PaginatedResult<IPWhitelist>>;
 
   /** Get entries by user */
-  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<IPWhitelist>>
+  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<IPWhitelist>>;
 
   /** Check IP */
-  checkIP: Action<{ ipAddress: string; organizationId?: string; userId?: string }, { allowed: boolean }>
+  checkIP: Action<{ ipAddress: string; organizationId?: string; userId?: string }, { allowed: boolean }>;
 
   /** Activate entry */
-  activate: Action<{ id: string }, IPWhitelist>
+  activate: Action<{ id: string }, IPWhitelist>;
 
   /** Deactivate entry */
-  deactivate: Action<{ id: string }, IPWhitelist>
+  deactivate: Action<{ id: string }, IPWhitelist>;
 }
 
 // =============================================================================
@@ -2758,212 +2755,212 @@ export interface IPWhitelistActions extends CRUDResource<IPWhitelist, IPWhitelis
 // =============================================================================
 
 export interface UserEvents {
-  created: BaseEvent<'user.created', User>
-  updated: BaseEvent<'user.updated', User>
-  deleted: BaseEvent<'user.deleted', { id: string }>
-  email_verified: BaseEvent<'user.email_verified', { userId: string; email: string }>
-  password_changed: BaseEvent<'user.password_changed', { userId: string }>
-  suspended: BaseEvent<'user.suspended', { userId: string; reason?: string }>
-  activated: BaseEvent<'user.activated', { userId: string }>
-  logged_in: BaseEvent<'user.logged_in', { userId: string; sessionId: string }>
-  logged_out: BaseEvent<'user.logged_out', { userId: string; sessionId: string }>
+  created: BaseEvent<'user.created', User>;
+  updated: BaseEvent<'user.updated', User>;
+  deleted: BaseEvent<'user.deleted', { id: string }>;
+  email_verified: BaseEvent<'user.email_verified', { userId: string; email: string }>;
+  password_changed: BaseEvent<'user.password_changed', { userId: string }>;
+  suspended: BaseEvent<'user.suspended', { userId: string; reason?: string }>;
+  activated: BaseEvent<'user.activated', { userId: string }>;
+  logged_in: BaseEvent<'user.logged_in', { userId: string; sessionId: string }>;
+  logged_out: BaseEvent<'user.logged_out', { userId: string; sessionId: string }>;
 }
 
 export interface IdentityEvents {
-  created: BaseEvent<'identity.created', Identity>
-  updated: BaseEvent<'identity.updated', Identity>
-  deleted: BaseEvent<'identity.deleted', { id: string }>
-  linked: BaseEvent<'identity.linked', { userId: string; provider: IdentityProvider }>
-  unlinked: BaseEvent<'identity.unlinked', { userId: string; provider: IdentityProvider }>
+  created: BaseEvent<'identity.created', Identity>;
+  updated: BaseEvent<'identity.updated', Identity>;
+  deleted: BaseEvent<'identity.deleted', { id: string }>;
+  linked: BaseEvent<'identity.linked', { userId: string; provider: IdentityProvider }>;
+  unlinked: BaseEvent<'identity.unlinked', { userId: string; provider: IdentityProvider }>;
 }
 
 export interface CredentialEvents {
-  created: BaseEvent<'credential.created', { userId: string }>
-  updated: BaseEvent<'credential.updated', { userId: string }>
-  deleted: BaseEvent<'credential.deleted', { id: string }>
+  created: BaseEvent<'credential.created', { userId: string }>;
+  updated: BaseEvent<'credential.updated', { userId: string }>;
+  deleted: BaseEvent<'credential.deleted', { id: string }>;
 }
 
 export interface SessionEvents {
-  created: BaseEvent<'session.created', Session>
-  updated: BaseEvent<'session.updated', Session>
-  revoked: BaseEvent<'session.revoked', { sessionId: string; reason?: string }>
-  expired: BaseEvent<'session.expired', { sessionId: string }>
-  refreshed: BaseEvent<'session.refreshed', Session>
+  created: BaseEvent<'session.created', Session>;
+  updated: BaseEvent<'session.updated', Session>;
+  revoked: BaseEvent<'session.revoked', { sessionId: string; reason?: string }>;
+  expired: BaseEvent<'session.expired', { sessionId: string }>;
+  refreshed: BaseEvent<'session.refreshed', Session>;
 }
 
 export interface TokenEvents {
-  created: BaseEvent<'token.created', Token>
-  verified: BaseEvent<'token.verified', { tokenId: string }>
-  revoked: BaseEvent<'token.revoked', { tokenId: string; reason?: string }>
-  refreshed: BaseEvent<'token.refreshed', { oldTokenId: string; newTokenId: string }>
+  created: BaseEvent<'token.created', Token>;
+  verified: BaseEvent<'token.verified', { tokenId: string }>;
+  revoked: BaseEvent<'token.revoked', { tokenId: string; reason?: string }>;
+  refreshed: BaseEvent<'token.refreshed', { oldTokenId: string; newTokenId: string }>;
 }
 
 export interface APIKeyEvents {
-  created: BaseEvent<'apikey.created', APIKey>
-  updated: BaseEvent<'apikey.updated', APIKey>
-  deleted: BaseEvent<'apikey.deleted', { id: string }>
-  revoked: BaseEvent<'apikey.revoked', { apiKeyId: string; reason?: string }>
-  rotated: BaseEvent<'apikey.rotated', { oldKeyId: string; newKeyId: string }>
-  used: BaseEvent<'apikey.used', { apiKeyId: string }>
+  created: BaseEvent<'apikey.created', APIKey>;
+  updated: BaseEvent<'apikey.updated', APIKey>;
+  deleted: BaseEvent<'apikey.deleted', { id: string }>;
+  revoked: BaseEvent<'apikey.revoked', { apiKeyId: string; reason?: string }>;
+  rotated: BaseEvent<'apikey.rotated', { oldKeyId: string; newKeyId: string }>;
+  used: BaseEvent<'apikey.used', { apiKeyId: string }>;
 }
 
 export interface OAuth2ClientEvents {
-  created: BaseEvent<'oauth2_client.created', OAuth2Client>
-  updated: BaseEvent<'oauth2_client.updated', OAuth2Client>
-  deleted: BaseEvent<'oauth2_client.deleted', { id: string }>
-  secret_rotated: BaseEvent<'oauth2_client.secret_rotated', { clientId: string }>
+  created: BaseEvent<'oauth2_client.created', OAuth2Client>;
+  updated: BaseEvent<'oauth2_client.updated', OAuth2Client>;
+  deleted: BaseEvent<'oauth2_client.deleted', { id: string }>;
+  secret_rotated: BaseEvent<'oauth2_client.secret_rotated', { clientId: string }>;
 }
 
 export interface OAuth2GrantEvents {
-  created: BaseEvent<'oauth2_grant.created', OAuth2Grant>
-  revoked: BaseEvent<'oauth2_grant.revoked', { grantId: string }>
-  expired: BaseEvent<'oauth2_grant.expired', { grantId: string }>
+  created: BaseEvent<'oauth2_grant.created', OAuth2Grant>;
+  revoked: BaseEvent<'oauth2_grant.revoked', { grantId: string }>;
+  expired: BaseEvent<'oauth2_grant.expired', { grantId: string }>;
 }
 
 export interface OAuth2TokenEvents {
-  created: BaseEvent<'oauth2_token.created', OAuth2Token>
-  verified: BaseEvent<'oauth2_token.verified', { tokenId: string }>
-  revoked: BaseEvent<'oauth2_token.revoked', { tokenId: string }>
-  refreshed: BaseEvent<'oauth2_token.refreshed', { oldTokenId: string; newTokenId: string }>
+  created: BaseEvent<'oauth2_token.created', OAuth2Token>;
+  verified: BaseEvent<'oauth2_token.verified', { tokenId: string }>;
+  revoked: BaseEvent<'oauth2_token.revoked', { tokenId: string }>;
+  refreshed: BaseEvent<'oauth2_token.refreshed', { oldTokenId: string; newTokenId: string }>;
 }
 
 export interface RoleEvents {
-  created: BaseEvent<'role.created', Role>
-  updated: BaseEvent<'role.updated', Role>
-  deleted: BaseEvent<'role.deleted', { id: string }>
-  permission_added: BaseEvent<'role.permission_added', { roleId: string; permissionId: string }>
-  permission_removed: BaseEvent<'role.permission_removed', { roleId: string; permissionId: string }>
+  created: BaseEvent<'role.created', Role>;
+  updated: BaseEvent<'role.updated', Role>;
+  deleted: BaseEvent<'role.deleted', { id: string }>;
+  permission_added: BaseEvent<'role.permission_added', { roleId: string; permissionId: string }>;
+  permission_removed: BaseEvent<'role.permission_removed', { roleId: string; permissionId: string }>;
 }
 
 export interface PermissionEvents {
-  created: BaseEvent<'permission.created', Permission>
-  updated: BaseEvent<'permission.updated', Permission>
-  deleted: BaseEvent<'permission.deleted', { id: string }>
+  created: BaseEvent<'permission.created', Permission>;
+  updated: BaseEvent<'permission.updated', Permission>;
+  deleted: BaseEvent<'permission.deleted', { id: string }>;
 }
 
 export interface RoleAssignmentEvents {
-  created: BaseEvent<'role_assignment.created', RoleAssignment>
-  revoked: BaseEvent<'role_assignment.revoked', { assignmentId: string }>
+  created: BaseEvent<'role_assignment.created', RoleAssignment>;
+  revoked: BaseEvent<'role_assignment.revoked', { assignmentId: string }>;
 }
 
 export interface PolicyEvents {
-  created: BaseEvent<'policy.created', Policy>
-  updated: BaseEvent<'policy.updated', Policy>
-  deleted: BaseEvent<'policy.deleted', { id: string }>
-  evaluated: BaseEvent<'policy.evaluated', { policyId: string; allowed: boolean }>
+  created: BaseEvent<'policy.created', Policy>;
+  updated: BaseEvent<'policy.updated', Policy>;
+  deleted: BaseEvent<'policy.deleted', { id: string }>;
+  evaluated: BaseEvent<'policy.evaluated', { policyId: string; allowed: boolean }>;
 }
 
 export interface PolicyBindingEvents {
-  created: BaseEvent<'policy_binding.created', PolicyBinding>
-  revoked: BaseEvent<'policy_binding.revoked', { bindingId: string }>
+  created: BaseEvent<'policy_binding.created', PolicyBinding>;
+  revoked: BaseEvent<'policy_binding.revoked', { bindingId: string }>;
 }
 
 export interface GroupEvents {
-  created: BaseEvent<'group.created', Group>
-  updated: BaseEvent<'group.updated', Group>
-  deleted: BaseEvent<'group.deleted', { id: string }>
-  member_added: BaseEvent<'group.member_added', { groupId: string; userId: string }>
-  member_removed: BaseEvent<'group.member_removed', { groupId: string; userId: string }>
-  role_assigned: BaseEvent<'group.role_assigned', { groupId: string; roleId: string }>
-  role_unassigned: BaseEvent<'group.role_unassigned', { groupId: string; roleId: string }>
+  created: BaseEvent<'group.created', Group>;
+  updated: BaseEvent<'group.updated', Group>;
+  deleted: BaseEvent<'group.deleted', { id: string }>;
+  member_added: BaseEvent<'group.member_added', { groupId: string; userId: string }>;
+  member_removed: BaseEvent<'group.member_removed', { groupId: string; userId: string }>;
+  role_assigned: BaseEvent<'group.role_assigned', { groupId: string; roleId: string }>;
+  role_unassigned: BaseEvent<'group.role_unassigned', { groupId: string; roleId: string }>;
 }
 
 export interface GroupMembershipEvents {
-  created: BaseEvent<'group_membership.created', GroupMembership>
-  updated: BaseEvent<'group_membership.updated', GroupMembership>
-  deleted: BaseEvent<'group_membership.deleted', { id: string }>
+  created: BaseEvent<'group_membership.created', GroupMembership>;
+  updated: BaseEvent<'group_membership.updated', GroupMembership>;
+  deleted: BaseEvent<'group_membership.deleted', { id: string }>;
 }
 
 export interface OrganizationEvents {
-  created: BaseEvent<'organization.created', Organization>
-  updated: BaseEvent<'organization.updated', Organization>
-  deleted: BaseEvent<'organization.deleted', { id: string }>
-  member_added: BaseEvent<'organization.member_added', { organizationId: string; userId: string; role: string }>
-  member_removed: BaseEvent<'organization.member_removed', { organizationId: string; userId: string }>
-  member_role_updated: BaseEvent<'organization.member_role_updated', { organizationId: string; userId: string; oldRole: string; newRole: string }>
-  domain_verified: BaseEvent<'organization.domain_verified', { organizationId: string; domain: string }>
-  settings_updated: BaseEvent<'organization.settings_updated', { organizationId: string }>
-  suspended: BaseEvent<'organization.suspended', { organizationId: string; reason?: string }>
-  activated: BaseEvent<'organization.activated', { organizationId: string }>
+  created: BaseEvent<'organization.created', Organization>;
+  updated: BaseEvent<'organization.updated', Organization>;
+  deleted: BaseEvent<'organization.deleted', { id: string }>;
+  member_added: BaseEvent<'organization.member_added', { organizationId: string; userId: string; role: string }>;
+  member_removed: BaseEvent<'organization.member_removed', { organizationId: string; userId: string }>;
+  member_role_updated: BaseEvent<'organization.member_role_updated', { organizationId: string; userId: string; oldRole: string; newRole: string }>;
+  domain_verified: BaseEvent<'organization.domain_verified', { organizationId: string; domain: string }>;
+  settings_updated: BaseEvent<'organization.settings_updated', { organizationId: string }>;
+  suspended: BaseEvent<'organization.suspended', { organizationId: string; reason?: string }>;
+  activated: BaseEvent<'organization.activated', { organizationId: string }>;
 }
 
 export interface OrganizationMemberEvents {
-  created: BaseEvent<'organization_member.created', OrganizationMember>
-  updated: BaseEvent<'organization_member.updated', OrganizationMember>
-  deleted: BaseEvent<'organization_member.deleted', { id: string }>
-  role_updated: BaseEvent<'organization_member.role_updated', { memberId: string; oldRole: string; newRole: string }>
-  deactivated: BaseEvent<'organization_member.deactivated', { memberId: string }>
-  activated: BaseEvent<'organization_member.activated', { memberId: string }>
+  created: BaseEvent<'organization_member.created', OrganizationMember>;
+  updated: BaseEvent<'organization_member.updated', OrganizationMember>;
+  deleted: BaseEvent<'organization_member.deleted', { id: string }>;
+  role_updated: BaseEvent<'organization_member.role_updated', { memberId: string; oldRole: string; newRole: string }>;
+  deactivated: BaseEvent<'organization_member.deactivated', { memberId: string }>;
+  activated: BaseEvent<'organization_member.activated', { memberId: string }>;
 }
 
 export interface InvitationEvents {
-  created: BaseEvent<'invitation.created', Invitation>
-  accepted: BaseEvent<'invitation.accepted', { invitationId: string; userId: string }>
-  revoked: BaseEvent<'invitation.revoked', { invitationId: string; reason?: string }>
-  expired: BaseEvent<'invitation.expired', { invitationId: string }>
-  resent: BaseEvent<'invitation.resent', { invitationId: string }>
+  created: BaseEvent<'invitation.created', Invitation>;
+  accepted: BaseEvent<'invitation.accepted', { invitationId: string; userId: string }>;
+  revoked: BaseEvent<'invitation.revoked', { invitationId: string; reason?: string }>;
+  expired: BaseEvent<'invitation.expired', { invitationId: string }>;
+  resent: BaseEvent<'invitation.resent', { invitationId: string }>;
 }
 
 export interface MFAEvents {
-  created: BaseEvent<'mfa.created', MFA>
-  updated: BaseEvent<'mfa.updated', MFA>
-  deleted: BaseEvent<'mfa.deleted', { id: string }>
-  enabled: BaseEvent<'mfa.enabled', { userId: string; type: MFAType }>
-  disabled: BaseEvent<'mfa.disabled', { userId: string; type: MFAType }>
-  verified: BaseEvent<'mfa.verified', { userId: string; mfaId: string }>
-  backup_codes_generated: BaseEvent<'mfa.backup_codes_generated', { userId: string }>
+  created: BaseEvent<'mfa.created', MFA>;
+  updated: BaseEvent<'mfa.updated', MFA>;
+  deleted: BaseEvent<'mfa.deleted', { id: string }>;
+  enabled: BaseEvent<'mfa.enabled', { userId: string; type: MFAType }>;
+  disabled: BaseEvent<'mfa.disabled', { userId: string; type: MFAType }>;
+  verified: BaseEvent<'mfa.verified', { userId: string; mfaId: string }>;
+  backup_codes_generated: BaseEvent<'mfa.backup_codes_generated', { userId: string }>;
 }
 
 export interface MFAChallengeEvents {
-  created: BaseEvent<'mfa_challenge.created', MFAChallenge>
-  verified: BaseEvent<'mfa_challenge.verified', { challengeId: string }>
-  failed: BaseEvent<'mfa_challenge.failed', { challengeId: string }>
-  expired: BaseEvent<'mfa_challenge.expired', { challengeId: string }>
+  created: BaseEvent<'mfa_challenge.created', MFAChallenge>;
+  verified: BaseEvent<'mfa_challenge.verified', { challengeId: string }>;
+  failed: BaseEvent<'mfa_challenge.failed', { challengeId: string }>;
+  expired: BaseEvent<'mfa_challenge.expired', { challengeId: string }>;
 }
 
 export interface RecoveryCodeEvents {
-  generated: BaseEvent<'recovery_code.generated', { userId: string; count: number }>
-  used: BaseEvent<'recovery_code.used', { userId: string; codeId: string }>
-  regenerated: BaseEvent<'recovery_code.regenerated', { userId: string }>
+  generated: BaseEvent<'recovery_code.generated', { userId: string; count: number }>;
+  used: BaseEvent<'recovery_code.used', { userId: string; codeId: string }>;
+  regenerated: BaseEvent<'recovery_code.regenerated', { userId: string }>;
 }
 
 export interface PasswordResetEvents {
-  created: BaseEvent<'password_reset.created', { email: string }>
-  completed: BaseEvent<'password_reset.completed', { userId: string }>
-  expired: BaseEvent<'password_reset.expired', { resetId: string }>
+  created: BaseEvent<'password_reset.created', { email: string }>;
+  completed: BaseEvent<'password_reset.completed', { userId: string }>;
+  expired: BaseEvent<'password_reset.expired', { resetId: string }>;
 }
 
 export interface EmailVerificationEvents {
-  created: BaseEvent<'email_verification.created', { userId: string; email: string }>
-  verified: BaseEvent<'email_verification.verified', { userId: string; email: string }>
-  resent: BaseEvent<'email_verification.resent', { userId: string; email: string }>
-  expired: BaseEvent<'email_verification.expired', { verificationId: string }>
+  created: BaseEvent<'email_verification.created', { userId: string; email: string }>;
+  verified: BaseEvent<'email_verification.verified', { userId: string; email: string }>;
+  resent: BaseEvent<'email_verification.resent', { userId: string; email: string }>;
+  expired: BaseEvent<'email_verification.expired', { verificationId: string }>;
 }
 
 export interface AuditLogEvents {
-  created: BaseEvent<'audit_log.created', AuditLog>
+  created: BaseEvent<'audit_log.created', AuditLog>;
 }
 
 export interface LoginAttemptEvents {
-  recorded: BaseEvent<'login_attempt.recorded', LoginAttempt>
-  succeeded: BaseEvent<'login_attempt.succeeded', { userId: string; sessionId: string }>
-  failed: BaseEvent<'login_attempt.failed', { email?: string; reason: string }>
-  locked: BaseEvent<'login_attempt.locked', { userId: string }>
+  recorded: BaseEvent<'login_attempt.recorded', LoginAttempt>;
+  succeeded: BaseEvent<'login_attempt.succeeded', { userId: string; sessionId: string }>;
+  failed: BaseEvent<'login_attempt.failed', { email?: string; reason: string }>;
+  locked: BaseEvent<'login_attempt.locked', { userId: string }>;
 }
 
 export interface DeviceEvents {
-  created: BaseEvent<'device.created', Device>
-  updated: BaseEvent<'device.updated', Device>
-  trusted: BaseEvent<'device.trusted', { deviceId: string; userId: string }>
-  revoked: BaseEvent<'device.revoked', { deviceId: string; userId: string }>
+  created: BaseEvent<'device.created', Device>;
+  updated: BaseEvent<'device.updated', Device>;
+  trusted: BaseEvent<'device.trusted', { deviceId: string; userId: string }>;
+  revoked: BaseEvent<'device.revoked', { deviceId: string; userId: string }>;
 }
 
 export interface IPWhitelistEvents {
-  created: BaseEvent<'ip_whitelist.created', IPWhitelist>
-  updated: BaseEvent<'ip_whitelist.updated', IPWhitelist>
-  deleted: BaseEvent<'ip_whitelist.deleted', { id: string }>
-  activated: BaseEvent<'ip_whitelist.activated', { id: string }>
-  deactivated: BaseEvent<'ip_whitelist.deactivated', { id: string }>
+  created: BaseEvent<'ip_whitelist.created', IPWhitelist>;
+  updated: BaseEvent<'ip_whitelist.updated', IPWhitelist>;
+  deleted: BaseEvent<'ip_whitelist.deleted', { id: string }>;
+  activated: BaseEvent<'ip_whitelist.activated', { id: string }>;
+  deactivated: BaseEvent<'ip_whitelist.deactivated', { id: string }>;
 }
 
 // =============================================================================
@@ -2971,199 +2968,118 @@ export interface IPWhitelistEvents {
 // =============================================================================
 
 export interface UserResource extends UserActions {
-  on: <K extends keyof UserEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<UserEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof UserEvents, TProxy = unknown>(event: K, handler: EventHandler<UserEvents[K], TProxy>) => () => void;
 }
 
 export interface IdentityResource extends IdentityActions {
-  on: <K extends keyof IdentityEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<IdentityEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof IdentityEvents, TProxy = unknown>(event: K, handler: EventHandler<IdentityEvents[K], TProxy>) => () => void;
 }
 
 export interface CredentialResource extends CredentialActions {
-  on: <K extends keyof CredentialEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<CredentialEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof CredentialEvents, TProxy = unknown>(event: K, handler: EventHandler<CredentialEvents[K], TProxy>) => () => void;
 }
 
 export interface SessionResource extends SessionActions {
-  on: <K extends keyof SessionEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SessionEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SessionEvents, TProxy = unknown>(event: K, handler: EventHandler<SessionEvents[K], TProxy>) => () => void;
 }
 
 export interface TokenResource extends TokenActions {
-  on: <K extends keyof TokenEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<TokenEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof TokenEvents, TProxy = unknown>(event: K, handler: EventHandler<TokenEvents[K], TProxy>) => () => void;
 }
 
 export interface APIKeyResource extends APIKeyActions {
-  on: <K extends keyof APIKeyEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<APIKeyEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof APIKeyEvents, TProxy = unknown>(event: K, handler: EventHandler<APIKeyEvents[K], TProxy>) => () => void;
 }
 
 export interface OAuth2ClientResource extends OAuth2ClientActions {
-  on: <K extends keyof OAuth2ClientEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<OAuth2ClientEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof OAuth2ClientEvents, TProxy = unknown>(event: K, handler: EventHandler<OAuth2ClientEvents[K], TProxy>) => () => void;
 }
 
 export interface OAuth2GrantResource extends OAuth2GrantActions {
-  on: <K extends keyof OAuth2GrantEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<OAuth2GrantEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof OAuth2GrantEvents, TProxy = unknown>(event: K, handler: EventHandler<OAuth2GrantEvents[K], TProxy>) => () => void;
 }
 
 export interface OAuth2TokenResource extends OAuth2TokenActions {
-  on: <K extends keyof OAuth2TokenEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<OAuth2TokenEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof OAuth2TokenEvents, TProxy = unknown>(event: K, handler: EventHandler<OAuth2TokenEvents[K], TProxy>) => () => void;
 }
 
 export interface RoleResource extends RoleActions {
-  on: <K extends keyof RoleEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<RoleEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof RoleEvents, TProxy = unknown>(event: K, handler: EventHandler<RoleEvents[K], TProxy>) => () => void;
 }
 
 export interface PermissionResource extends PermissionActions {
-  on: <K extends keyof PermissionEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PermissionEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PermissionEvents, TProxy = unknown>(event: K, handler: EventHandler<PermissionEvents[K], TProxy>) => () => void;
 }
 
 export interface RoleAssignmentResource extends RoleAssignmentActions {
-  on: <K extends keyof RoleAssignmentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<RoleAssignmentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof RoleAssignmentEvents, TProxy = unknown>(event: K, handler: EventHandler<RoleAssignmentEvents[K], TProxy>) => () => void;
 }
 
 export interface PolicyResource extends PolicyActions {
-  on: <K extends keyof PolicyEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PolicyEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PolicyEvents, TProxy = unknown>(event: K, handler: EventHandler<PolicyEvents[K], TProxy>) => () => void;
 }
 
 export interface PolicyBindingResource extends PolicyBindingActions {
-  on: <K extends keyof PolicyBindingEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PolicyBindingEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PolicyBindingEvents, TProxy = unknown>(event: K, handler: EventHandler<PolicyBindingEvents[K], TProxy>) => () => void;
 }
 
 export interface GroupResource extends GroupActions {
-  on: <K extends keyof GroupEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<GroupEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof GroupEvents, TProxy = unknown>(event: K, handler: EventHandler<GroupEvents[K], TProxy>) => () => void;
 }
 
 export interface GroupMembershipResource extends GroupMembershipActions {
-  on: <K extends keyof GroupMembershipEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<GroupMembershipEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof GroupMembershipEvents, TProxy = unknown>(event: K, handler: EventHandler<GroupMembershipEvents[K], TProxy>) => () => void;
 }
 
 export interface OrganizationResource extends OrganizationActions {
-  on: <K extends keyof OrganizationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<OrganizationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof OrganizationEvents, TProxy = unknown>(event: K, handler: EventHandler<OrganizationEvents[K], TProxy>) => () => void;
 }
 
 export interface OrganizationMemberResource extends OrganizationMemberActions {
   on: <K extends keyof OrganizationMemberEvents, TProxy = unknown>(
     event: K,
     handler: EventHandler<OrganizationMemberEvents[K], TProxy>
-  ) => () => void
+  ) => () => void;
 }
 
 export interface InvitationResource extends InvitationActions {
-  on: <K extends keyof InvitationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<InvitationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof InvitationEvents, TProxy = unknown>(event: K, handler: EventHandler<InvitationEvents[K], TProxy>) => () => void;
 }
 
 export interface MFAResource extends MFAActions {
-  on: <K extends keyof MFAEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<MFAEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof MFAEvents, TProxy = unknown>(event: K, handler: EventHandler<MFAEvents[K], TProxy>) => () => void;
 }
 
 export interface MFAChallengeResource extends MFAChallengeActions {
-  on: <K extends keyof MFAChallengeEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<MFAChallengeEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof MFAChallengeEvents, TProxy = unknown>(event: K, handler: EventHandler<MFAChallengeEvents[K], TProxy>) => () => void;
 }
 
 export interface RecoveryCodeResource extends RecoveryCodeActions {
-  on: <K extends keyof RecoveryCodeEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<RecoveryCodeEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof RecoveryCodeEvents, TProxy = unknown>(event: K, handler: EventHandler<RecoveryCodeEvents[K], TProxy>) => () => void;
 }
 
 export interface PasswordResetResource extends PasswordResetActions {
-  on: <K extends keyof PasswordResetEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PasswordResetEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PasswordResetEvents, TProxy = unknown>(event: K, handler: EventHandler<PasswordResetEvents[K], TProxy>) => () => void;
 }
 
 export interface EmailVerificationResource extends EmailVerificationActions {
-  on: <K extends keyof EmailVerificationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<EmailVerificationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof EmailVerificationEvents, TProxy = unknown>(event: K, handler: EventHandler<EmailVerificationEvents[K], TProxy>) => () => void;
 }
 
 export interface AuditLogResource extends AuditLogActions {
-  on: <K extends keyof AuditLogEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AuditLogEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AuditLogEvents, TProxy = unknown>(event: K, handler: EventHandler<AuditLogEvents[K], TProxy>) => () => void;
 }
 
 export interface LoginAttemptResource extends LoginAttemptActions {
-  on: <K extends keyof LoginAttemptEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<LoginAttemptEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof LoginAttemptEvents, TProxy = unknown>(event: K, handler: EventHandler<LoginAttemptEvents[K], TProxy>) => () => void;
 }
 
 export interface DeviceResource extends DeviceActions {
-  on: <K extends keyof DeviceEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<DeviceEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof DeviceEvents, TProxy = unknown>(event: K, handler: EventHandler<DeviceEvents[K], TProxy>) => () => void;
 }
 
 export interface IPWhitelistResource extends IPWhitelistActions {
-  on: <K extends keyof IPWhitelistEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<IPWhitelistEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof IPWhitelistEvents, TProxy = unknown>(event: K, handler: EventHandler<IPWhitelistEvents[K], TProxy>) => () => void;
 }
 
 // =============================================================================
@@ -3218,61 +3134,61 @@ export interface IPWhitelistResource extends IPWhitelistActions {
  */
 export interface AuthProxy {
   /** User management */
-  users: UserResource
+  users: UserResource;
   /** Identity management */
-  identities: IdentityResource
+  identities: IdentityResource;
   /** Credential management */
-  credentials: CredentialResource
+  credentials: CredentialResource;
   /** Session management */
-  sessions: SessionResource
+  sessions: SessionResource;
   /** Token management */
-  tokens: TokenResource
+  tokens: TokenResource;
   /** API key management */
-  apiKeys: APIKeyResource
+  apiKeys: APIKeyResource;
   /** OAuth2 client management */
-  oauth2Clients: OAuth2ClientResource
+  oauth2Clients: OAuth2ClientResource;
   /** OAuth2 grant management */
-  oauth2Grants: OAuth2GrantResource
+  oauth2Grants: OAuth2GrantResource;
   /** OAuth2 token management */
-  oauth2Tokens: OAuth2TokenResource
+  oauth2Tokens: OAuth2TokenResource;
   /** Role management */
-  roles: RoleResource
+  roles: RoleResource;
   /** Permission management */
-  permissions: PermissionResource
+  permissions: PermissionResource;
   /** Role assignment management */
-  roleAssignments: RoleAssignmentResource
+  roleAssignments: RoleAssignmentResource;
   /** Policy management */
-  policies: PolicyResource
+  policies: PolicyResource;
   /** Policy binding management */
-  policyBindings: PolicyBindingResource
+  policyBindings: PolicyBindingResource;
   /** Group management */
-  groups: GroupResource
+  groups: GroupResource;
   /** Group membership management */
-  groupMemberships: GroupMembershipResource
+  groupMemberships: GroupMembershipResource;
   /** Organization management */
-  organizations: OrganizationResource
+  organizations: OrganizationResource;
   /** Organization member management */
-  organizationMembers: OrganizationMemberResource
+  organizationMembers: OrganizationMemberResource;
   /** Invitation management */
-  invitations: InvitationResource
+  invitations: InvitationResource;
   /** MFA management */
-  mfa: MFAResource
+  mfa: MFAResource;
   /** MFA challenge management */
-  mfaChallenges: MFAChallengeResource
+  mfaChallenges: MFAChallengeResource;
   /** Recovery code management */
-  recoveryCodes: RecoveryCodeResource
+  recoveryCodes: RecoveryCodeResource;
   /** Password reset management */
-  passwordResets: PasswordResetResource
+  passwordResets: PasswordResetResource;
   /** Email verification management */
-  emailVerifications: EmailVerificationResource
+  emailVerifications: EmailVerificationResource;
   /** Audit log management */
-  auditLogs: AuditLogResource
+  auditLogs: AuditLogResource;
   /** Login attempt management */
-  loginAttempts: LoginAttemptResource
+  loginAttempts: LoginAttemptResource;
   /** Device management */
-  devices: DeviceResource
+  devices: DeviceResource;
   /** IP whitelist management */
-  ipWhitelists: IPWhitelistResource
+  ipWhitelists: IPWhitelistResource;
 }
 
 // =============================================================================
@@ -3282,33 +3198,24 @@ export interface AuthProxy {
 /**
  * Supported authentication providers.
  */
-export type AuthProvider =
-  | 'auth0'
-  | 'okta'
-  | 'clerk'
-  | 'firebase'
-  | 'cognito'
-  | 'supabase'
-  | 'keycloak'
-  | 'fusionauth'
-  | 'custom'
+export type AuthProvider = 'auth0' | 'okta' | 'clerk' | 'firebase' | 'cognito' | 'supabase' | 'keycloak' | 'fusionauth' | 'custom';
 
 /**
  * Provider configuration.
  */
 export interface AuthProviderConfig {
-  provider: AuthProvider
-  domain?: string
-  clientId?: string
-  clientSecret?: string
-  apiKey?: string
-  region?: string
-  tenantId?: string
-  audience?: string
-  issuer?: string
-  jwksUri?: string
-  tokenEndpoint?: string
-  userInfoEndpoint?: string
-  authorizationEndpoint?: string
-  redirectUri?: string
+  provider: AuthProvider;
+  domain?: string;
+  clientId?: string;
+  clientSecret?: string;
+  apiKey?: string;
+  region?: string;
+  tenantId?: string;
+  audience?: string;
+  issuer?: string;
+  jwksUri?: string;
+  tokenEndpoint?: string;
+  userInfoEndpoint?: string;
+  authorizationEndpoint?: string;
+  redirectUri?: string;
 }

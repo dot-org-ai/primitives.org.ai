@@ -2,9 +2,9 @@
  * SDK() - Define a software development kit
  */
 
-import type { SDKDefinition, SDKExport, SDKExample } from './types.js'
-import type { SimpleSchema } from 'ai-functions'
-import { registerProduct } from './product.js'
+import type { SDKDefinition, SDKExport, SDKExample } from './types.js';
+import type { SimpleSchema } from 'ai-functions';
+import { registerProduct } from './product.js';
 
 /**
  * Create an SDK definition
@@ -70,9 +70,9 @@ export function SDK(config: Omit<SDKDefinition, 'type'>): SDKDefinition {
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return registerProduct(sdk)
+  return registerProduct(sdk);
 }
 
 /**
@@ -103,9 +103,9 @@ export function Export(
   name: string,
   description: string,
   options?: {
-    parameters?: SimpleSchema
-    returns?: SimpleSchema
-    methods?: SDKExport[]
+    parameters?: SimpleSchema;
+    returns?: SimpleSchema;
+    methods?: SDKExport[];
   }
 ): SDKExport {
   return {
@@ -115,7 +115,7 @@ export function Export(
     parameters: options?.parameters,
     returns: options?.returns,
     methods: options?.methods,
-  }
+  };
 }
 
 /**
@@ -133,16 +133,11 @@ export function Export(
  * )
  * ```
  */
-export function Example(
-  title: string,
-  description: string,
-  code: string,
-  output?: string
-): SDKExample {
+export function Example(title: string, description: string, code: string, output?: string): SDKExample {
   return {
     title,
     description,
     code,
     output,
-  }
+  };
 }

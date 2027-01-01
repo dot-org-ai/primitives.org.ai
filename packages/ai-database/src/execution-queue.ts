@@ -7,13 +7,8 @@
  * @packageDocumentation
  */
 
-import { Semaphore } from './memory-provider.js'
-import {
-  DurablePromise,
-  setBatchScheduler,
-  type ExecutionPriority,
-  type BatchScheduler,
-} from './durable-promise.js'
+import { Semaphore } from './memory-provider.js';
+import { DurablePromise, setBatchScheduler, type ExecutionPriority, type BatchScheduler } from './durable-promise.js';
 
 // =============================================================================
 // Types
@@ -24,24 +19,24 @@ import {
  */
 export interface ExecutionQueueOptions {
   /** Default execution priority */
-  priority?: ExecutionPriority
+  priority?: ExecutionPriority;
 
   /** Maximum concurrent operations per priority tier */
   concurrency?: {
-    priority?: number
-    standard?: number
-    flex?: number
-    batch?: number
-  }
+    priority?: number;
+    standard?: number;
+    flex?: number;
+    batch?: number;
+  };
 
   /** Batch window in milliseconds (how long to accumulate before flush) */
-  batchWindow?: number
+  batchWindow?: number;
 
   /** Maximum batch size before auto-flush */
-  maxBatchSize?: number
+  maxBatchSize?: number;
 
   /** Auto-flush at process exit */
-  flushOnExit?: boolean
+  flushOnExit?: boolean;
 }
 
 /**
@@ -49,11 +44,11 @@ export interface ExecutionQueueOptions {
  */
 export interface QueueStats {
   /** Counts by priority tier */
-  byPriority: Record<ExecutionPriority, { pending: number; active: number; completed: number }>
+  byPriority: Record<ExecutionPriority, { pending: number; active: number; completed: number }>;
   /** Total counts */
-  totals: { pending: number; active: number; completed: number; failed: number }
+  totals: { pending: number; active: number; completed: number; failed: number };
   /** Current batch info */
-  batch: { size: number; nextFlush: Date | null }
+  batch: { size: number; nextFlush: Date | null };
 }
 
 /**
@@ -61,11 +56,11 @@ export interface QueueStats {
  */
 export interface BatchSubmission {
   /** Provider-assigned batch ID */
-  batchId: string
+  batchId: string;
   /** Estimated completion time */
-  estimatedCompletion?: Date
+  estimatedCompletion?: Date;
   /** Number of requests in batch */
-  count: number
+  count: number;
 }
 
 /**
@@ -73,20 +68,20 @@ export interface BatchSubmission {
  */
 export interface BatchProvider {
   /** Provider name */
-  readonly name: string
+  readonly name: string;
   /** Whether this provider supports batch API */
-  readonly supportsBatch: boolean
+  readonly supportsBatch: boolean;
   /** Whether this provider supports flex tier */
-  readonly supportsFlex: boolean
+  readonly supportsFlex: boolean;
 
   /** Submit a batch of requests */
-  submitBatch(requests: BatchRequest[]): Promise<BatchSubmission>
+  submitBatch(requests: BatchRequest[]): Promise<BatchSubmission>;
 
   /** Get batch status */
-  getBatchStatus(batchId: string): Promise<BatchStatus>
+  getBatchStatus(batchId: string): Promise<BatchStatus>;
 
   /** Stream results as they complete */
-  streamResults(batchId: string): AsyncIterable<BatchResult>
+  streamResults(batchId: string): AsyncIterable<BatchResult>;
 }
 
 /**
@@ -94,13 +89,13 @@ export interface BatchProvider {
  */
 export interface BatchRequest {
   /** Unique ID for matching results */
-  customId: string
+  customId: string;
   /** The action ID (for updating status) */
-  actionId: string
+  actionId: string;
   /** Method being called */
-  method: string
+  method: string;
   /** Request parameters */
-  params: unknown
+  params: unknown;
 }
 
 /**
@@ -108,19 +103,19 @@ export interface BatchRequest {
  */
 export interface BatchStatus {
   /** Batch ID */
-  batchId: string
+  batchId: string;
   /** Current status */
-  status: 'validating' | 'in_progress' | 'completed' | 'failed' | 'expired' | 'cancelled'
+  status: 'validating' | 'in_progress' | 'completed' | 'failed' | 'expired' | 'cancelled';
   /** Completion counts */
   counts: {
-    total: number
-    completed: number
-    failed: number
-  }
+    total: number;
+    completed: number;
+    failed: number;
+  };
   /** Estimated completion */
-  estimatedCompletion?: Date
+  estimatedCompletion?: Date;
   /** Error message if failed */
-  error?: string
+  error?: string;
 }
 
 /**
@@ -128,18 +123,18 @@ export interface BatchStatus {
  */
 export interface BatchResult {
   /** Custom ID matching the request */
-  customId: string
+  customId: string;
   /** Action ID for updating status */
-  actionId: string
+  actionId: string;
   /** Success or failure */
-  status: 'success' | 'error'
+  status: 'success' | 'error';
   /** Result data (if success) */
-  result?: unknown
+  result?: unknown;
   /** Error details (if error) */
   error?: {
-    code: string
-    message: string
-  }
+    code: string;
+    message: string;
+  };
 }
 
 // =============================================================================
@@ -147,10 +142,10 @@ export interface BatchResult {
 // =============================================================================
 
 interface QueueItem {
-  promise: DurablePromise<unknown>
-  priority: ExecutionPriority
-  enqueuedAt: Date
-  concurrencyKey?: string
+  promise: DurablePromise<unknown>;
+  priority: ExecutionPriority;
+  enqueuedAt: Date;
+  concurrencyKey?: string;
 }
 
 // =============================================================================
@@ -180,15 +175,15 @@ interface QueueItem {
  * ```
  */
 export class ExecutionQueue implements BatchScheduler {
-  private readonly semaphores: Record<ExecutionPriority, Semaphore>
-  private readonly queues: Record<ExecutionPriority, QueueItem[]>
-  private readonly providers = new Map<string, BatchProvider>()
-  private readonly options: Required<ExecutionQueueOptions>
+  private readonly semaphores: Record<ExecutionPriority, Semaphore>;
+  private readonly queues: Record<ExecutionPriority, QueueItem[]>;
+  private readonly providers = new Map<string, BatchProvider>();
+  private readonly options: Required<ExecutionQueueOptions>;
 
-  private batchTimer: ReturnType<typeof setTimeout> | null = null
-  private completedCount = 0
-  private failedCount = 0
-  private isProcessing = false
+  private batchTimer: ReturnType<typeof setTimeout> | null = null;
+  private completedCount = 0;
+  private failedCount = 0;
+  private isProcessing = false;
 
   constructor(options: ExecutionQueueOptions = {}) {
     this.options = {
@@ -202,7 +197,7 @@ export class ExecutionQueue implements BatchScheduler {
       batchWindow: options.batchWindow ?? 60000, // 1 minute default
       maxBatchSize: options.maxBatchSize ?? 10000,
       flushOnExit: options.flushOnExit ?? true,
-    }
+    };
 
     // Initialize semaphores for each priority tier
     this.semaphores = {
@@ -210,7 +205,7 @@ export class ExecutionQueue implements BatchScheduler {
       standard: new Semaphore(this.options.concurrency.standard!),
       flex: new Semaphore(this.options.concurrency.flex!),
       batch: new Semaphore(this.options.concurrency.batch!),
-    }
+    };
 
     // Initialize queues
     this.queues = {
@@ -218,26 +213,26 @@ export class ExecutionQueue implements BatchScheduler {
       standard: [],
       flex: [],
       batch: [],
-    }
+    };
 
     // Register as global batch scheduler
-    setBatchScheduler(this)
+    setBatchScheduler(this);
 
     // Setup exit handler
     if (this.options.flushOnExit && typeof process !== 'undefined') {
       const exitHandler = async () => {
-        await this.flush()
-      }
+        await this.flush();
+      };
 
-      process.on('beforeExit', exitHandler)
+      process.on('beforeExit', exitHandler);
       process.on('SIGINT', async () => {
-        await exitHandler()
-        process.exit(0)
-      })
+        await exitHandler();
+        process.exit(0);
+      });
       process.on('SIGTERM', async () => {
-        await exitHandler()
-        process.exit(0)
-      })
+        await exitHandler();
+        process.exit(0);
+      });
     }
   }
 
@@ -249,21 +244,21 @@ export class ExecutionQueue implements BatchScheduler {
    * Register a batch provider
    */
   registerProvider(provider: BatchProvider): void {
-    this.providers.set(provider.name, provider)
+    this.providers.set(provider.name, provider);
   }
 
   /**
    * Get a registered provider
    */
   getProvider(name: string): BatchProvider | undefined {
-    return this.providers.get(name)
+    return this.providers.get(name);
   }
 
   /**
    * List registered providers
    */
   listProviders(): BatchProvider[] {
-    return Array.from(this.providers.values())
+    return Array.from(this.providers.values());
   }
 
   // ===========================================================================
@@ -278,58 +273,58 @@ export class ExecutionQueue implements BatchScheduler {
       promise,
       priority: promise.priority,
       enqueuedAt: new Date(),
-    }
+    };
 
-    this.queues[promise.priority].push(item)
+    this.queues[promise.priority].push(item);
 
     // For batch, start the window timer
     if (promise.priority === 'batch') {
-      this.startBatchTimer()
+      this.startBatchTimer();
 
       // Check for auto-flush on size
       if (this.queues.batch.length >= this.options.maxBatchSize) {
-        this.flush()
+        this.flush();
       }
     } else {
       // For other priorities, process immediately
-      this.processQueue(promise.priority)
+      this.processQueue(promise.priority);
     }
   }
 
   private startBatchTimer(): void {
-    if (this.batchTimer) return
+    if (this.batchTimer) return;
 
     this.batchTimer = setTimeout(async () => {
-      this.batchTimer = null
-      await this.flush()
-    }, this.options.batchWindow)
+      this.batchTimer = null;
+      await this.flush();
+    }, this.options.batchWindow);
   }
 
   private async processQueue(priority: ExecutionPriority): Promise<void> {
-    if (this.isProcessing) return
-    this.isProcessing = true
+    if (this.isProcessing) return;
+    this.isProcessing = true;
 
-    const queue = this.queues[priority]
-    const semaphore = this.semaphores[priority]
+    const queue = this.queues[priority];
+    const semaphore = this.semaphores[priority];
 
     try {
       while (queue.length > 0) {
-        const item = queue.shift()
-        if (!item) break
+        const item = queue.shift();
+        if (!item) break;
 
         // Run with concurrency control
         // The promise will execute itself; we just track completion
         semaphore.run(async () => {
           try {
-            await item.promise
-            this.completedCount++
+            await item.promise;
+            this.completedCount++;
           } catch {
-            this.failedCount++
+            this.failedCount++;
           }
-        })
+        });
       }
     } finally {
-      this.isProcessing = false
+      this.isProcessing = false;
     }
   }
 
@@ -343,69 +338,66 @@ export class ExecutionQueue implements BatchScheduler {
   async flush(): Promise<void> {
     // Clear the timer
     if (this.batchTimer) {
-      clearTimeout(this.batchTimer)
-      this.batchTimer = null
+      clearTimeout(this.batchTimer);
+      this.batchTimer = null;
     }
 
-    const batchItems = [...this.queues.batch]
-    this.queues.batch = []
+    const batchItems = [...this.queues.batch];
+    this.queues.batch = [];
 
-    if (batchItems.length === 0) return
+    if (batchItems.length === 0) return;
 
     // Group by method/provider
-    const groups = this.groupByProvider(batchItems)
+    const groups = this.groupByProvider(batchItems);
 
     // Submit each group to its provider
     const submissions = await Promise.all(
       Array.from(groups.entries()).map(async ([providerName, items]) => {
-        const provider = this.providers.get(providerName)
+        const provider = this.providers.get(providerName);
         if (!provider) {
           // Fallback to standard execution if no provider
-          return this.executeFallback(items)
+          return this.executeFallback(items);
         }
 
-        return this.submitToBatchProvider(provider, items)
+        return this.submitToBatchProvider(provider, items);
       })
-    )
+    );
 
     // Wait for all batch results
     await Promise.all(
       submissions.map((submission) => {
         if (submission && 'batchId' in submission) {
-          return this.pollBatchCompletion(submission)
+          return this.pollBatchCompletion(submission);
         }
-        return Promise.resolve()
+        return Promise.resolve();
       })
-    )
+    );
   }
 
   private groupByProvider(items: QueueItem[]): Map<string, QueueItem[]> {
-    const groups = new Map<string, QueueItem[]>()
+    const groups = new Map<string, QueueItem[]>();
 
     for (const item of items) {
       // Determine provider from method prefix
-      const providerName = this.getProviderFromMethod(item.promise.method)
-      const existing = groups.get(providerName) || []
-      existing.push(item)
-      groups.set(providerName, existing)
+      const providerName = this.getProviderFromMethod(item.promise.method);
+      const existing = groups.get(providerName) || [];
+      existing.push(item);
+      groups.set(providerName, existing);
     }
 
-    return groups
+    return groups;
   }
 
   private getProviderFromMethod(method: string): string {
     // Extract provider from method like 'openai.chat' -> 'openai'
-    const parts = method.split('.')
-    return parts[0] || 'default'
+    const parts = method.split('.');
+    return parts[0] || 'default';
   }
 
-  private async submitToBatchProvider(
-    provider: BatchProvider,
-    items: QueueItem[]
-  ): Promise<BatchSubmission | null> {
+  private async submitToBatchProvider(provider: BatchProvider, items: QueueItem[]): Promise<BatchSubmission | null> {
     if (!provider.supportsBatch) {
-      await this.executeFallback(items)
-      return null
+      await this.executeFallback(items);
+      return null;
     }
 
     const requests: BatchRequest[] = items.map((item) => ({
@@ -413,29 +405,29 @@ export class ExecutionQueue implements BatchScheduler {
       actionId: item.promise.actionId,
       method: item.promise.method,
       params: {}, // Would need to extract from promise
-    }))
+    }));
 
     try {
-      return await provider.submitBatch(requests)
+      return await provider.submitBatch(requests);
     } catch (error) {
-      console.error(`Batch submission failed for ${provider.name}:`, error)
-      await this.executeFallback(items)
-      return null
+      console.error(`Batch submission failed for ${provider.name}:`, error);
+      await this.executeFallback(items);
+      return null;
     }
   }
 
   private async executeFallback(items: QueueItem[]): Promise<void> {
     // Execute as standard priority
     for (const item of items) {
-      this.queues.standard.push(item)
+      this.queues.standard.push(item);
     }
-    await this.processQueue('standard')
+    await this.processQueue('standard');
   }
 
   private async pollBatchCompletion(submission: BatchSubmission): Promise<void> {
     // This would be implemented by the specific provider
     // For now, just log
-    console.log(`Batch ${submission.batchId} submitted with ${submission.count} requests`)
+    console.log(`Batch ${submission.batchId} submitted with ${submission.count} requests`);
 
     // In production, this would poll getBatchStatus and stream results
   }
@@ -448,30 +440,30 @@ export class ExecutionQueue implements BatchScheduler {
    * Set the default priority for new operations
    */
   setPriority(priority: ExecutionPriority): void {
-    this.options.priority = priority
+    this.options.priority = priority;
   }
 
   /**
    * Set concurrency limit for a priority tier
    */
   setConcurrency(priority: ExecutionPriority, limit: number): void {
-    this.options.concurrency[priority] = limit
+    this.options.concurrency[priority] = limit;
     // Re-create the semaphore (existing operations continue with old limit)
-    this.semaphores[priority] = new Semaphore(limit)
+    this.semaphores[priority] = new Semaphore(limit);
   }
 
   /**
    * Set the batch window (how long to accumulate before auto-flush)
    */
   setBatchWindow(ms: number): void {
-    this.options.batchWindow = ms
+    this.options.batchWindow = ms;
   }
 
   /**
    * Set max batch size before auto-flush
    */
   setMaxBatchSize(size: number): void {
-    this.options.maxBatchSize = size
+    this.options.maxBatchSize = size;
   }
 
   // ===========================================================================
@@ -482,31 +474,21 @@ export class ExecutionQueue implements BatchScheduler {
    * Get count of pending operations
    */
   get pending(): number {
-    return (
-      this.queues.priority.length +
-      this.queues.standard.length +
-      this.queues.flex.length +
-      this.queues.batch.length
-    )
+    return this.queues.priority.length + this.queues.standard.length + this.queues.flex.length + this.queues.batch.length;
   }
 
   /**
    * Get count of active operations
    */
   get active(): number {
-    return (
-      this.semaphores.priority.active +
-      this.semaphores.standard.active +
-      this.semaphores.flex.active +
-      this.semaphores.batch.active
-    )
+    return this.semaphores.priority.active + this.semaphores.standard.active + this.semaphores.flex.active + this.semaphores.batch.active;
   }
 
   /**
    * Get count of completed operations
    */
   get completed(): number {
-    return this.completedCount
+    return this.completedCount;
   }
 
   /**
@@ -544,11 +526,9 @@ export class ExecutionQueue implements BatchScheduler {
       },
       batch: {
         size: this.queues.batch.length,
-        nextFlush: this.batchTimer
-          ? new Date(Date.now() + this.options.batchWindow)
-          : null,
+        nextFlush: this.batchTimer ? new Date(Date.now() + this.options.batchWindow) : null,
       },
-    }
+    };
   }
 
   // ===========================================================================
@@ -560,16 +540,16 @@ export class ExecutionQueue implements BatchScheduler {
    */
   destroy(): void {
     if (this.batchTimer) {
-      clearTimeout(this.batchTimer)
-      this.batchTimer = null
+      clearTimeout(this.batchTimer);
+      this.batchTimer = null;
     }
 
-    this.queues.priority = []
-    this.queues.standard = []
-    this.queues.flex = []
-    this.queues.batch = []
+    this.queues.priority = [];
+    this.queues.standard = [];
+    this.queues.flex = [];
+    this.queues.batch = [];
 
-    setBatchScheduler(null)
+    setBatchScheduler(null);
   }
 }
 
@@ -581,28 +561,28 @@ export class ExecutionQueue implements BatchScheduler {
  * Create an execution queue
  */
 export function createExecutionQueue(options?: ExecutionQueueOptions): ExecutionQueue {
-  return new ExecutionQueue(options)
+  return new ExecutionQueue(options);
 }
 
 // =============================================================================
 // Default Instance
 // =============================================================================
 
-let defaultQueue: ExecutionQueue | null = null
+let defaultQueue: ExecutionQueue | null = null;
 
 /**
  * Get or create the default execution queue
  */
 export function getDefaultQueue(): ExecutionQueue {
   if (!defaultQueue) {
-    defaultQueue = createExecutionQueue()
+    defaultQueue = createExecutionQueue();
   }
-  return defaultQueue
+  return defaultQueue;
 }
 
 /**
  * Set the default execution queue
  */
 export function setDefaultQueue(queue: ExecutionQueue | null): void {
-  defaultQueue = queue
+  defaultQueue = queue;
 }

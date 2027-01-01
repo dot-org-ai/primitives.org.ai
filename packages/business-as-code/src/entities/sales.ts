@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Deal (Opportunity)
@@ -235,7 +235,7 @@ export const Deal: Noun = {
     'reopened',
     'archived',
   ],
-}
+};
 
 // =============================================================================
 // Pipeline
@@ -339,26 +339,10 @@ export const Pipeline: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'addStage',
-    'removeStage',
-    'reorderStages',
-    'setDefault',
-    'archive',
-  ],
+  actions: ['create', 'update', 'addStage', 'removeStage', 'reorderStages', 'setDefault', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'stageAdded',
-    'stageRemoved',
-    'stagesReordered',
-    'defaultSet',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'stageAdded', 'stageRemoved', 'stagesReordered', 'defaultSet', 'archived'],
+};
 
 // =============================================================================
 // Stage
@@ -457,20 +441,10 @@ export const Stage: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'move',
-    'delete',
-  ],
+  actions: ['create', 'update', 'move', 'delete'],
 
-  events: [
-    'created',
-    'updated',
-    'moved',
-    'deleted',
-  ],
-}
+  events: ['created', 'updated', 'moved', 'deleted'],
+};
 
 // =============================================================================
 // Contract
@@ -628,34 +602,10 @@ export const Contract: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'send',
-    'sign',
-    'activate',
-    'amend',
-    'renew',
-    'terminate',
-    'cancel',
-    'archive',
-  ],
+  actions: ['create', 'update', 'send', 'sign', 'activate', 'amend', 'renew', 'terminate', 'cancel', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'sent',
-    'signed',
-    'activated',
-    'amended',
-    'renewed',
-    'expiring',
-    'expired',
-    'terminated',
-    'cancelled',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'sent', 'signed', 'activated', 'amended', 'renewed', 'expiring', 'expired', 'terminated', 'cancelled', 'archived'],
+};
 
 // =============================================================================
 // Subscription
@@ -820,19 +770,7 @@ export const Subscription: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'upgrade',
-    'downgrade',
-    'addQuantity',
-    'removeQuantity',
-    'pause',
-    'resume',
-    'cancel',
-    'reactivate',
-  ],
+  actions: ['create', 'update', 'activate', 'upgrade', 'downgrade', 'addQuantity', 'removeQuantity', 'pause', 'resume', 'cancel', 'reactivate'],
 
   events: [
     'created',
@@ -848,7 +786,7 @@ export const Subscription: Noun = {
     'renewed',
     'expired',
   ],
-}
+};
 
 // =============================================================================
 // Quote
@@ -990,31 +928,10 @@ export const Quote: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'send',
-    'accept',
-    'reject',
-    'expire',
-    'duplicate',
-    'convertToOrder',
-    'archive',
-  ],
+  actions: ['create', 'update', 'send', 'accept', 'reject', 'expire', 'duplicate', 'convertToOrder', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'sent',
-    'viewed',
-    'accepted',
-    'rejected',
-    'expired',
-    'duplicated',
-    'converted',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'sent', 'viewed', 'accepted', 'rejected', 'expired', 'duplicated', 'converted', 'archived'],
+};
 
 // =============================================================================
 // Order
@@ -1147,28 +1064,10 @@ export const Order: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'confirm',
-    'fulfill',
-    'ship',
-    'deliver',
-    'cancel',
-    'refund',
-  ],
+  actions: ['create', 'update', 'confirm', 'fulfill', 'ship', 'deliver', 'cancel', 'refund'],
 
-  events: [
-    'created',
-    'updated',
-    'confirmed',
-    'fulfilled',
-    'shipped',
-    'delivered',
-    'cancelled',
-    'refunded',
-  ],
-}
+  events: ['created', 'updated', 'confirmed', 'fulfilled', 'shipped', 'delivered', 'cancelled', 'refunded'],
+};
 
 // =============================================================================
 // Invoice
@@ -1307,28 +1206,10 @@ export const Invoice: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'send',
-    'recordPayment',
-    'markPaid',
-    'void',
-    'writeOff',
-  ],
+  actions: ['create', 'update', 'send', 'recordPayment', 'markPaid', 'void', 'writeOff'],
 
-  events: [
-    'created',
-    'updated',
-    'sent',
-    'viewed',
-    'paid',
-    'partialPayment',
-    'overdue',
-    'voided',
-    'writtenOff',
-  ],
-}
+  events: ['created', 'updated', 'sent', 'viewed', 'paid', 'partialPayment', 'overdue', 'voided', 'writtenOff'],
+};
 
 // =============================================================================
 // Exports
@@ -1343,10 +1224,10 @@ export const SalesEntities = {
   Quote,
   Order,
   Invoice,
-}
+};
 
 export const SalesCategories = {
   pipeline: ['Deal', 'Pipeline', 'Stage'],
   agreements: ['Contract', 'Subscription'],
   transactions: ['Quote', 'Order', 'Invoice'],
-} as const
+} as const;

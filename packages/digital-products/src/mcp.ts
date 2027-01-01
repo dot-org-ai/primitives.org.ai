@@ -2,9 +2,9 @@
  * MCP() - Define a Model Context Protocol server
  */
 
-import type { MCPDefinition, MCPTool, MCPResource, MCPPrompt, MCPConfig } from './types.js'
-import type { SimpleSchema } from 'ai-functions'
-import { registerProduct } from './product.js'
+import type { MCPDefinition, MCPTool, MCPResource, MCPPrompt, MCPConfig } from './types.js';
+import type { SimpleSchema } from 'ai-functions';
+import { registerProduct } from './product.js';
 
 /**
  * Create an MCP server definition
@@ -51,9 +51,9 @@ export function MCP(config: Omit<MCPDefinition, 'type'>): MCPDefinition {
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return registerProduct(mcp)
+  return registerProduct(mcp);
 }
 
 /**
@@ -75,18 +75,13 @@ export function MCP(config: Omit<MCPDefinition, 'type'>): MCPDefinition {
  * )
  * ```
  */
-export function Tool(
-  name: string,
-  description: string,
-  inputSchema: SimpleSchema,
-  handler?: (input: unknown) => Promise<unknown>
-): MCPTool {
+export function Tool(name: string, description: string, inputSchema: SimpleSchema, handler?: (input: unknown) => Promise<unknown>): MCPTool {
   return {
     name,
     description,
     inputSchema,
     handler,
-  }
+  };
 }
 
 /**
@@ -102,18 +97,13 @@ export function Tool(
  * )
  * ```
  */
-export function Resource(
-  uri: string,
-  name: string,
-  description: string,
-  mimeType?: string
-): MCPResource {
+export function Resource(uri: string, name: string, description: string, mimeType?: string): MCPResource {
   return {
     uri,
     name,
     description,
     mimeType,
-  }
+  };
 }
 
 /**
@@ -129,18 +119,13 @@ export function Resource(
  * )
  * ```
  */
-export function Prompt(
-  name: string,
-  description: string,
-  template: string,
-  args?: SimpleSchema
-): MCPPrompt {
+export function Prompt(name: string, description: string, template: string, args?: SimpleSchema): MCPPrompt {
   return {
     name,
     description,
     template,
     arguments: args,
-  }
+  };
 }
 
 /**
@@ -159,5 +144,5 @@ export function Prompt(
  * ```
  */
 export function MCPConfig(config: MCPConfig): MCPConfig {
-  return config
+  return config;
 }

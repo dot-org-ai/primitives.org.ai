@@ -2,9 +2,9 @@
  * Content generation functionality for digital workers
  */
 
-import { generateObject, generateText } from 'ai-functions'
-import type { SimpleSchema } from 'ai-functions'
-import type { GenerateResult, GenerateOptions } from './types.js'
+import { generateObject, generateText } from 'ai-functions';
+import type { SimpleSchema } from 'ai-functions';
+import type { GenerateResult, GenerateOptions } from './types.js';
 
 /**
  * Generate content
@@ -54,30 +54,20 @@ import type { GenerateResult, GenerateOptions } from './types.js'
  * console.log(result.content) // TypeScript React component code
  * ```
  */
-export async function generate<T = string>(
-  prompt: string,
-  options: GenerateOptions = {}
-): Promise<GenerateResult<T>> {
-  const {
-    type = 'text',
-    schema,
-    instructions,
-    model = 'sonnet',
-  } = options
+export async function generate<T = string>(prompt: string, options: GenerateOptions = {}): Promise<GenerateResult<T>> {
+  const { type = 'text', schema, instructions, model = 'sonnet' } = options;
 
-  const startTime = Date.now()
+  const startTime = Date.now();
 
   switch (type) {
     case 'text': {
-      const systemPrompt = instructions
-        ? `You are an expert content generator. ${instructions}`
-        : 'You are an expert content generator.'
+      const systemPrompt = instructions ? `You are an expert content generator. ${instructions}` : 'You are an expert content generator.';
 
       const result = await generateText({
         model,
         prompt,
         system: systemPrompt,
-      })
+      });
 
       return {
         content: result.text as T,
@@ -87,24 +77,24 @@ export async function generate<T = string>(
           tokens: result.usage?.totalTokens,
           duration: Date.now() - startTime,
         },
-      }
+      };
     }
 
     case 'structured': {
       if (!schema) {
-        throw new Error('Schema is required for structured content generation')
+        throw new Error('Schema is required for structured content generation');
       }
 
       const systemPrompt = instructions
         ? `You are an expert at generating structured data. ${instructions}`
-        : 'You are an expert at generating structured data.'
+        : 'You are an expert at generating structured data.';
 
       const result = await generateObject({
         model,
         schema,
         prompt,
         system: systemPrompt,
-      })
+      });
 
       return {
         content: result.object as T,
@@ -114,13 +104,13 @@ export async function generate<T = string>(
           tokens: result.usage?.totalTokens,
           duration: Date.now() - startTime,
         },
-      }
+      };
     }
 
     case 'code': {
       const systemPrompt = instructions
         ? `You are an expert programmer. Generate clean, well-documented code. ${instructions}`
-        : 'You are an expert programmer. Generate clean, well-documented code.'
+        : 'You are an expert programmer. Generate clean, well-documented code.';
 
       const result = await generateObject({
         model,
@@ -131,13 +121,13 @@ export async function generate<T = string>(
         },
         prompt,
         system: systemPrompt,
-      })
+      });
 
       const codeResult = result.object as {
-        code: string
-        language: string
-        explanation: string
-      }
+        code: string;
+        language: string;
+        explanation: string;
+      };
 
       return {
         content: codeResult.code as T,
@@ -149,27 +139,27 @@ export async function generate<T = string>(
           language: codeResult.language,
           explanation: codeResult.explanation,
         },
-      }
+      };
     }
 
     case 'image': {
       // Image generation would integrate with image generation APIs
       // For now, return a placeholder
-      throw new Error('Image generation not yet implemented')
+      throw new Error('Image generation not yet implemented');
     }
 
     case 'video': {
       // Video generation would integrate with video generation APIs
-      throw new Error('Video generation not yet implemented')
+      throw new Error('Video generation not yet implemented');
     }
 
     case 'audio': {
       // Audio generation would integrate with audio generation APIs
-      throw new Error('Audio generation not yet implemented')
+      throw new Error('Audio generation not yet implemented');
     }
 
     default:
-      throw new Error(`Unknown content type: ${type}`)
+      throw new Error(`Unknown content type: ${type}`);
   }
 }
 
@@ -194,15 +184,9 @@ export async function generate<T = string>(
  * })
  * ```
  */
-generate.variations = async <T = string>(
-  prompt: string,
-  count: number,
-  options: GenerateOptions = {}
-): Promise<Array<GenerateResult<T>>> => {
-  return Promise.all(
-    Array.from({ length: count }, () => generate<T>(prompt, options))
-  )
-}
+generate.variations = async <T = string>(prompt: string, count: number, options: GenerateOptions = {}): Promise<Array<GenerateResult<T>>> => {
+  return Promise.all(Array.from({ length: count }, () => generate<T>(prompt, options)));
+};
 
 /**
  * Generate content with a specific tone
@@ -239,13 +223,13 @@ generate.withTone = async <T = string>(
     formal: 'Use a formal, ceremonious tone.',
     humorous: 'Use a light, humorous tone.',
     empathetic: 'Use an empathetic, understanding tone.',
-  }
+  };
 
   return generate<T>(prompt, {
     ...options,
     instructions: `${toneInstructions[tone]} ${options.instructions || ''}`,
-  })
-}
+  });
+};
 
 /**
  * Generate content for a specific audience
@@ -270,16 +254,12 @@ generate.withTone = async <T = string>(
  * )
  * ```
  */
-generate.forAudience = async <T = string>(
-  prompt: string,
-  audience: string,
-  options: GenerateOptions = {}
-): Promise<GenerateResult<T>> => {
+generate.forAudience = async <T = string>(prompt: string, audience: string, options: GenerateOptions = {}): Promise<GenerateResult<T>> => {
   return generate<T>(prompt, {
     ...options,
     instructions: `Write for ${audience}. ${options.instructions || ''}`,
-  })
-}
+  });
+};
 
 /**
  * Generate content with specific length
@@ -315,13 +295,13 @@ generate.withLength = async <T = string>(
     medium: 'Use a medium length - around 150-300 words.',
     long: 'Write a longer piece - around 400-600 words.',
     detailed: 'Write a detailed, comprehensive piece - 800+ words.',
-  }
+  };
 
   return generate<T>(prompt, {
     ...options,
     instructions: `${lengthInstructions[length]} ${options.instructions || ''}`,
-  })
-}
+  });
+};
 
 /**
  * Generate content by iteratively refining it
@@ -344,21 +324,14 @@ generate.withLength = async <T = string>(
  * )
  * ```
  */
-generate.refine = async <T = string>(
-  prompt: string,
-  refinements: string[],
-  options: GenerateOptions = {}
-): Promise<GenerateResult<T>> => {
+generate.refine = async <T = string>(prompt: string, refinements: string[], options: GenerateOptions = {}): Promise<GenerateResult<T>> => {
   // Generate initial content
-  let result = await generate<T>(prompt, options)
+  let result = await generate<T>(prompt, options);
 
   // Apply refinements iteratively
   for (const refinement of refinements) {
-    result = await generate<T>(
-      `Refine the following content: ${result.content}\n\nRefinement: ${refinement}`,
-      options
-    )
+    result = await generate<T>(`Refine the following content: ${result.content}\n\nRefinement: ${refinement}`, options);
   }
 
-  return result
-}
+  return result;
+};

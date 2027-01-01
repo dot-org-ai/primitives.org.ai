@@ -15,36 +15,36 @@
  */
 
 // Use any for flexibility - these examples define the ideal API shape
-const Business = (def: any) => def
-const Product = (def: any) => def
-const Service = (def: any) => def
-const Goals = (defs: any[]) => defs
-const Vision = (def: any) => def
-const kpis = (defs: any[]) => defs
-const okrs = (defs: any[]) => defs
-const financials = (def: any) => def
-const Process = (def: any) => def
-const Workflow = (def: any) => def
-const createBusinessRole = (def: any) => def
+const Business = (def: any) => def;
+const Product = (def: any) => def;
+const Service = (def: any) => def;
+const Goals = (defs: any[]) => defs;
+const Vision = (def: any) => def;
+const kpis = (defs: any[]) => defs;
+const okrs = (defs: any[]) => defs;
+const financials = (def: any) => def;
+const Process = (def: any) => def;
+const Workflow = (def: any) => def;
+const createBusinessRole = (def: any) => def;
 
 // Re-export Organization type placeholder
 export interface Organization {
-  id: string
-  name: string
-  settings?: any
-  departments?: any[]
-  teams?: any[]
-  roles?: any[]
-  approvalChains?: any[]
-  routingRules?: any[]
+  id: string;
+  name: string;
+  settings?: any;
+  departments?: any[];
+  teams?: any[];
+  roles?: any[];
+  approvalChains?: any[];
+  routingRules?: any[];
 }
 
 // $ helper placeholder
 const $ = {
   format: (n: number) => `$${n.toLocaleString()}`,
-  growth: (current: number, previous: number) => ((current - previous) / previous * 100).toFixed(1),
-  margin: (revenue: number, cost: number) => ((revenue - cost) / revenue * 100).toFixed(1),
-}
+  growth: (current: number, previous: number) => (((current - previous) / previous) * 100).toFixed(1),
+  margin: (revenue: number, cost: number) => (((revenue - cost) / revenue) * 100).toFixed(1),
+};
 
 // =============================================================================
 // 1. BUSINESS DEFINITION
@@ -115,7 +115,7 @@ export const TalentHubBusiness = Business({
       },
     ],
   },
-})
+});
 
 // =============================================================================
 // 2. VISION & GOALS
@@ -124,19 +124,14 @@ export const TalentHubBusiness = Business({
 export const TalentHubVision = Vision({
   statement: 'Be the premier platform where top developers build their careers and companies access world-class talent',
   timeHorizon: '2028',
-  pillars: [
-    'Talent Quality',
-    'Match Accuracy',
-    'Client Success',
-    'Developer Earnings',
-  ],
+  pillars: ['Talent Quality', 'Match Accuracy', 'Client Success', 'Developer Earnings'],
   successIndicators: [
     { name: 'Gross Merchandise Value', target: 500000000, unit: 'USD' },
     { name: 'Active Developers', target: 100000 },
     { name: 'Enterprise Clients', target: 5000 },
     { name: 'Developer NPS', target: 70 },
   ],
-})
+});
 
 export const TalentHubGoals = Goals([
   {
@@ -179,7 +174,7 @@ export const TalentHubGoals = Goals([
     dueDate: new Date('2024-12-31'),
     owner: 'VP Operations',
   },
-])
+]);
 
 // =============================================================================
 // 3. PRODUCTS & SERVICES
@@ -204,7 +199,7 @@ export const MarketplacePlatform = Product({
     { name: 'Team Matching', status: 'planned', priority: 'high', targetDate: new Date('2024-Q3') },
     { name: 'Skills Marketplace', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q4') },
   ],
-})
+});
 
 /**
  * Client Products
@@ -215,25 +210,14 @@ export const ClientProducts = {
     description: 'Post projects and find talent yourself',
     pricingModel: 'commission',
     price: 15, // % commission on transactions
-    features: [
-      'Unlimited job posts',
-      'AI matching suggestions',
-      'Basic support',
-      'Standard escrow',
-    ],
+    features: ['Unlimited job posts', 'AI matching suggestions', 'Basic support', 'Standard escrow'],
   }),
   managed: Product({
     name: 'Managed',
     description: 'Dedicated talent partner',
     pricingModel: 'commission',
     price: 20, // % commission
-    features: [
-      'Everything in Self-Serve',
-      'Dedicated talent partner',
-      'Pre-vetted shortlists',
-      'Priority matching',
-      'Extended payment terms',
-    ],
+    features: ['Everything in Self-Serve', 'Dedicated talent partner', 'Pre-vetted shortlists', 'Priority matching', 'Extended payment terms'],
   }),
   enterprise: Product({
     name: 'Enterprise',
@@ -250,7 +234,7 @@ export const ClientProducts = {
       'Bulk hiring',
     ],
   }),
-}
+};
 
 /**
  * Developer Products
@@ -260,27 +244,16 @@ export const DeveloperProducts = {
     name: 'Basic Profile',
     description: 'Free developer profile',
     pricingModel: 'free',
-    features: [
-      'Profile creation',
-      'Job applications',
-      'Basic matching',
-      'Skills assessments',
-    ],
+    features: ['Profile creation', 'Job applications', 'Basic matching', 'Skills assessments'],
   }),
   pro: Product({
     name: 'Pro Profile',
     description: 'Enhanced visibility and features',
     pricingModel: 'subscription',
     price: 29, // /month
-    features: [
-      'Everything in Basic',
-      'Featured in searches',
-      'Priority support',
-      'Advanced analytics',
-      'Direct messaging',
-    ],
+    features: ['Everything in Basic', 'Featured in searches', 'Priority support', 'Advanced analytics', 'Direct messaging'],
   }),
-}
+};
 
 /**
  * Value-Added Services
@@ -290,25 +263,15 @@ export const Services = {
     name: 'Premium Vetting',
     description: 'Comprehensive technical vetting',
     pricingModel: 'fixed',
-    deliverables: [
-      'Technical interview',
-      'Code assessment',
-      'Background check',
-      'Reference verification',
-    ],
+    deliverables: ['Technical interview', 'Code assessment', 'Background check', 'Reference verification'],
   }),
   payroll: Service({
     name: 'Payroll Services',
     description: 'Handle contractor payments globally',
     pricingModel: 'percentage',
-    deliverables: [
-      'Multi-currency payments',
-      'Tax documentation',
-      'Compliance handling',
-      'Payment scheduling',
-    ],
+    deliverables: ['Multi-currency payments', 'Tax documentation', 'Compliance handling', 'Payment scheduling'],
   }),
-}
+};
 
 // =============================================================================
 // 4. ORGANIZATION & ROLES
@@ -343,9 +306,7 @@ export const TalentHubOrg: Organization = {
         {
           id: 'talent-success',
           name: 'Talent Success',
-          positions: [
-            { id: 'ts-lead', title: 'Talent Success Lead', roleId: 'talent-success', reportsTo: 'vp-talent' },
-          ],
+          positions: [{ id: 'ts-lead', title: 'Talent Success Lead', roleId: 'talent-success', reportsTo: 'vp-talent' }],
         },
       ],
     },
@@ -519,7 +480,7 @@ export const TalentHubOrg: Organization = {
       assignTo: { roleId: 'support-bot' },
     },
   ],
-}
+};
 
 // =============================================================================
 // 5. KPIs & METRICS
@@ -670,7 +631,7 @@ export const TalentHubKPIs = kpis([
     frequency: 'monthly',
     owner: 'Trust & Safety Lead',
   },
-])
+]);
 
 // =============================================================================
 // 6. OKRs
@@ -785,7 +746,7 @@ export const TalentHubOKRs = okrs([
       },
     ],
   },
-])
+]);
 
 // =============================================================================
 // 7. PROCESSES
@@ -860,7 +821,7 @@ export const DeveloperVettingProcess = Process({
     { name: 'Acceptance Rate', target: 25, unit: '%' },
     { name: 'Quality Score', target: 85, unit: '%' },
   ],
-})
+});
 
 export const ProjectMatchingProcess = Process({
   name: 'Project Matching',
@@ -937,7 +898,7 @@ export const ProjectMatchingProcess = Process({
     { name: 'Match Success Rate', target: 90, unit: '%' },
     { name: 'Interviews per Match', target: 3 },
   ],
-})
+});
 
 export const DisputeResolutionProcess = Process({
   name: 'Dispute Resolution',
@@ -1009,7 +970,7 @@ export const DisputeResolutionProcess = Process({
     { name: 'Satisfaction Rate', target: 75, unit: '%' },
     { name: 'Appeal Rate', target: 10, unit: '%' },
   ],
-})
+});
 
 // =============================================================================
 // 8. WORKFLOWS
@@ -1076,7 +1037,7 @@ export const MatchingWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const UtilizationAlertWorkflow = Workflow({
   name: 'Developer Utilization Alert',
@@ -1118,7 +1079,7 @@ export const UtilizationAlertWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const PaymentReleaseWorkflow = Workflow({
   name: 'Milestone Payment Release',
@@ -1175,7 +1136,7 @@ export const PaymentReleaseWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 // =============================================================================
 // 9. FINANCIALS
@@ -1189,7 +1150,7 @@ export const TalentHubFinancials = financials({
   interestExpense: 0,
   otherIncome: 50000,
   taxes: 150000,
-})
+});
 
 export const MarketplaceMetrics = {
   gmv: 60000000, // yearly
@@ -1226,7 +1187,7 @@ export const MarketplaceMetrics = {
     ltv: 8500,
     paybackPeriod: 4, // months
   },
-}
+};
 
 // =============================================================================
 // 10. UTILITY FUNCTIONS
@@ -1242,18 +1203,18 @@ export function getBusinessSummary() {
     okrs: TalentHubOKRs,
     financials: TalentHubFinancials,
     metrics: MarketplaceMetrics,
-  }
+  };
 }
 
 export function getMarketplaceHealth() {
-  const liquidity = MarketplaceMetrics.supply.activeDevelopers / MarketplaceMetrics.demand.activeClients
+  const liquidity = MarketplaceMetrics.supply.activeDevelopers / MarketplaceMetrics.demand.activeClients;
   return {
     gmv: $.format(MarketplaceMetrics.gmv),
     takeRate: `${(MarketplaceMetrics.takeRate * 100).toFixed(0)}%`,
     liquidity: liquidity.toFixed(2),
     supplyUtilization: `${MarketplaceMetrics.supply.utilization}%`,
     matchSuccessRate: `${MarketplaceMetrics.matching.successRate}%`,
-  }
+  };
 }
 
 export function getSupplyDemandBalance() {
@@ -1268,7 +1229,7 @@ export function getSupplyDemandBalance() {
       active: MarketplaceMetrics.demand.activeClients.toLocaleString(),
       repeatRate: `${MarketplaceMetrics.demand.repeatRate}%`,
     },
-  }
+  };
 }
 
 export default {
@@ -1292,4 +1253,4 @@ export default {
   },
   financials: TalentHubFinancials,
   metrics: MarketplaceMetrics,
-}
+};

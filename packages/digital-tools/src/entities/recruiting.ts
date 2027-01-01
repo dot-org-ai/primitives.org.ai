@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Job
@@ -177,26 +177,10 @@ export const Job: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'pause',
-    'close',
-    'reopen',
-    'duplicate',
-  ],
+  actions: ['create', 'update', 'publish', 'pause', 'close', 'reopen', 'duplicate'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'paused',
-    'closed',
-    'reopened',
-    'filled',
-  ],
-}
+  events: ['created', 'updated', 'published', 'paused', 'closed', 'reopened', 'filled'],
+};
 
 // =============================================================================
 // Candidate
@@ -337,24 +321,10 @@ export const Candidate: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'merge',
-    'archive',
-    'addTag',
-    'removeTag',
-  ],
+  actions: ['create', 'update', 'merge', 'archive', 'addTag', 'removeTag'],
 
-  events: [
-    'created',
-    'updated',
-    'merged',
-    'archived',
-    'tagAdded',
-    'tagRemoved',
-  ],
-}
+  events: ['created', 'updated', 'merged', 'archived', 'tagAdded', 'tagRemoved'],
+};
 
 // =============================================================================
 // Application
@@ -457,25 +427,10 @@ export const Application: Noun = {
     },
   },
 
-  actions: [
-    'submit',
-    'review',
-    'advance',
-    'reject',
-    'withdraw',
-    'restore',
-  ],
+  actions: ['submit', 'review', 'advance', 'reject', 'withdraw', 'restore'],
 
-  events: [
-    'submitted',
-    'reviewed',
-    'advanced',
-    'rejected',
-    'withdrawn',
-    'restored',
-    'hired',
-  ],
-}
+  events: ['submitted', 'reviewed', 'advanced', 'rejected', 'withdrawn', 'restored', 'hired'],
+};
 
 // =============================================================================
 // Interview
@@ -605,25 +560,10 @@ export const Interview: Noun = {
     },
   },
 
-  actions: [
-    'schedule',
-    'confirm',
-    'reschedule',
-    'cancel',
-    'complete',
-    'submitFeedback',
-  ],
+  actions: ['schedule', 'confirm', 'reschedule', 'cancel', 'complete', 'submitFeedback'],
 
-  events: [
-    'scheduled',
-    'confirmed',
-    'rescheduled',
-    'cancelled',
-    'started',
-    'completed',
-    'feedbackSubmitted',
-  ],
-}
+  events: ['scheduled', 'confirmed', 'rescheduled', 'cancelled', 'started', 'completed', 'feedbackSubmitted'],
+};
 
 // =============================================================================
 // Offer
@@ -750,31 +690,10 @@ export const Offer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'submitForApproval',
-    'approve',
-    'send',
-    'accept',
-    'decline',
-    'rescind',
-    'negotiate',
-  ],
+  actions: ['create', 'update', 'submitForApproval', 'approve', 'send', 'accept', 'decline', 'rescind', 'negotiate'],
 
-  events: [
-    'created',
-    'updated',
-    'submittedForApproval',
-    'approved',
-    'sent',
-    'accepted',
-    'declined',
-    'rescinded',
-    'negotiated',
-    'expired',
-  ],
-}
+  events: ['created', 'updated', 'submittedForApproval', 'approved', 'sent', 'accepted', 'declined', 'rescinded', 'negotiated', 'expired'],
+};
 
 // =============================================================================
 // Exports
@@ -786,7 +705,7 @@ export const RecruitingEntities = {
   Application,
   Interview,
   Offer,
-}
+};
 
 export const RecruitingCategories = {
   jobs: ['Job'],
@@ -794,4 +713,4 @@ export const RecruitingCategories = {
   applications: ['Application'],
   interviews: ['Interview'],
   offers: ['Offer'],
-} as const
+} as const;

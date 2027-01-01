@@ -2,16 +2,7 @@
  * Approval request functionality for digital workers
  */
 
-import type {
-  Worker,
-  Team,
-  WorkerRef,
-  ActionTarget,
-  ContactChannel,
-  ApprovalResult,
-  ApprovalOptions,
-  Contacts,
-} from './types.js'
+import type { Worker, Team, WorkerRef, ActionTarget, ContactChannel, ApprovalResult, ApprovalOptions, Contacts } from './types.js';
 
 /**
  * Request approval from a worker or team
@@ -41,21 +32,17 @@ import type {
  * })
  * ```
  */
-export async function approve(
-  request: string,
-  target: ActionTarget,
-  options: ApprovalOptions = {}
-): Promise<ApprovalResult> {
-  const { via, timeout, context, escalate = false } = options
+export async function approve(request: string, target: ActionTarget, options: ApprovalOptions = {}): Promise<ApprovalResult> {
+  const { via, timeout, context, escalate = false } = options;
 
   // Resolve target to get contacts and approver info
-  const { contacts, approver } = resolveTarget(target)
+  const { contacts, approver } = resolveTarget(target);
 
   // Determine which channel to use
-  const channel = resolveChannel(via, contacts)
+  const channel = resolveChannel(via, contacts);
 
   if (!channel) {
-    throw new Error('No valid channel available for approval request')
+    throw new Error('No valid channel available for approval request');
   }
 
   // Send the approval request and wait for response
@@ -64,7 +51,7 @@ export async function approve(
     context,
     approver,
     escalate,
-  })
+  });
 
   return {
     approved: response.approved,
@@ -72,7 +59,7 @@ export async function approve(
     approvedAt: new Date(),
     notes: response.notes,
     via: channel,
-  }
+  };
 }
 
 /**
@@ -97,11 +84,11 @@ approve.withContext = async (
   request: string,
   target: ActionTarget,
   decision: {
-    pros?: string[]
-    cons?: string[]
-    risks?: string[]
-    mitigations?: string[]
-    alternatives?: string[]
+    pros?: string[];
+    cons?: string[];
+    risks?: string[];
+    mitigations?: string[];
+    alternatives?: string[];
   },
   options: ApprovalOptions = {}
 ): Promise<ApprovalResult> => {
@@ -111,8 +98,8 @@ approve.withContext = async (
       ...options.context,
       decision,
     },
-  })
-}
+  });
+};
 
 /**
  * Request batch approval for multiple items
@@ -128,13 +115,9 @@ approve.withContext = async (
  * const approved = results.filter(r => r.approved)
  * ```
  */
-approve.batch = async (
-  requests: string[],
-  target: ActionTarget,
-  options: ApprovalOptions = {}
-): Promise<ApprovalResult[]> => {
-  return Promise.all(requests.map((request) => approve(request, target, options)))
-}
+approve.batch = async (requests: string[], target: ActionTarget, options: ApprovalOptions = {}): Promise<ApprovalResult[]> => {
+  return Promise.all(requests.map((request) => approve(request, target, options)));
+};
 
 /**
  * Request approval with a deadline
@@ -149,13 +132,8 @@ approve.batch = async (
  * )
  * ```
  */
-approve.withDeadline = async (
-  request: string,
-  target: ActionTarget,
-  deadline: Date,
-  options: ApprovalOptions = {}
-): Promise<ApprovalResult> => {
-  const timeout = deadline.getTime() - Date.now()
+approve.withDeadline = async (request: string, target: ActionTarget, deadline: Date, options: ApprovalOptions = {}): Promise<ApprovalResult> => {
+  const timeout = deadline.getTime() - Date.now();
   return approve(request, target, {
     ...options,
     timeout: Math.max(0, timeout),
@@ -163,8 +141,8 @@ approve.withDeadline = async (
       ...options.context,
       deadline: deadline.toISOString(),
     },
-  })
-}
+  });
+};
 
 /**
  * Request approval from multiple approvers (any one can approve)
@@ -178,14 +156,10 @@ approve.withDeadline = async (
  * )
  * ```
  */
-approve.any = async (
-  request: string,
-  targets: ActionTarget[],
-  options: ApprovalOptions = {}
-): Promise<ApprovalResult> => {
+approve.any = async (request: string, targets: ActionTarget[], options: ApprovalOptions = {}): Promise<ApprovalResult> => {
   // Race all approval requests - first to respond wins
-  return Promise.race(targets.map((target) => approve(request, target, options)))
-}
+  return Promise.race(targets.map((target) => approve(request, target, options)));
+};
 
 /**
  * Request approval from multiple approvers (all must approve)
@@ -204,19 +178,17 @@ approve.all = async (
   targets: ActionTarget[],
   options: ApprovalOptions = {}
 ): Promise<ApprovalResult & { approvals: ApprovalResult[] }> => {
-  const results = await Promise.all(targets.map((target) => approve(request, target, options)))
+  const results = await Promise.all(targets.map((target) => approve(request, target, options)));
 
-  const allApproved = results.every((r) => r.approved)
+  const allApproved = results.every((r) => r.approved);
 
   return {
     approved: allApproved,
     approvedAt: new Date(),
-    notes: allApproved
-      ? 'All approvers approved'
-      : `${results.filter((r) => !r.approved).length} rejection(s)`,
+    notes: allApproved ? 'All approvers approved' : `${results.filter((r) => !r.approved).length} rejection(s)`,
     approvals: results,
-  }
-}
+  };
+};
 
 // ============================================================================
 // Internal Helpers
@@ -226,58 +198,55 @@ approve.all = async (
  * Resolve an action target to contacts and approver
  */
 function resolveTarget(target: ActionTarget): {
-  contacts: Contacts
-  approver: WorkerRef
+  contacts: Contacts;
+  approver: WorkerRef;
 } {
   if (typeof target === 'string') {
     return {
       contacts: {},
       approver: { id: target },
-    }
+    };
   }
 
   if ('contacts' in target) {
     // Worker or Team
-    let approver: WorkerRef
+    let approver: WorkerRef;
     if ('members' in target) {
       // Team - use lead or first member
-      approver = target.lead ?? target.members[0] ?? { id: target.id }
+      approver = target.lead ?? target.members[0] ?? { id: target.id };
     } else {
       // Worker
-      approver = { id: target.id, type: target.type, name: target.name }
+      approver = { id: target.id, type: target.type, name: target.name };
     }
 
     return {
       contacts: target.contacts,
       approver,
-    }
+    };
   }
 
   // WorkerRef
   return {
     contacts: {},
     approver: target,
-  }
+  };
 }
 
 /**
  * Determine which channel to use
  */
-function resolveChannel(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts
-): ContactChannel | null {
+function resolveChannel(via: ContactChannel | ContactChannel[] | undefined, contacts: Contacts): ContactChannel | null {
   if (via) {
-    const requested = Array.isArray(via) ? via[0] : via
+    const requested = Array.isArray(via) ? via[0] : via;
     if (requested && contacts[requested] !== undefined) {
-      return requested
+      return requested;
     }
   }
 
   // Default to first available
-  const available = Object.keys(contacts) as ContactChannel[]
-  const first = available[0]
-  return first ?? null
+  const available = Object.keys(contacts) as ContactChannel[];
+  const first = available[0];
+  return first ?? null;
 }
 
 /**
@@ -288,16 +257,16 @@ async function sendApprovalRequest(
   request: string,
   contacts: Contacts,
   options: {
-    timeout?: number
-    context?: Record<string, unknown>
-    approver: WorkerRef
-    escalate?: boolean
+    timeout?: number;
+    context?: Record<string, unknown>;
+    approver: WorkerRef;
+    escalate?: boolean;
   }
 ): Promise<{ approved: boolean; notes?: string }> {
-  const contact = contacts[channel]
+  const contact = contacts[channel];
 
   if (!contact) {
-    throw new Error(`No ${channel} contact configured`)
+    throw new Error(`No ${channel} contact configured`);
   }
 
   // In a real implementation, this would:
@@ -307,11 +276,11 @@ async function sendApprovalRequest(
   // 4. Handle timeout and escalation
 
   // For now, simulate a pending response
-  await new Promise((resolve) => setTimeout(resolve, 10))
+  await new Promise((resolve) => setTimeout(resolve, 10));
 
   // Return a placeholder - real impl would wait for actual response
   return {
     approved: false,
     notes: 'Approval pending - waiting for response',
-  }
+  };
 }

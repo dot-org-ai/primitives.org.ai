@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Goal
@@ -149,31 +149,10 @@ export const Goal: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'updateProgress',
-    'markAtRisk',
-    'complete',
-    'cancel',
-    'extend',
-    'archive',
-  ],
+  actions: ['create', 'update', 'activate', 'updateProgress', 'markAtRisk', 'complete', 'cancel', 'extend', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'progressUpdated',
-    'markedAtRisk',
-    'completed',
-    'cancelled',
-    'extended',
-    'overdue',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'progressUpdated', 'markedAtRisk', 'completed', 'cancelled', 'extended', 'overdue', 'archived'],
+};
 
 // =============================================================================
 // OKR (Objective and Key Results)
@@ -327,7 +306,7 @@ export const OKR: Noun = {
     'cancelled',
     'archived',
   ],
-}
+};
 
 // =============================================================================
 // KeyResult
@@ -427,24 +406,10 @@ export const KeyResult: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'updateValue',
-    'updateConfidence',
-    'complete',
-    'delete',
-  ],
+  actions: ['create', 'update', 'updateValue', 'updateConfidence', 'complete', 'delete'],
 
-  events: [
-    'created',
-    'updated',
-    'valueUpdated',
-    'confidenceUpdated',
-    'completed',
-    'deleted',
-  ],
-}
+  events: ['created', 'updated', 'valueUpdated', 'confidenceUpdated', 'completed', 'deleted'],
+};
 
 // =============================================================================
 // KPI (Key Performance Indicator)
@@ -609,27 +574,10 @@ export const KPI: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'measure',
-    'setTarget',
-    'setThresholds',
-    'alert',
-    'archive',
-  ],
+  actions: ['create', 'update', 'measure', 'setTarget', 'setThresholds', 'alert', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'measured',
-    'targetSet',
-    'thresholdBreached',
-    'targetMet',
-    'alerted',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'measured', 'targetSet', 'thresholdBreached', 'targetMet', 'alerted', 'archived'],
+};
 
 // =============================================================================
 // Metric
@@ -708,18 +656,10 @@ export const Metric: Noun = {
     },
   },
 
-  actions: [
-    'record',
-    'update',
-    'delete',
-  ],
+  actions: ['record', 'update', 'delete'],
 
-  events: [
-    'recorded',
-    'updated',
-    'deleted',
-  ],
-}
+  events: ['recorded', 'updated', 'deleted'],
+};
 
 // =============================================================================
 // Initiative
@@ -826,30 +766,10 @@ export const Initiative: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'approve',
-    'start',
-    'pause',
-    'resume',
-    'complete',
-    'cancel',
-    'archive',
-  ],
+  actions: ['create', 'update', 'approve', 'start', 'pause', 'resume', 'complete', 'cancel', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'approved',
-    'started',
-    'paused',
-    'resumed',
-    'completed',
-    'cancelled',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'approved', 'started', 'paused', 'resumed', 'completed', 'cancelled', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -862,10 +782,10 @@ export const GoalEntities = {
   KPI,
   Metric,
   Initiative,
-}
+};
 
 export const GoalCategories = {
   objectives: ['Goal', 'OKR', 'KeyResult'],
   measurement: ['KPI', 'Metric'],
   execution: ['Initiative'],
-} as const
+} as const;

@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Config (Remote Configuration / Feature Flags)
@@ -110,31 +110,10 @@ export const Config: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'enable',
-    'disable',
-    'setConditions',
-    'rollout',
-    'rollback',
-    'publish',
-  ],
+  actions: ['create', 'update', 'delete', 'enable', 'disable', 'setConditions', 'rollout', 'rollback', 'publish'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'enabled',
-    'disabled',
-    'conditionsChanged',
-    'rolledOut',
-    'rolledBack',
-    'published',
-    'fetched',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'enabled', 'disabled', 'conditionsChanged', 'rolledOut', 'rolledBack', 'published', 'fetched'],
+};
 
 /**
  * Config version entity
@@ -180,7 +159,7 @@ export const ConfigVersion: Noun = {
   actions: ['view', 'restore', 'compare'],
 
   events: ['created', 'restored'],
-}
+};
 
 // =============================================================================
 // Database (Realtime/Document Database)
@@ -307,19 +286,8 @@ export const Database: Noun = {
     'exportData',
   ],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'backedUp',
-    'restored',
-    'scaled',
-    'accessChanged',
-    'rulesUpdated',
-    'imported',
-    'exported',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'backedUp', 'restored', 'scaled', 'accessChanged', 'rulesUpdated', 'imported', 'exported'],
+};
 
 /**
  * Collection entity
@@ -368,19 +336,10 @@ export const Collection: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'delete',
-    'rename',
-    'createIndex',
-    'dropIndex',
-    'query',
-    'aggregate',
-    'watch',
-  ],
+  actions: ['create', 'delete', 'rename', 'createIndex', 'dropIndex', 'query', 'aggregate', 'watch'],
 
   events: ['created', 'deleted', 'renamed', 'indexCreated', 'indexDropped', 'modified'],
-}
+};
 
 /**
  * Index entity
@@ -427,7 +386,7 @@ export const Index: Noun = {
   actions: ['create', 'delete', 'rebuild'],
 
   events: ['created', 'deleted', 'built', 'failed'],
-}
+};
 
 // =============================================================================
 // Hosting
@@ -555,30 +514,10 @@ export const Hosting: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'configure',
-    'deploy',
-    'rollback',
-    'delete',
-    'addDomain',
-    'removeDomain',
-    'verifySsl',
-    'purgeCache',
-  ],
+  actions: ['create', 'configure', 'deploy', 'rollback', 'delete', 'addDomain', 'removeDomain', 'verifySsl', 'purgeCache'],
 
-  events: [
-    'created',
-    'configured',
-    'deployed',
-    'rolledBack',
-    'deleted',
-    'domainAdded',
-    'domainRemoved',
-    'sslVerified',
-    'cachePurged',
-  ],
-}
+  events: ['created', 'configured', 'deployed', 'rolledBack', 'deleted', 'domainAdded', 'domainRemoved', 'sslVerified', 'cachePurged'],
+};
 
 /**
  * Deployment entity
@@ -657,7 +596,7 @@ export const Deployment: Noun = {
   actions: ['create', 'cancel', 'promote', 'delete', 'viewLogs'],
 
   events: ['created', 'started', 'completed', 'failed', 'cancelled', 'promoted'],
-}
+};
 
 // =============================================================================
 // Function (Serverless Functions)
@@ -783,29 +722,10 @@ export const Function: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'deploy',
-    'delete',
-    'invoke',
-    'viewLogs',
-    'setEnvironment',
-    'addSecret',
-    'removeSecret',
-  ],
+  actions: ['create', 'update', 'deploy', 'delete', 'invoke', 'viewLogs', 'setEnvironment', 'addSecret', 'removeSecret'],
 
-  events: [
-    'created',
-    'updated',
-    'deployed',
-    'deleted',
-    'invoked',
-    'succeeded',
-    'failed',
-    'timedOut',
-  ],
-}
+  events: ['created', 'updated', 'deployed', 'deleted', 'invoked', 'succeeded', 'failed', 'timedOut'],
+};
 
 /**
  * Function log entity
@@ -862,7 +782,7 @@ export const FunctionLog: Noun = {
   actions: ['view', 'search', 'export', 'delete'],
 
   events: ['created'],
-}
+};
 
 // =============================================================================
 // Auth (Authentication)
@@ -1006,7 +926,7 @@ export const Identity: Noun = {
     'passwordReset',
     'mfaEnrolled',
   ],
-}
+};
 
 // =============================================================================
 // Storage (Cloud Storage)
@@ -1094,26 +1014,10 @@ export const Bucket: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'delete',
-    'setVersioning',
-    'setLifecycle',
-    'setCors',
-    'setPublicAccess',
-    'setAcl',
-    'empty',
-  ],
+  actions: ['create', 'delete', 'setVersioning', 'setLifecycle', 'setCors', 'setPublicAccess', 'setAcl', 'empty'],
 
-  events: [
-    'created',
-    'deleted',
-    'versioningChanged',
-    'lifecycleChanged',
-    'corsChanged',
-    'accessChanged',
-  ],
-}
+  events: ['created', 'deleted', 'versioningChanged', 'lifecycleChanged', 'corsChanged', 'accessChanged'],
+};
 
 /**
  * Storage object entity
@@ -1182,31 +1086,10 @@ export const StorageObject: Noun = {
     },
   },
 
-  actions: [
-    'upload',
-    'download',
-    'delete',
-    'copy',
-    'move',
-    'setMetadata',
-    'setAcl',
-    'makePublic',
-    'makePrivate',
-    'getSignedUrl',
-  ],
+  actions: ['upload', 'download', 'delete', 'copy', 'move', 'setMetadata', 'setAcl', 'makePublic', 'makePrivate', 'getSignedUrl'],
 
-  events: [
-    'uploaded',
-    'downloaded',
-    'deleted',
-    'copied',
-    'moved',
-    'metadataUpdated',
-    'aclChanged',
-    'madePublic',
-    'madePrivate',
-  ],
-}
+  events: ['uploaded', 'downloaded', 'deleted', 'copied', 'moved', 'metadataUpdated', 'aclChanged', 'madePublic', 'madePrivate'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1239,7 +1122,7 @@ export const InfrastructureEntities = {
   // Storage
   Bucket,
   StorageObject,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1251,4 +1134,4 @@ export const InfrastructureCategories = {
   functions: ['Function', 'FunctionLog'],
   auth: ['Identity'],
   storage: ['Bucket', 'StorageObject'],
-} as const
+} as const;

@@ -11,7 +11,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, Verb } from './schema.js'
+import type { Noun, Verb } from './schema.js';
 
 // =============================================================================
 // Core FGA Primitives
@@ -25,29 +25,29 @@ import type { Noun, Verb } from './schema.js'
  */
 export interface Subject {
   /** Subject type (user, group, service, agent) */
-  type: string
+  type: string;
 
   /** Unique identifier within the type */
-  id: string
+  id: string;
 
   /** Optional display name */
-  name?: string
+  name?: string;
 
   /** Subject metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Subject types
  */
 export type SubjectType =
-  | 'user'       // Human user
-  | 'group'      // Group of users
-  | 'team'       // Team (organizational unit)
-  | 'service'    // Service account
-  | 'agent'      // AI agent
-  | 'role'       // Role (for role inheritance)
-  | string       // Custom subject types
+  | 'user' // Human user
+  | 'group' // Group of users
+  | 'team' // Team (organizational unit)
+  | 'service' // Service account
+  | 'agent' // AI agent
+  | 'role' // Role (for role inheritance)
+  | string; // Custom subject types
 
 /**
  * Resource - what is being accessed
@@ -57,24 +57,24 @@ export type SubjectType =
  */
 export interface Resource {
   /** Resource type (maps to Noun) */
-  type: string
+  type: string;
 
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Parent resource (for hierarchy) */
-  parent?: ResourceRef
+  parent?: ResourceRef;
 
   /** Resource metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Resource reference (lightweight)
  */
 export interface ResourceRef {
-  type: string
-  id: string
+  type: string;
+  id: string;
 }
 
 /**
@@ -82,19 +82,19 @@ export interface ResourceRef {
  */
 export interface ResourceType {
   /** Type name (should match a Noun) */
-  name: string
+  name: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Parent type in hierarchy (null = root) */
-  parentType?: string
+  parentType?: string;
 
   /** Actions available on this resource type */
-  actions?: string[]
+  actions?: string[];
 
   /** Whether this is a high-cardinality type (kept local, not synced) */
-  local?: boolean
+  local?: boolean;
 }
 
 // =============================================================================
@@ -106,19 +106,19 @@ export interface ResourceType {
  */
 export interface Permission {
   /** Permission name (e.g., 'read', 'write', 'admin') */
-  name: string
+  name: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Resource type this permission applies to */
-  resourceType: string
+  resourceType: string;
 
   /** Actions granted (maps to Verb actions) */
-  actions: string[]
+  actions: string[];
 
   /** Whether this permission extends to child resource types */
-  inheritable?: boolean
+  inheritable?: boolean;
 }
 
 /**
@@ -129,37 +129,37 @@ export interface Permission {
  */
 export interface Role {
   /** Role identifier */
-  id: string
+  id: string;
 
   /** Display name */
-  name: string
+  name: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Resource type this role is scoped to */
-  resourceType: string
+  resourceType: string;
 
   /** Permissions included in this role */
-  permissions: Permission[]
+  permissions: Permission[];
 
   /** Parent roles (for role inheritance) */
-  inherits?: string[]
+  inherits?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Standard role levels (can be customized)
  */
 export type RoleLevel =
-  | 'owner'      // Full control, can delete
-  | 'admin'      // Full control, cannot delete
-  | 'editor'     // Can modify
-  | 'viewer'     // Read-only
-  | 'guest'      // Limited read
-  | string       // Custom levels
+  | 'owner' // Full control, can delete
+  | 'admin' // Full control, cannot delete
+  | 'editor' // Can modify
+  | 'viewer' // Read-only
+  | 'guest' // Limited read
+  | string; // Custom levels
 
 // =============================================================================
 // Assignment (Warrant)
@@ -173,39 +173,39 @@ export type RoleLevel =
  */
 export interface Assignment {
   /** Unique assignment ID */
-  id: string
+  id: string;
 
   /** Who is granted access */
-  subject: Subject
+  subject: Subject;
 
   /** What role is granted */
-  role: string
+  role: string;
 
   /** On what resource */
-  resource: ResourceRef
+  resource: ResourceRef;
 
   /** When the assignment was created */
-  createdAt: Date
+  createdAt: Date;
 
   /** Who created the assignment */
-  createdBy?: Subject
+  createdBy?: Subject;
 
   /** Optional expiration */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Assignment metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Assignment input (for creating assignments)
  */
 export interface AssignmentInput {
-  subject: Subject | string  // Can use "user:123" format
-  role: string
-  resource: ResourceRef | string  // Can use "workspace:456" format
-  expiresAt?: Date
-  metadata?: Record<string, unknown>
+  subject: Subject | string; // Can use "user:123" format
+  role: string;
+  resource: ResourceRef | string; // Can use "workspace:456" format
+  expiresAt?: Date;
+  metadata?: Record<string, unknown>;
 }
 
 // =============================================================================
@@ -217,16 +217,16 @@ export interface AssignmentInput {
  */
 export interface AuthzCheckRequest {
   /** Who is requesting */
-  subject: Subject | string
+  subject: Subject | string;
 
   /** What action */
-  action: string
+  action: string;
 
   /** On what resource */
-  resource: ResourceRef | string
+  resource: ResourceRef | string;
 
   /** Additional context */
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>;
 }
 
 /**
@@ -234,28 +234,28 @@ export interface AuthzCheckRequest {
  */
 export interface AuthzCheckResult {
   /** Whether access is allowed */
-  allowed: boolean
+  allowed: boolean;
 
   /** Why (for debugging/audit) */
-  reason?: string
+  reason?: string;
 
   /** Which assignment granted access (if allowed) */
-  assignment?: Assignment
+  assignment?: Assignment;
 
   /** Check latency in ms */
-  latencyMs?: number
+  latencyMs?: number;
 }
 
 /**
  * Batch authorization check
  */
 export interface AuthzBatchCheckRequest {
-  checks: AuthzCheckRequest[]
+  checks: AuthzCheckRequest[];
 }
 
 export interface AuthzBatchCheckResult {
-  results: AuthzCheckResult[]
-  latencyMs: number
+  results: AuthzCheckResult[];
+  latencyMs: number;
 }
 
 // =============================================================================
@@ -283,10 +283,10 @@ export interface AuthzBatchCheckResult {
  */
 export interface ResourceHierarchy {
   /** Hierarchy levels */
-  levels: ResourceType[]
+  levels: ResourceType[];
 
   /** Maximum depth (WorkOS supports up to 5) */
-  maxDepth: number
+  maxDepth: number;
 }
 
 /**
@@ -323,7 +323,7 @@ export const StandardHierarchies = {
     ],
     maxDepth: 3,
   },
-} as const satisfies Record<string, ResourceHierarchy>
+} as const satisfies Record<string, ResourceHierarchy>;
 
 // =============================================================================
 // Role Definitions
@@ -378,11 +378,9 @@ export const StandardPermissions = {
    */
   act: (resourceType: string, verbs?: string[]): Permission => ({
     name: 'act',
-    description: verbs
-      ? `Perform ${verbs.join(', ')} on ${resourceType}`
-      : `Perform actions on ${resourceType}`,
+    description: verbs ? `Perform ${verbs.join(', ')} on ${resourceType}` : `Perform actions on ${resourceType}`,
     resourceType,
-    actions: verbs || ['*'],  // '*' means all verbs
+    actions: verbs || ['*'], // '*' means all verbs
     inheritable: true,
   }),
 
@@ -391,22 +389,22 @@ export const StandardPermissions = {
     description: `Delete ${resourceType}`,
     resourceType,
     actions: ['delete', 'remove', 'destroy'],
-    inheritable: false,  // Usually not inherited
+    inheritable: false, // Usually not inherited
   }),
 
   manage: (resourceType: string): Permission => ({
     name: 'manage',
     description: `Full management of ${resourceType}`,
     resourceType,
-    actions: ['*'],  // All actions
+    actions: ['*'], // All actions
     inheritable: true,
   }),
-}
+};
 
 /**
  * @deprecated Use StandardPermissions instead
  */
-export const CRUDPermissions = StandardPermissions
+export const CRUDPermissions = StandardPermissions;
 
 // =============================================================================
 // Verb-Scoped Permissions (e.g., invoice.pay, document.publish)
@@ -430,10 +428,8 @@ export function verbPermission(
   verbs: string | string[],
   options?: { inheritable?: boolean; description?: string }
 ): Permission {
-  const verbList = Array.isArray(verbs) ? verbs : [verbs]
-  const name = verbList.length === 1
-    ? `${resourceType}.${verbList[0]}`
-    : `${resourceType}.[${verbList.join(',')}]`
+  const verbList = Array.isArray(verbs) ? verbs : [verbs];
+  const name = verbList.length === 1 ? `${resourceType}.${verbList[0]}` : `${resourceType}.[${verbList.join(',')}]`;
 
   return {
     name,
@@ -441,7 +437,7 @@ export function verbPermission(
     resourceType,
     actions: verbList,
     inheritable: options?.inheritable ?? true,
-  }
+  };
 }
 
 /**
@@ -454,26 +450,26 @@ export function verbPermission(
  * ```
  */
 export function nounPermissions(noun: Noun): Permission[] {
-  const resourceType = noun.singular
-  const permissions: Permission[] = []
+  const resourceType = noun.singular;
+  const permissions: Permission[] = [];
 
   // Standard CRUD
-  permissions.push(StandardPermissions.read(resourceType))
-  permissions.push(StandardPermissions.edit(resourceType))
-  permissions.push(StandardPermissions.delete(resourceType))
+  permissions.push(StandardPermissions.read(resourceType));
+  permissions.push(StandardPermissions.edit(resourceType));
+  permissions.push(StandardPermissions.delete(resourceType));
 
   // Domain-specific verbs from noun.actions
   if (noun.actions) {
     for (const action of noun.actions) {
-      const verb = typeof action === 'string' ? action : action.action
+      const verb = typeof action === 'string' ? action : action.action;
       // Skip standard CRUD verbs (already covered)
-      if (['create', 'read', 'update', 'delete', 'get', 'list'].includes(verb)) continue
+      if (['create', 'read', 'update', 'delete', 'get', 'list'].includes(verb)) continue;
 
-      permissions.push(verbPermission(resourceType, verb))
+      permissions.push(verbPermission(resourceType, verb));
     }
   }
 
-  return permissions
+  return permissions;
 }
 
 /**
@@ -490,18 +486,18 @@ export function nounPermissions(noun: Noun): Permission[] {
  * ```
  */
 export function matchesPermission(action: string, allowedActions: string[]): boolean {
-  if (allowedActions.includes('*')) return true
-  if (allowedActions.includes(action)) return true
+  if (allowedActions.includes('*')) return true;
+  if (allowedActions.includes(action)) return true;
 
   // Check for prefix patterns like 'invoice.*' matching 'invoice.pay'
   for (const pattern of allowedActions) {
     if (pattern.endsWith('.*')) {
-      const prefix = pattern.slice(0, -2)
-      if (action.startsWith(prefix + '.')) return true
+      const prefix = pattern.slice(0, -2);
+      if (action.startsWith(prefix + '.')) return true;
     }
   }
 
-  return false
+  return false;
 }
 
 /**
@@ -545,11 +541,7 @@ export function createStandardRoles(resourceType: string): Record<RoleLevel, Rol
       name: 'Editor',
       description: `Can edit ${resourceType}`,
       resourceType,
-      permissions: [
-        StandardPermissions.read(resourceType),
-        StandardPermissions.edit(resourceType),
-        StandardPermissions.act(resourceType),
-      ],
+      permissions: [StandardPermissions.read(resourceType), StandardPermissions.edit(resourceType), StandardPermissions.act(resourceType)],
     },
 
     viewer: {
@@ -557,9 +549,7 @@ export function createStandardRoles(resourceType: string): Record<RoleLevel, Rol
       name: 'Viewer',
       description: `Read-only access to ${resourceType}`,
       resourceType,
-      permissions: [
-        StandardPermissions.read(resourceType),
-      ],
+      permissions: [StandardPermissions.read(resourceType)],
     },
 
     guest: {
@@ -577,7 +567,7 @@ export function createStandardRoles(resourceType: string): Record<RoleLevel, Rol
         },
       ],
     },
-  }
+  };
 }
 
 // =============================================================================
@@ -593,33 +583,30 @@ export interface AuthorizedNoun extends Noun {
   /** Resource type configuration */
   authorization?: {
     /** Parent resource type in hierarchy */
-    parentType?: string
+    parentType?: string;
 
     /** Available roles for this resource type */
-    roles?: Role[]
+    roles?: Role[];
 
     /** Custom permissions beyond CRUD */
-    permissions?: Permission[]
+    permissions?: Permission[];
 
     /** Whether this is a high-cardinality type */
-    local?: boolean
+    local?: boolean;
 
     /** Default role for new resources */
-    defaultRole?: string
-  }
+    defaultRole?: string;
+  };
 }
 
 /**
  * Add authorization to a Noun
  */
-export function authorizeNoun(
-  noun: Noun,
-  config: AuthorizedNoun['authorization']
-): AuthorizedNoun {
+export function authorizeNoun(noun: Noun, config: AuthorizedNoun['authorization']): AuthorizedNoun {
   return {
     ...noun,
     authorization: config,
-  }
+  };
 }
 
 // =============================================================================
@@ -633,28 +620,24 @@ export function authorizeNoun(
  */
 export interface AuthorizationEngine {
   // Resource management
-  createResource(resource: Resource): Promise<Resource>
-  getResource(ref: ResourceRef): Promise<Resource | null>
-  deleteResource(ref: ResourceRef): Promise<void>
-  listResources(type: string, parentRef?: ResourceRef): Promise<Resource[]>
+  createResource(resource: Resource): Promise<Resource>;
+  getResource(ref: ResourceRef): Promise<Resource | null>;
+  deleteResource(ref: ResourceRef): Promise<void>;
+  listResources(type: string, parentRef?: ResourceRef): Promise<Resource[]>;
 
   // Assignment management
-  assign(input: AssignmentInput): Promise<Assignment>
-  unassign(assignmentId: string): Promise<void>
-  getAssignment(id: string): Promise<Assignment | null>
-  listAssignments(filter: {
-    subject?: Subject
-    role?: string
-    resource?: ResourceRef
-  }): Promise<Assignment[]>
+  assign(input: AssignmentInput): Promise<Assignment>;
+  unassign(assignmentId: string): Promise<void>;
+  getAssignment(id: string): Promise<Assignment | null>;
+  listAssignments(filter: { subject?: Subject; role?: string; resource?: ResourceRef }): Promise<Assignment[]>;
 
   // Authorization checks
-  check(request: AuthzCheckRequest): Promise<AuthzCheckResult>
-  batchCheck(request: AuthzBatchCheckRequest): Promise<AuthzBatchCheckResult>
+  check(request: AuthzCheckRequest): Promise<AuthzCheckResult>;
+  batchCheck(request: AuthzBatchCheckRequest): Promise<AuthzBatchCheckResult>;
 
   // Discovery
-  listSubjectsWithAccess(resource: ResourceRef, action?: string): Promise<Subject[]>
-  listResourcesForSubject(subject: Subject, resourceType: string, action?: string): Promise<Resource[]>
+  listSubjectsWithAccess(resource: ResourceRef, action?: string): Promise<Subject[]>;
+  listResourcesForSubject(subject: Subject, resourceType: string, action?: string): Promise<Resource[]>;
 }
 
 // =============================================================================
@@ -671,18 +654,18 @@ export interface AuthorizationEngine {
  * ```
  */
 export function parseSubject(str: string): Subject {
-  const [type, id] = str.split(':')
+  const [type, id] = str.split(':');
   if (!type || !id) {
-    throw new Error(`Invalid subject format: ${str}. Expected 'type:id'`)
+    throw new Error(`Invalid subject format: ${str}. Expected 'type:id'`);
   }
-  return { type, id }
+  return { type, id };
 }
 
 /**
  * Format Subject as string
  */
 export function formatSubject(subject: Subject): string {
-  return `${subject.type}:${subject.id}`
+  return `${subject.type}:${subject.id}`;
 }
 
 /**
@@ -694,32 +677,32 @@ export function formatSubject(subject: Subject): string {
  * ```
  */
 export function parseResource(str: string): ResourceRef {
-  const [type, id] = str.split(':')
+  const [type, id] = str.split(':');
   if (!type || !id) {
-    throw new Error(`Invalid resource format: ${str}. Expected 'type:id'`)
+    throw new Error(`Invalid resource format: ${str}. Expected 'type:id'`);
   }
-  return { type, id }
+  return { type, id };
 }
 
 /**
  * Format ResourceRef as string
  */
 export function formatResource(resource: ResourceRef): string {
-  return `${resource.type}:${resource.id}`
+  return `${resource.type}:${resource.id}`;
 }
 
 /**
  * Check if a subject matches another (for assignment matching)
  */
 export function subjectMatches(a: Subject, b: Subject): boolean {
-  return a.type === b.type && a.id === b.id
+  return a.type === b.type && a.id === b.id;
 }
 
 /**
  * Check if a resource matches another
  */
 export function resourceMatches(a: ResourceRef, b: ResourceRef): boolean {
-  return a.type === b.type && a.id === b.id
+  return a.type === b.type && a.id === b.id;
 }
 
 // =============================================================================
@@ -733,53 +716,49 @@ export function resourceMatches(a: ResourceRef, b: ResourceRef): boolean {
  * For production, use WorkOS or a persistent provider.
  */
 export class InMemoryAuthorizationEngine implements AuthorizationEngine {
-  private resources = new Map<string, Resource>()
-  private assignments = new Map<string, Assignment>()
-  private roles = new Map<string, Role>()
-  private hierarchy: ResourceHierarchy
+  private resources = new Map<string, Resource>();
+  private assignments = new Map<string, Assignment>();
+  private roles = new Map<string, Role>();
+  private hierarchy: ResourceHierarchy;
 
   constructor(config?: { hierarchy?: ResourceHierarchy; roles?: Role[] }) {
-    this.hierarchy = config?.hierarchy || StandardHierarchies.saas
+    this.hierarchy = config?.hierarchy || StandardHierarchies.saas;
     if (config?.roles) {
       for (const role of config.roles) {
-        this.roles.set(role.id, role)
+        this.roles.set(role.id, role);
       }
     }
   }
 
   // Resource management
   async createResource(resource: Resource): Promise<Resource> {
-    const key = formatResource(resource)
-    this.resources.set(key, resource)
-    return resource
+    const key = formatResource(resource);
+    this.resources.set(key, resource);
+    return resource;
   }
 
   async getResource(ref: ResourceRef): Promise<Resource | null> {
-    return this.resources.get(formatResource(ref)) || null
+    return this.resources.get(formatResource(ref)) || null;
   }
 
   async deleteResource(ref: ResourceRef): Promise<void> {
-    this.resources.delete(formatResource(ref))
+    this.resources.delete(formatResource(ref));
   }
 
   async listResources(type: string, parentRef?: ResourceRef): Promise<Resource[]> {
-    const results: Resource[] = []
+    const results: Resource[] = [];
     for (const resource of this.resources.values()) {
-      if (resource.type !== type) continue
-      if (parentRef && (!resource.parent || !resourceMatches(resource.parent, parentRef))) continue
-      results.push(resource)
+      if (resource.type !== type) continue;
+      if (parentRef && (!resource.parent || !resourceMatches(resource.parent, parentRef))) continue;
+      results.push(resource);
     }
-    return results
+    return results;
   }
 
   // Assignment management
   async assign(input: AssignmentInput): Promise<Assignment> {
-    const subject = typeof input.subject === 'string'
-      ? parseSubject(input.subject)
-      : input.subject
-    const resource = typeof input.resource === 'string'
-      ? parseResource(input.resource)
-      : input.resource
+    const subject = typeof input.subject === 'string' ? parseSubject(input.subject) : input.subject;
+    const resource = typeof input.resource === 'string' ? parseResource(input.resource) : input.resource;
 
     const assignment: Assignment = {
       id: `${formatSubject(subject)}:${input.role}:${formatResource(resource)}`,
@@ -789,59 +768,51 @@ export class InMemoryAuthorizationEngine implements AuthorizationEngine {
       createdAt: new Date(),
       expiresAt: input.expiresAt,
       metadata: input.metadata,
-    }
+    };
 
-    this.assignments.set(assignment.id, assignment)
-    return assignment
+    this.assignments.set(assignment.id, assignment);
+    return assignment;
   }
 
   async unassign(assignmentId: string): Promise<void> {
-    this.assignments.delete(assignmentId)
+    this.assignments.delete(assignmentId);
   }
 
   async getAssignment(id: string): Promise<Assignment | null> {
-    return this.assignments.get(id) || null
+    return this.assignments.get(id) || null;
   }
 
-  async listAssignments(filter: {
-    subject?: Subject
-    role?: string
-    resource?: ResourceRef
-  }): Promise<Assignment[]> {
-    const results: Assignment[] = []
+  async listAssignments(filter: { subject?: Subject; role?: string; resource?: ResourceRef }): Promise<Assignment[]> {
+    const results: Assignment[] = [];
     for (const assignment of this.assignments.values()) {
-      if (filter.subject && !subjectMatches(assignment.subject, filter.subject)) continue
-      if (filter.role && assignment.role !== filter.role) continue
-      if (filter.resource && !resourceMatches(assignment.resource, filter.resource)) continue
-      results.push(assignment)
+      if (filter.subject && !subjectMatches(assignment.subject, filter.subject)) continue;
+      if (filter.role && assignment.role !== filter.role) continue;
+      if (filter.resource && !resourceMatches(assignment.resource, filter.resource)) continue;
+      results.push(assignment);
     }
-    return results
+    return results;
   }
 
   // Authorization checks
   async check(request: AuthzCheckRequest): Promise<AuthzCheckResult> {
-    const start = Date.now()
-    const subject = typeof request.subject === 'string'
-      ? parseSubject(request.subject)
-      : request.subject
-    const resource = typeof request.resource === 'string'
-      ? parseResource(request.resource)
-      : request.resource
+    const start = Date.now();
+    const subject = typeof request.subject === 'string' ? parseSubject(request.subject) : request.subject;
+    const resource = typeof request.resource === 'string' ? parseResource(request.resource) : request.resource;
 
     // Check direct assignments
-    const assignments = await this.listAssignments({ subject })
+    const assignments = await this.listAssignments({ subject });
 
     for (const assignment of assignments) {
       // Check if assignment is on this resource or a parent
       if (this.resourceInScope(resource, assignment.resource)) {
-        const role = this.roles.get(assignment.role)
+        const role = this.roles.get(assignment.role);
         if (role && this.roleGrantsAction(role, request.action, resource.type)) {
           return {
             allowed: true,
             reason: `Granted by role '${role.name}' on ${formatResource(assignment.resource)}`,
             assignment,
             latencyMs: Date.now() - start,
-          }
+          };
         }
       }
     }
@@ -850,107 +821,103 @@ export class InMemoryAuthorizationEngine implements AuthorizationEngine {
       allowed: false,
       reason: 'No matching assignment found',
       latencyMs: Date.now() - start,
-    }
+    };
   }
 
   async batchCheck(request: AuthzBatchCheckRequest): Promise<AuthzBatchCheckResult> {
-    const start = Date.now()
-    const results = await Promise.all(request.checks.map(c => this.check(c)))
+    const start = Date.now();
+    const results = await Promise.all(request.checks.map((c) => this.check(c)));
     return {
       results,
       latencyMs: Date.now() - start,
-    }
+    };
   }
 
   // Discovery
   async listSubjectsWithAccess(resource: ResourceRef, action?: string): Promise<Subject[]> {
-    const subjects: Subject[] = []
-    const seen = new Set<string>()
+    const subjects: Subject[] = [];
+    const seen = new Set<string>();
 
     for (const assignment of this.assignments.values()) {
-      if (!this.resourceInScope(resource, assignment.resource)) continue
+      if (!this.resourceInScope(resource, assignment.resource)) continue;
 
-      const role = this.roles.get(assignment.role)
-      if (action && role && !this.roleGrantsAction(role, action, resource.type)) continue
+      const role = this.roles.get(assignment.role);
+      if (action && role && !this.roleGrantsAction(role, action, resource.type)) continue;
 
-      const key = formatSubject(assignment.subject)
+      const key = formatSubject(assignment.subject);
       if (!seen.has(key)) {
-        seen.add(key)
-        subjects.push(assignment.subject)
+        seen.add(key);
+        subjects.push(assignment.subject);
       }
     }
 
-    return subjects
+    return subjects;
   }
 
-  async listResourcesForSubject(
-    subject: Subject,
-    resourceType: string,
-    action?: string
-  ): Promise<Resource[]> {
-    const resources: Resource[] = []
-    const assignments = await this.listAssignments({ subject })
+  async listResourcesForSubject(subject: Subject, resourceType: string, action?: string): Promise<Resource[]> {
+    const resources: Resource[] = [];
+    const assignments = await this.listAssignments({ subject });
 
     for (const assignment of assignments) {
-      const role = this.roles.get(assignment.role)
-      if (!role) continue
-      if (action && !this.roleGrantsAction(role, action, resourceType)) continue
+      const role = this.roles.get(assignment.role);
+      if (!role) continue;
+      if (action && !this.roleGrantsAction(role, action, resourceType)) continue;
 
       // Find all resources of the type that are in scope
       for (const resource of this.resources.values()) {
-        if (resource.type !== resourceType) continue
+        if (resource.type !== resourceType) continue;
         if (this.resourceInScope(resource, assignment.resource)) {
-          resources.push(resource)
+          resources.push(resource);
         }
       }
     }
 
-    return resources
+    return resources;
   }
 
   // Helpers
   private resourceInScope(target: ResourceRef, scope: ResourceRef): boolean {
     // Same resource
-    if (resourceMatches(target, scope)) return true
+    if (resourceMatches(target, scope)) return true;
 
     // Check if scope is a parent of target
-    const targetResource = this.resources.get(formatResource(target))
-    if (!targetResource?.parent) return false
+    const targetResource = this.resources.get(formatResource(target));
+    if (!targetResource?.parent) return false;
 
-    return this.resourceInScope(targetResource.parent, scope)
+    return this.resourceInScope(targetResource.parent, scope);
   }
 
   private roleGrantsAction(role: Role, action: string, resourceType: string): boolean {
     for (const permission of role.permissions) {
       // Check resource type match (or inheritable)
-      if (permission.resourceType !== resourceType && !permission.inheritable) continue
+      if (permission.resourceType !== resourceType && !permission.inheritable) continue;
 
       // Check action match
       if (permission.actions.includes(action) || permission.actions.includes('*')) {
-        return true
+        return true;
       }
     }
 
     // Check inherited roles
     if (role.inherits) {
       for (const inheritedRoleId of role.inherits) {
-        const inheritedRole = this.roles.get(inheritedRoleId)
+        const inheritedRole = this.roles.get(inheritedRoleId);
         if (inheritedRole && this.roleGrantsAction(inheritedRole, action, resourceType)) {
-          return true
+          return true;
         }
       }
     }
 
-    return false
+    return false;
   }
 
   // Role management
   registerRole(role: Role): void {
-    this.roles.set(role.id, role)
+    this.roles.set(role.id, role);
   }
 
   getRole(id: string): Role | undefined {
-    return this.roles.get(id)
+    return this.roles.get(id);
   }
 }
 
@@ -966,50 +933,44 @@ export class InMemoryAuthorizationEngine implements AuthorizationEngine {
  */
 export interface BusinessRole {
   /** Role identifier */
-  id: string
+  id: string;
 
   /** Display name (CEO, Software Engineer, Product Manager) */
-  name: string
+  name: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Department */
-  department?: string
+  department?: string;
 
   /** Level in organization (1 = IC, 2 = Manager, 3 = Director, 4 = VP, 5 = C-level) */
-  level?: number
+  level?: number;
 
   /** Reports to (parent role) */
-  reportsTo?: string
+  reportsTo?: string;
 
   /** Responsibilities */
-  responsibilities?: string[]
+  responsibilities?: string[];
 
   /** Required skills */
-  skills?: string[]
+  skills?: string[];
 
   /** Authorization roles this business role grants */
-  authorizationRoles?: string[]
+  authorizationRoles?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Link business roles to authorization roles
  */
-export function linkBusinessRole(
-  businessRole: BusinessRole,
-  authRoles: string[]
-): BusinessRole {
+export function linkBusinessRole(businessRole: BusinessRole, authRoles: string[]): BusinessRole {
   return {
     ...businessRole,
-    authorizationRoles: [
-      ...(businessRole.authorizationRoles || []),
-      ...authRoles,
-    ],
-  }
+    authorizationRoles: [...(businessRole.authorizationRoles || []), ...authRoles],
+  };
 }
 
 // =============================================================================
@@ -1040,7 +1001,7 @@ export const RoleNoun: Noun = {
 
   actions: ['create', 'update', 'delete', 'assign', 'unassign'],
   events: ['created', 'updated', 'deleted', 'assigned', 'unassigned'],
-}
+};
 
 /**
  * Assignment as a Noun
@@ -1066,7 +1027,7 @@ export const AssignmentNoun: Noun = {
 
   actions: ['create', 'delete', 'extend', 'revoke'],
   events: ['created', 'deleted', 'extended', 'revoked', 'expired'],
-}
+};
 
 /**
  * Permission as a Noun
@@ -1090,7 +1051,7 @@ export const PermissionNoun: Noun = {
 
   actions: ['create', 'update', 'delete'],
   events: ['created', 'updated', 'deleted'],
-}
+};
 
 /**
  * All authorization-related Nouns
@@ -1099,4 +1060,4 @@ export const AuthorizationNouns = {
   Role: RoleNoun,
   Assignment: AssignmentNoun,
   Permission: PermissionNoun,
-}
+};

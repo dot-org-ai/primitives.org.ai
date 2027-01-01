@@ -15,7 +15,7 @@
  * @packageDocumentation
  */
 
-import type { SimpleSchema } from 'ai-functions'
+import type { SimpleSchema } from 'ai-functions';
 
 // ============================================================================
 // Worker Types
@@ -24,16 +24,16 @@ import type { SimpleSchema } from 'ai-functions'
 /**
  * Worker type - either an AI agent or a human
  */
-export type WorkerType = 'agent' | 'human'
+export type WorkerType = 'agent' | 'human';
 
 /**
  * Worker status
  */
 export type WorkerStatus =
-  | 'available'    // Ready to accept work
-  | 'busy'         // Currently working
-  | 'away'         // Not available (break, offline)
-  | 'offline'      // Disconnected
+  | 'available' // Ready to accept work
+  | 'busy' // Currently working
+  | 'away' // Not available (break, offline)
+  | 'offline'; // Disconnected
 
 // ============================================================================
 // Contact Channel Types
@@ -43,116 +43,116 @@ export type WorkerStatus =
  * Contact channel names - how workers can be reached
  */
 export type ContactChannel =
-  | 'email'      // Email communication
-  | 'slack'      // Slack workspace
-  | 'teams'      // Microsoft Teams
-  | 'discord'    // Discord server
-  | 'phone'      // Voice calls
-  | 'sms'        // SMS text messages
-  | 'whatsapp'   // WhatsApp messaging
-  | 'telegram'   // Telegram messaging
-  | 'web'        // Web UI/dashboard
-  | 'api'        // Programmatic API
-  | 'webhook'    // Webhook callbacks
+  | 'email' // Email communication
+  | 'slack' // Slack workspace
+  | 'teams' // Microsoft Teams
+  | 'discord' // Discord server
+  | 'phone' // Voice calls
+  | 'sms' // SMS text messages
+  | 'whatsapp' // WhatsApp messaging
+  | 'telegram' // Telegram messaging
+  | 'web' // Web UI/dashboard
+  | 'api' // Programmatic API
+  | 'webhook'; // Webhook callbacks
 
 /**
  * Email contact - simple string or config object
  */
 export interface EmailContact {
-  address: string
-  name?: string
-  verified?: boolean
+  address: string;
+  name?: string;
+  verified?: boolean;
 }
 
 /**
  * Slack contact - mention, channel, or config
  */
 export interface SlackContact {
-  workspace?: string
-  user?: string
-  channel?: string
-  botToken?: string
+  workspace?: string;
+  user?: string;
+  channel?: string;
+  botToken?: string;
 }
 
 /**
  * Teams contact
  */
 export interface TeamsContact {
-  tenant?: string
-  user?: string
-  team?: string
-  channel?: string
+  tenant?: string;
+  user?: string;
+  team?: string;
+  channel?: string;
 }
 
 /**
  * Discord contact
  */
 export interface DiscordContact {
-  server?: string
-  user?: string
-  channel?: string
+  server?: string;
+  user?: string;
+  channel?: string;
 }
 
 /**
  * Phone contact
  */
 export interface PhoneContact {
-  number: string
-  country?: string
-  verified?: boolean
-  voice?: string
-  language?: string
+  number: string;
+  country?: string;
+  verified?: boolean;
+  voice?: string;
+  language?: string;
 }
 
 /**
  * SMS contact
  */
 export interface SmsContact {
-  number: string
-  verified?: boolean
+  number: string;
+  verified?: boolean;
 }
 
 /**
  * WhatsApp contact
  */
 export interface WhatsAppContact {
-  number: string
-  verified?: boolean
+  number: string;
+  verified?: boolean;
 }
 
 /**
  * Telegram contact
  */
 export interface TelegramContact {
-  user?: string
-  chat?: string
+  user?: string;
+  chat?: string;
 }
 
 /**
  * Web UI contact
  */
 export interface WebContact {
-  url?: string
-  userId?: string
-  pushEnabled?: boolean
+  url?: string;
+  userId?: string;
+  pushEnabled?: boolean;
 }
 
 /**
  * API contact (for agents)
  */
 export interface ApiContact {
-  endpoint: string
-  auth?: 'bearer' | 'api-key' | 'oauth' | 'none'
-  version?: string
+  endpoint: string;
+  auth?: 'bearer' | 'api-key' | 'oauth' | 'none';
+  version?: string;
 }
 
 /**
  * Webhook contact
  */
 export interface WebhookContact {
-  url: string
-  secret?: string
-  events?: string[]
+  url: string;
+  secret?: string;
+  events?: string[];
 }
 
 /**
@@ -170,31 +170,31 @@ export interface WebhookContact {
  * ```
  */
 export interface Contacts {
-  email?: string | EmailContact
-  slack?: string | SlackContact
-  teams?: string | TeamsContact
-  discord?: string | DiscordContact
-  phone?: string | PhoneContact
-  sms?: string | SmsContact
-  whatsapp?: string | WhatsAppContact
-  telegram?: string | TelegramContact
-  web?: string | WebContact
-  api?: string | ApiContact
-  webhook?: string | WebhookContact
+  email?: string | EmailContact;
+  slack?: string | SlackContact;
+  teams?: string | TeamsContact;
+  discord?: string | DiscordContact;
+  phone?: string | PhoneContact;
+  sms?: string | SmsContact;
+  whatsapp?: string | WhatsAppContact;
+  telegram?: string | TelegramContact;
+  web?: string | WebContact;
+  api?: string | ApiContact;
+  webhook?: string | WebhookContact;
 }
 
 /**
  * Contact preferences for routing
  */
 export interface ContactPreferences {
-  primary?: ContactChannel
-  urgent?: ContactChannel
-  fallback?: ContactChannel[]
+  primary?: ContactChannel;
+  urgent?: ContactChannel;
+  fallback?: ContactChannel[];
   quietHours?: {
-    start: string
-    end: string
-    timezone?: string
-  }
+    start: string;
+    end: string;
+    timezone?: string;
+  };
 }
 
 // ============================================================================
@@ -223,27 +223,27 @@ export interface ContactPreferences {
  * ```
  */
 export interface Worker {
-  id: string
-  name: string
-  type: WorkerType
-  status: WorkerStatus
-  contacts: Contacts
-  preferences?: ContactPreferences
-  role?: WorkerRole
-  teams?: string[]
-  skills?: string[]
-  tools?: string[]
-  metadata?: Record<string, unknown>
+  id: string;
+  name: string;
+  type: WorkerType;
+  status: WorkerStatus;
+  contacts: Contacts;
+  preferences?: ContactPreferences;
+  role?: WorkerRole;
+  teams?: string[];
+  skills?: string[];
+  tools?: string[];
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Worker reference - lightweight reference
  */
 export interface WorkerRef {
-  id: string
-  type?: WorkerType
-  name?: string
-  role?: string
+  id: string;
+  type?: WorkerType;
+  name?: string;
+  role?: string;
 }
 
 // ============================================================================
@@ -267,14 +267,14 @@ export interface WorkerRef {
  * ```
  */
 export interface Team {
-  id: string
-  name: string
-  description?: string
-  members: WorkerRef[]
-  contacts: Contacts
-  lead?: WorkerRef
-  goals?: string[]
-  metadata?: Record<string, unknown>
+  id: string;
+  name: string;
+  description?: string;
+  members: WorkerRef[];
+  contacts: Contacts;
+  lead?: WorkerRef;
+  goals?: string[];
+  metadata?: Record<string, unknown>;
 }
 
 // ============================================================================
@@ -287,7 +287,7 @@ export interface Team {
  * These are the actions that can be performed on/by workers.
  * They integrate with ai-workflows as durable actions.
  */
-export type WorkerAction = 'notify' | 'ask' | 'approve' | 'decide' | 'do'
+export type WorkerAction = 'notify' | 'ask' | 'approve' | 'decide' | 'do';
 
 /**
  * Base action data - integrates with ai-workflows ActionData
@@ -300,17 +300,17 @@ export type WorkerAction = 'notify' | 'ask' | 'approve' | 'decide' | 'do'
  */
 export interface WorkerActionData {
   /** Who is performing/initiating the action */
-  actor: WorkerRef | string
+  actor: WorkerRef | string;
   /** Who/what is being acted upon */
-  object: Worker | Team | WorkerRef | string
+  object: Worker | Team | WorkerRef | string;
   /** The action being performed */
-  action: WorkerAction
+  action: WorkerAction;
   /** Channel(s) to use */
-  via?: ContactChannel | ContactChannel[]
+  via?: ContactChannel | ContactChannel[];
   /** Action status */
-  status?: 'pending' | 'active' | 'completed' | 'failed'
+  status?: 'pending' | 'active' | 'completed' | 'failed';
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -327,9 +327,9 @@ export interface WorkerActionData {
  * ```
  */
 export interface NotifyActionData extends WorkerActionData {
-  action: 'notify'
-  message: string
-  priority?: 'low' | 'normal' | 'high' | 'urgent'
+  action: 'notify';
+  message: string;
+  priority?: 'low' | 'normal' | 'high' | 'urgent';
 }
 
 /**
@@ -347,10 +347,10 @@ export interface NotifyActionData extends WorkerActionData {
  * ```
  */
 export interface AskActionData extends WorkerActionData {
-  action: 'ask'
-  question: string
-  schema?: SimpleSchema
-  timeout?: number
+  action: 'ask';
+  question: string;
+  schema?: SimpleSchema;
+  timeout?: number;
 }
 
 /**
@@ -367,11 +367,11 @@ export interface AskActionData extends WorkerActionData {
  * ```
  */
 export interface ApproveActionData extends WorkerActionData {
-  action: 'approve'
-  request: string
-  context?: Record<string, unknown>
-  timeout?: number
-  escalate?: boolean
+  action: 'approve';
+  request: string;
+  context?: Record<string, unknown>;
+  timeout?: number;
+  escalate?: boolean;
 }
 
 /**
@@ -388,10 +388,10 @@ export interface ApproveActionData extends WorkerActionData {
  * ```
  */
 export interface DecideActionData extends WorkerActionData {
-  action: 'decide'
-  options: unknown[]
-  context?: string | Record<string, unknown>
-  criteria?: string[]
+  action: 'decide';
+  options: unknown[];
+  context?: string | Record<string, unknown>;
+  criteria?: string[];
 }
 
 /**
@@ -407,10 +407,10 @@ export interface DecideActionData extends WorkerActionData {
  * ```
  */
 export interface DoActionData extends WorkerActionData {
-  action: 'do'
-  instruction: string
-  timeout?: number
-  maxRetries?: number
+  action: 'do';
+  instruction: string;
+  timeout?: number;
+  maxRetries?: number;
 }
 
 // ============================================================================
@@ -421,62 +421,62 @@ export interface DoActionData extends WorkerActionData {
  * Notify result
  */
 export interface NotifyResult {
-  sent: boolean
-  via: ContactChannel[]
-  recipients?: WorkerRef[]
-  sentAt?: Date
-  messageId?: string
+  sent: boolean;
+  via: ContactChannel[];
+  recipients?: WorkerRef[];
+  sentAt?: Date;
+  messageId?: string;
   delivery?: Array<{
-    channel: ContactChannel
-    status: 'sent' | 'delivered' | 'failed'
-    error?: string
-  }>
+    channel: ContactChannel;
+    status: 'sent' | 'delivered' | 'failed';
+    error?: string;
+  }>;
 }
 
 /**
  * Ask result
  */
 export interface AskResult<T = string> {
-  answer: T
-  answeredBy?: WorkerRef
-  answeredAt?: Date
-  via?: ContactChannel
+  answer: T;
+  answeredBy?: WorkerRef;
+  answeredAt?: Date;
+  via?: ContactChannel;
 }
 
 /**
  * Approve result
  */
 export interface ApprovalResult {
-  approved: boolean
-  approvedBy?: WorkerRef
-  approvedAt?: Date
-  notes?: string
-  via?: ContactChannel
+  approved: boolean;
+  approvedBy?: WorkerRef;
+  approvedAt?: Date;
+  notes?: string;
+  via?: ContactChannel;
 }
 
 /**
  * Decide result
  */
 export interface DecideResult<T = string> {
-  choice: T
-  reasoning: string
-  confidence: number
-  alternatives?: Array<{ option: T; score: number }>
+  choice: T;
+  reasoning: string;
+  confidence: number;
+  alternatives?: Array<{ option: T; score: number }>;
 }
 
 /**
  * Do result
  */
 export interface DoResult<T = unknown> {
-  result: T
-  success: boolean
-  error?: string
-  duration?: number
+  result: T;
+  success: boolean;
+  error?: string;
+  duration?: number;
   steps?: Array<{
-    action: string
-    result: unknown
-    timestamp: Date
-  }>
+    action: string;
+    result: unknown;
+    timestamp: Date;
+  }>;
 }
 
 // ============================================================================
@@ -534,7 +534,7 @@ export const WorkerVerbs = {
     result: 'task',
     reverse: { at: 'doneAt', by: 'doneBy' },
   },
-} as const
+} as const;
 
 // ============================================================================
 // Workflow Integration Types
@@ -558,7 +558,7 @@ export type WorkerEvent =
   | 'Worker.rejected'
   | 'Worker.decided'
   | 'Worker.done'
-  | 'Worker.failed'
+  | 'Worker.failed';
 
 /**
  * Worker context extension for WorkflowContext
@@ -588,36 +588,22 @@ export interface WorkerContext {
   /**
    * Send a notification to a worker/team
    */
-  notify(
-    target: Worker | Team | WorkerRef | string,
-    message: string,
-    options?: NotifyOptions
-  ): Promise<NotifyResult>
+  notify(target: Worker | Team | WorkerRef | string, message: string, options?: NotifyOptions): Promise<NotifyResult>;
 
   /**
    * Ask a question to a worker/team
    */
-  ask<T = string>(
-    target: Worker | Team | WorkerRef | string,
-    question: string,
-    options?: AskOptions
-  ): Promise<AskResult<T>>
+  ask<T = string>(target: Worker | Team | WorkerRef | string, question: string, options?: AskOptions): Promise<AskResult<T>>;
 
   /**
    * Request approval from a worker/team
    */
-  approve(
-    request: string,
-    target: Worker | Team | WorkerRef | string,
-    options?: ApproveOptions
-  ): Promise<ApprovalResult>
+  approve(request: string, target: Worker | Team | WorkerRef | string, options?: ApproveOptions): Promise<ApprovalResult>;
 
   /**
    * Make a decision (AI or human)
    */
-  decide<T = string>(
-    options: DecideOptions<T>
-  ): Promise<DecideResult<T>>
+  decide<T = string>(options: DecideOptions<T>): Promise<DecideResult<T>>;
 }
 
 // ============================================================================
@@ -628,42 +614,42 @@ export interface WorkerContext {
  * Base options for worker actions
  */
 export interface ActionOptions {
-  via?: ContactChannel | ContactChannel[]
-  timeout?: number
-  context?: Record<string, unknown>
+  via?: ContactChannel | ContactChannel[];
+  timeout?: number;
+  context?: Record<string, unknown>;
 }
 
 /**
  * Notify options
  */
 export interface NotifyOptions extends ActionOptions {
-  priority?: 'low' | 'normal' | 'high' | 'urgent'
-  fallback?: boolean
-  metadata?: Record<string, unknown>
+  priority?: 'low' | 'normal' | 'high' | 'urgent';
+  fallback?: boolean;
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Ask options
  */
 export interface AskOptions extends ActionOptions {
-  schema?: SimpleSchema
+  schema?: SimpleSchema;
 }
 
 /**
  * Approve options
  */
 export interface ApproveOptions extends ActionOptions {
-  escalate?: boolean
+  escalate?: boolean;
 }
 
 /**
  * Decide options
  */
 export interface DecideOptions<T = string> {
-  options: T[]
-  context?: string | Record<string, unknown>
-  criteria?: string[]
-  includeReasoning?: boolean
+  options: T[];
+  context?: string | Record<string, unknown>;
+  criteria?: string[];
+  includeReasoning?: boolean;
 }
 
 // ============================================================================
@@ -674,51 +660,51 @@ export interface DecideOptions<T = string> {
  * Worker role definition
  */
 export interface WorkerRole {
-  name: string
-  description: string
-  responsibilities: string[]
-  skills?: string[]
-  permissions?: string[]
-  type?: 'ai' | 'human' | 'hybrid'
+  name: string;
+  description: string;
+  responsibilities: string[];
+  skills?: string[];
+  permissions?: string[];
+  type?: 'ai' | 'human' | 'hybrid';
 }
 
 /**
  * Worker goals
  */
 export interface WorkerGoals {
-  shortTerm: string[]
-  longTerm: string[]
-  strategic?: string[]
-  metrics?: KPI[]
+  shortTerm: string[];
+  longTerm: string[];
+  strategic?: string[];
+  metrics?: KPI[];
 }
 
 /**
  * KPI definition
  */
 export interface KPI {
-  name: string
-  description: string
-  current: number
-  target: number
-  unit: string
-  trend?: 'up' | 'down' | 'stable'
-  period?: string
+  name: string;
+  description: string;
+  current: number;
+  target: number;
+  unit: string;
+  trend?: 'up' | 'down' | 'stable';
+  period?: string;
 }
 
 /**
  * OKR definition
  */
 export interface OKR {
-  objective: string
+  objective: string;
   keyResults: Array<{
-    name: string
-    current: number
-    target: number
-    unit: string
-  }>
-  owner?: WorkerRef
-  dueDate?: Date
-  progress?: number
+    name: string;
+    current: number;
+    target: number;
+    unit: string;
+  }>;
+  owner?: WorkerRef;
+  dueDate?: Date;
+  progress?: number;
 }
 
 // ============================================================================
@@ -728,17 +714,12 @@ export interface OKR {
 /**
  * Target for an action - Worker, Team, or reference
  */
-export type ActionTarget = Worker | Team | WorkerRef | string
+export type ActionTarget = Worker | Team | WorkerRef | string;
 
 /**
  * Union of all action data types
  */
-export type AnyWorkerActionData =
-  | NotifyActionData
-  | AskActionData
-  | ApproveActionData
-  | DecideActionData
-  | DoActionData
+export type AnyWorkerActionData = NotifyActionData | AskActionData | ApproveActionData | DecideActionData | DoActionData;
 
 // ============================================================================
 // Backwards Compatibility Aliases
@@ -747,26 +728,26 @@ export type AnyWorkerActionData =
 /**
  * @deprecated Use DecideResult instead
  */
-export type Decision<T = string> = DecideResult<T>
+export type Decision<T = string> = DecideResult<T>;
 
 /**
  * @deprecated Use DoResult instead
  */
-export type TaskResult<T = unknown> = DoResult<T>
+export type TaskResult<T = unknown> = DoResult<T>;
 
 /**
  * @deprecated Use ApproveOptions instead
  */
-export type ApprovalOptions = ApproveOptions
+export type ApprovalOptions = ApproveOptions;
 
 /**
  * Options for task execution
  */
 export interface DoOptions {
-  maxRetries?: number
-  timeout?: number
-  background?: boolean
-  context?: Record<string, unknown>
+  maxRetries?: number;
+  timeout?: number;
+  background?: boolean;
+  context?: Record<string, unknown>;
 }
 
 // ============================================================================
@@ -776,38 +757,32 @@ export interface DoOptions {
 /**
  * Content type for generation
  */
-export type GenerationType =
-  | 'text'
-  | 'code'
-  | 'structured'
-  | 'image'
-  | 'video'
-  | 'audio'
+export type GenerationType = 'text' | 'code' | 'structured' | 'image' | 'video' | 'audio';
 
 /**
  * Options for content generation
  */
 export interface GenerateOptions {
-  type?: GenerationType
-  model?: string
-  instructions?: string
-  schema?: import('ai-functions').SimpleSchema
-  maxTokens?: number
-  temperature?: number
-  format?: string
-  language?: string
+  type?: GenerationType;
+  model?: string;
+  instructions?: string;
+  schema?: import('ai-functions').SimpleSchema;
+  maxTokens?: number;
+  temperature?: number;
+  format?: string;
+  language?: string;
 }
 
 /**
  * Result of content generation
  */
 export interface GenerateResult<T = string> {
-  content: T
-  type: GenerationType
-  model?: string
-  tokensUsed?: number
-  cached?: boolean
-  metadata?: Record<string, unknown>
+  content: T;
+  type: GenerationType;
+  model?: string;
+  tokensUsed?: number;
+  cached?: boolean;
+  metadata?: Record<string, unknown>;
 }
 
 // ============================================================================
@@ -818,19 +793,19 @@ export interface GenerateResult<T = string> {
  * Options for type checking
  */
 export interface IsOptions {
-  coerce?: boolean
-  strict?: boolean
-  errorMessages?: Record<string, string>
+  coerce?: boolean;
+  strict?: boolean;
+  errorMessages?: Record<string, string>;
 }
 
 /**
  * Result of type checking
  */
 export interface TypeCheckResult<T = unknown> {
-  valid: boolean
-  value?: T
-  errors?: string[]
-  coerced?: boolean
+  valid: boolean;
+  value?: T;
+  errors?: string[];
+  coerced?: boolean;
 }
 
 // ============================================================================
@@ -840,4 +815,4 @@ export interface TypeCheckResult<T = unknown> {
 /**
  * @deprecated Use Team instead
  */
-export type WorkerTeam = Team
+export type WorkerTeam = Team;

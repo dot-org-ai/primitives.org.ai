@@ -12,7 +12,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // CORE
@@ -160,25 +160,10 @@ export const Customer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-    'search',
-    'createBalanceTransaction',
-    'listBalanceTransactions',
-    'updateBalance',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve', 'search', 'createBalanceTransaction', 'listBalanceTransactions', 'updateBalance'],
 
-  events: [
-    'customer.created',
-    'customer.updated',
-    'customer.deleted',
-    'customer.balance.updated',
-  ],
-}
+  events: ['customer.created', 'customer.updated', 'customer.deleted', 'customer.balance.updated'],
+};
 
 /**
  * Product entity
@@ -285,21 +270,10 @@ export const Product: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-    'search',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve', 'search'],
 
-  events: [
-    'product.created',
-    'product.updated',
-    'product.deleted',
-  ],
-}
+  events: ['product.created', 'product.updated', 'product.deleted'],
+};
 
 /**
  * Price entity
@@ -417,20 +391,10 @@ export const Price: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'list',
-    'retrieve',
-    'search',
-  ],
+  actions: ['create', 'update', 'list', 'retrieve', 'search'],
 
-  events: [
-    'price.created',
-    'price.updated',
-    'price.deleted',
-  ],
-}
+  events: ['price.created', 'price.updated', 'price.deleted'],
+};
 
 // =============================================================================
 // PAYMENTS
@@ -508,22 +472,10 @@ export const PaymentMethod: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'attach',
-    'detach',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'attach', 'detach', 'list', 'retrieve'],
 
-  events: [
-    'payment_method.attached',
-    'payment_method.detached',
-    'payment_method.updated',
-    'payment_method.automatically_updated',
-  ],
-}
+  events: ['payment_method.attached', 'payment_method.detached', 'payment_method.updated', 'payment_method.automatically_updated'],
+};
 
 /**
  * PaymentIntent entity
@@ -664,15 +616,7 @@ export const PaymentIntent: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'confirm',
-    'capture',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'confirm', 'capture', 'cancel', 'list', 'retrieve'],
 
   events: [
     'payment_intent.created',
@@ -682,7 +626,7 @@ export const PaymentIntent: Noun = {
     'payment_intent.payment_failed',
     'payment_intent.amount_capturable_updated',
   ],
-}
+};
 
 /**
  * Charge entity
@@ -845,13 +789,7 @@ export const Charge: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'capture',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'capture', 'list', 'retrieve'],
 
   events: [
     'charge.succeeded',
@@ -864,7 +802,7 @@ export const Charge: Noun = {
     'charge.dispute.updated',
     'charge.dispute.closed',
   ],
-}
+};
 
 /**
  * Refund entity
@@ -956,18 +894,10 @@ export const Refund: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'cancel', 'list', 'retrieve'],
 
-  events: [
-    'charge.refund.updated',
-  ],
-}
+  events: ['charge.refund.updated'],
+};
 
 // =============================================================================
 // BILLING
@@ -1168,19 +1098,7 @@ export const Invoice: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'finalize',
-    'pay',
-    'send',
-    'voidInvoice',
-    'markUncollectible',
-    'list',
-    'retrieve',
-    'upcomingInvoice',
-  ],
+  actions: ['create', 'update', 'delete', 'finalize', 'pay', 'send', 'voidInvoice', 'markUncollectible', 'list', 'retrieve', 'upcomingInvoice'],
 
   events: [
     'invoice.created',
@@ -1194,7 +1112,7 @@ export const Invoice: Noun = {
     'invoice.voided',
     'invoice.marked_uncollectible',
   ],
-}
+};
 
 /**
  * InvoiceLineItem entity
@@ -1303,16 +1221,10 @@ export const InvoiceLineItem: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve'],
 
   events: [],
-}
+};
 
 /**
  * Subscription entity
@@ -1460,16 +1372,7 @@ export const Subscription: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'cancel',
-    'resume',
-    'pause',
-    'list',
-    'retrieve',
-    'search',
-  ],
+  actions: ['create', 'update', 'cancel', 'resume', 'pause', 'list', 'retrieve', 'search'],
 
   events: [
     'customer.subscription.created',
@@ -1479,7 +1382,7 @@ export const Subscription: Noun = {
     'customer.subscription.resumed',
     'customer.subscription.trial_will_end',
   ],
-}
+};
 
 /**
  * SubscriptionItem entity
@@ -1546,16 +1449,10 @@ export const SubscriptionItem: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve'],
 
   events: [],
-}
+};
 
 /**
  * Quote entity
@@ -1666,24 +1563,10 @@ export const Quote: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'finalize',
-    'accept',
-    'cancel',
-    'list',
-    'retrieve',
-    'pdf',
-  ],
+  actions: ['create', 'update', 'finalize', 'accept', 'cancel', 'list', 'retrieve', 'pdf'],
 
-  events: [
-    'quote.created',
-    'quote.finalized',
-    'quote.accepted',
-    'quote.canceled',
-  ],
-}
+  events: ['quote.created', 'quote.finalized', 'quote.accepted', 'quote.canceled'],
+};
 
 // =============================================================================
 // BALANCE
@@ -1723,12 +1606,10 @@ export const Balance: Noun = {
 
   relationships: {},
 
-  actions: [
-    'retrieve',
-  ],
+  actions: ['retrieve'],
 
   events: [],
-}
+};
 
 /**
  * BalanceTransaction entity
@@ -1823,13 +1704,10 @@ export const BalanceTransaction: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
   events: [],
-}
+};
 
 // =============================================================================
 // CONNECT (for platforms)
@@ -1959,14 +1837,7 @@ export const Account: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'reject',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'reject', 'list', 'retrieve'],
 
   events: [
     'account.updated',
@@ -1976,7 +1847,7 @@ export const Account: Noun = {
     'account.external_account.deleted',
     'account.external_account.updated',
   ],
-}
+};
 
 /**
  * AccountLink entity
@@ -2015,12 +1886,10 @@ export const AccountLink: Noun = {
     },
   },
 
-  actions: [
-    'create',
-  ],
+  actions: ['create'],
 
   events: [],
-}
+};
 
 /**
  * Transfer entity
@@ -2111,20 +1980,10 @@ export const Transfer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'list',
-    'retrieve',
-    'reverse',
-  ],
+  actions: ['create', 'update', 'list', 'retrieve', 'reverse'],
 
-  events: [
-    'transfer.created',
-    'transfer.updated',
-    'transfer.reversed',
-  ],
-}
+  events: ['transfer.created', 'transfer.updated', 'transfer.reversed'],
+};
 
 /**
  * Payout entity
@@ -2231,23 +2090,10 @@ export const Payout: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'cancel',
-    'reverse',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'cancel', 'reverse', 'list', 'retrieve'],
 
-  events: [
-    'payout.created',
-    'payout.updated',
-    'payout.canceled',
-    'payout.failed',
-    'payout.paid',
-  ],
-}
+  events: ['payout.created', 'payout.updated', 'payout.canceled', 'payout.failed', 'payout.paid'],
+};
 
 /**
  * ApplicationFee entity
@@ -2318,17 +2164,10 @@ export const ApplicationFee: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-    'refund',
-  ],
+  actions: ['list', 'retrieve', 'refund'],
 
-  events: [
-    'application_fee.created',
-    'application_fee.refunded',
-  ],
-}
+  events: ['application_fee.created', 'application_fee.refunded'],
+};
 
 // =============================================================================
 // TREASURY (embedded banking)
@@ -2402,19 +2241,10 @@ export const FinancialAccount: Noun = {
 
   relationships: {},
 
-  actions: [
-    'create',
-    'update',
-    'retrieve',
-    'list',
-  ],
+  actions: ['create', 'update', 'retrieve', 'list'],
 
-  events: [
-    'treasury.financial_account.created',
-    'treasury.financial_account.closed',
-    'treasury.financial_account.features_status_updated',
-  ],
-}
+  events: ['treasury.financial_account.created', 'treasury.financial_account.closed', 'treasury.financial_account.features_status_updated'],
+};
 
 /**
  * TreasuryTransaction entity
@@ -2491,15 +2321,10 @@ export const TreasuryTransaction: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
-  events: [
-    'treasury.transaction_entry.created',
-  ],
-}
+  events: ['treasury.transaction_entry.created'],
+};
 
 /**
  * InboundTransfer entity (Treasury)
@@ -2583,12 +2408,7 @@ export const InboundTransfer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'cancel', 'list', 'retrieve'],
 
   events: [
     'treasury.inbound_transfer.created',
@@ -2596,7 +2416,7 @@ export const InboundTransfer: Noun = {
     'treasury.inbound_transfer.failed',
     'treasury.inbound_transfer.canceled',
   ],
-}
+};
 
 /**
  * OutboundTransfer entity (Treasury)
@@ -2692,12 +2512,7 @@ export const OutboundTransfer: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'cancel', 'list', 'retrieve'],
 
   events: [
     'treasury.outbound_transfer.created',
@@ -2706,7 +2521,7 @@ export const OutboundTransfer: Noun = {
     'treasury.outbound_transfer.canceled',
     'treasury.outbound_transfer.returned',
   ],
-}
+};
 
 /**
  * OutboundPayment entity (Treasury)
@@ -2795,12 +2610,7 @@ export const OutboundPayment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'cancel', 'list', 'retrieve'],
 
   events: [
     'treasury.outbound_payment.created',
@@ -2809,7 +2619,7 @@ export const OutboundPayment: Noun = {
     'treasury.outbound_payment.canceled',
     'treasury.outbound_payment.returned',
   ],
-}
+};
 
 /**
  * ReceivedCredit entity (Treasury)
@@ -2888,17 +2698,10 @@ export const ReceivedCredit: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
-  events: [
-    'treasury.received_credit.created',
-    'treasury.received_credit.succeeded',
-    'treasury.received_credit.failed',
-  ],
-}
+  events: ['treasury.received_credit.created', 'treasury.received_credit.succeeded', 'treasury.received_credit.failed'],
+};
 
 /**
  * ReceivedDebit entity (Treasury)
@@ -2977,15 +2780,10 @@ export const ReceivedDebit: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
-  events: [
-    'treasury.received_debit.created',
-  ],
-}
+  events: ['treasury.received_debit.created'],
+};
 
 // =============================================================================
 // ISSUING (cards)
@@ -3105,19 +2903,10 @@ export const IssuingCard: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'cancel',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'cancel', 'list', 'retrieve'],
 
-  events: [
-    'issuing_card.created',
-    'issuing_card.updated',
-  ],
-}
+  events: ['issuing_card.created', 'issuing_card.updated'],
+};
 
 /**
  * IssuingCardholder entity
@@ -3220,18 +3009,10 @@ export const IssuingCardholder: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'list', 'retrieve'],
 
-  events: [
-    'issuing_cardholder.created',
-    'issuing_cardholder.updated',
-  ],
-}
+  events: ['issuing_cardholder.created', 'issuing_cardholder.updated'],
+};
 
 /**
  * IssuingAuthorization entity
@@ -3339,20 +3120,10 @@ export const IssuingAuthorization: Noun = {
     },
   },
 
-  actions: [
-    'approve',
-    'decline',
-    'list',
-    'retrieve',
-    'update',
-  ],
+  actions: ['approve', 'decline', 'list', 'retrieve', 'update'],
 
-  events: [
-    'issuing_authorization.created',
-    'issuing_authorization.updated',
-    'issuing_authorization.request',
-  ],
-}
+  events: ['issuing_authorization.created', 'issuing_authorization.updated', 'issuing_authorization.request'],
+};
 
 /**
  * IssuingTransaction entity
@@ -3454,17 +3225,10 @@ export const IssuingTransaction: Noun = {
     },
   },
 
-  actions: [
-    'list',
-    'retrieve',
-    'update',
-  ],
+  actions: ['list', 'retrieve', 'update'],
 
-  events: [
-    'issuing_transaction.created',
-    'issuing_transaction.updated',
-  ],
-}
+  events: ['issuing_transaction.created', 'issuing_transaction.updated'],
+};
 
 /**
  * IssuingDispute entity
@@ -3529,21 +3293,10 @@ export const IssuingDispute: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'submit',
-    'list',
-    'retrieve',
-    'update',
-  ],
+  actions: ['create', 'submit', 'list', 'retrieve', 'update'],
 
-  events: [
-    'issuing_dispute.created',
-    'issuing_dispute.updated',
-    'issuing_dispute.closed',
-    'issuing_dispute.funds_reinstated',
-  ],
-}
+  events: ['issuing_dispute.created', 'issuing_dispute.updated', 'issuing_dispute.closed', 'issuing_dispute.funds_reinstated'],
+};
 
 // =============================================================================
 // BANK
@@ -3641,17 +3394,10 @@ export const BankAccount: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'verify',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'verify', 'list', 'retrieve'],
 
   events: [],
-}
+};
 
 // =============================================================================
 // WEBHOOKS
@@ -3732,16 +3478,10 @@ export const WebhookEndpoint: Noun = {
 
   relationships: {},
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'list',
-    'retrieve',
-  ],
+  actions: ['create', 'update', 'delete', 'list', 'retrieve'],
 
   events: [],
-}
+};
 
 /**
  * Event entity
@@ -3808,13 +3548,10 @@ export const Event: Noun = {
 
   relationships: {},
 
-  actions: [
-    'list',
-    'retrieve',
-  ],
+  actions: ['list', 'retrieve'],
 
   events: [],
-}
+};
 
 // =============================================================================
 // EXPORTS
@@ -3875,7 +3612,7 @@ export const FinanceEntities = {
   // Webhooks
   WebhookEndpoint,
   Event,
-}
+};
 
 /**
  * Entity categories for organization
@@ -3886,22 +3623,8 @@ export const FinanceCategories = {
   billing: ['Invoice', 'InvoiceLineItem', 'Subscription', 'SubscriptionItem', 'Quote'],
   balance: ['Balance', 'BalanceTransaction'],
   connect: ['Account', 'AccountLink', 'Transfer', 'Payout', 'ApplicationFee'],
-  treasury: [
-    'FinancialAccount',
-    'TreasuryTransaction',
-    'InboundTransfer',
-    'OutboundTransfer',
-    'OutboundPayment',
-    'ReceivedCredit',
-    'ReceivedDebit',
-  ],
-  issuing: [
-    'IssuingCard',
-    'IssuingCardholder',
-    'IssuingAuthorization',
-    'IssuingTransaction',
-    'IssuingDispute',
-  ],
+  treasury: ['FinancialAccount', 'TreasuryTransaction', 'InboundTransfer', 'OutboundTransfer', 'OutboundPayment', 'ReceivedCredit', 'ReceivedDebit'],
+  issuing: ['IssuingCard', 'IssuingCardholder', 'IssuingAuthorization', 'IssuingTransaction', 'IssuingDispute'],
   bank: ['BankAccount'],
   webhooks: ['WebhookEndpoint', 'Event'],
-} as const
+} as const;

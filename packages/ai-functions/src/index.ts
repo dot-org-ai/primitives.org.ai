@@ -15,23 +15,23 @@
  */
 
 // Re-export RPC primitives from rpc.do
-export * from 'rpc.do'
+export * from 'rpc.do';
 
 // Export AI function types and interfaces
-export * from './types.js'
-export * from './ai.js'
+export * from './types.js';
+export * from './ai.js';
 
 // Export embedding utilities
-export * from './embeddings.js'
+export * from './embeddings.js';
 
 // Export generation functions with smart model routing
-export { generateObject, generateText, streamObject, streamText } from './generate.js'
+export { generateObject, generateText, streamObject, streamText } from './generate.js';
 
 // Export simplified schema helper
-export { schema, type SimpleSchema } from './schema.js'
+export { schema, type SimpleSchema } from './schema.js';
 
 // Export providers
-export * from './providers/index.js'
+export * from './providers/index.js';
 
 // Export template utilities
 export {
@@ -45,7 +45,7 @@ export {
   type BatchableFunction,
   type StreamableList,
   type ChainablePromise,
-} from './template.js'
+} from './template.js';
 
 // Export AIPromise utilities for promise pipelining
 export {
@@ -63,7 +63,7 @@ export {
   AI_PROMISE_SYMBOL,
   RAW_PROMISE_SYMBOL,
   type AIPromiseOptions,
-} from './ai-promise.js'
+} from './ai-promise.js';
 
 // Export AI primitives
 export {
@@ -103,7 +103,7 @@ export {
   review,
   type HumanOptions,
   type HumanResult,
-} from './primitives.js'
+} from './primitives.js';
 
 // Export batch processing
 export {
@@ -125,17 +125,10 @@ export {
   type BatchAdapter,
   type BatchQueueOptions,
   type DeferredOptions,
-} from './batch-queue.js'
+} from './batch-queue.js';
 
 // Export batch map for automatic batching
-export {
-  BatchMapPromise,
-  createBatchMap,
-  isBatchMapPromise,
-  BATCH_MAP_SYMBOL,
-  type CapturedOperation,
-  type BatchMapOptions,
-} from './batch-map.js'
+export { BatchMapPromise, createBatchMap, isBatchMapPromise, BATCH_MAP_SYMBOL, type CapturedOperation, type BatchMapOptions } from './batch-map.js';
 
 // Export execution context
 export {
@@ -151,4 +144,4 @@ export {
   shouldUseBatchAPI,
   type ExecutionContext,
   type BatchMode,
-} from './context.js'
+} from './context.js';

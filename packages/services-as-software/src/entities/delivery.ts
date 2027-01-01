@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // AgentDelivery
@@ -185,28 +185,10 @@ export const AgentDelivery: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'pause',
-    'train',
-    'evaluate',
-    'escalate',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'activate', 'pause', 'train', 'evaluate', 'escalate', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'paused',
-    'trained',
-    'evaluated',
-    'escalated',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'paused', 'trained', 'evaluated', 'escalated', 'deprecated'],
+};
 
 // =============================================================================
 // AutonomyLevel
@@ -319,20 +301,10 @@ export const AutonomyLevel: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'activate', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deprecated'],
+};
 
 // =============================================================================
 // EscalationRule
@@ -467,24 +439,10 @@ export const EscalationRule: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'test',
-    'trigger',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'test', 'trigger'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'tested',
-    'triggered',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'tested', 'triggered'],
+};
 
 // =============================================================================
 // ConfidenceThreshold
@@ -599,24 +557,10 @@ export const ConfidenceThreshold: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'adjust',
-    'test',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'adjust', 'test'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'adjusted',
-    'tested',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'adjusted', 'tested'],
+};
 
 // =============================================================================
 // HumanHandoff
@@ -774,26 +718,10 @@ export const HumanHandoff: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'assign',
-    'start',
-    'resolve',
-    'returnToAI',
-    'escalate',
-    'expire',
-  ],
+  actions: ['create', 'assign', 'start', 'resolve', 'returnToAI', 'escalate', 'expire'],
 
-  events: [
-    'created',
-    'assigned',
-    'started',
-    'resolved',
-    'returnedToAI',
-    'escalated',
-    'expired',
-  ],
-}
+  events: ['created', 'assigned', 'started', 'resolved', 'returnedToAI', 'escalated', 'expired'],
+};
 
 // =============================================================================
 // QualityGate
@@ -932,26 +860,10 @@ export const QualityGate: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'evaluate',
-    'adjustThreshold',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'evaluate', 'adjustThreshold'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'evaluated',
-    'passed',
-    'failed',
-    'warned',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'evaluated', 'passed', 'failed', 'warned'],
+};
 
 // =============================================================================
 // Exports
@@ -964,11 +876,11 @@ export const DeliveryEntities = {
   ConfidenceThreshold,
   HumanHandoff,
   QualityGate,
-}
+};
 
 export const DeliveryCategories = {
   agents: ['AgentDelivery'],
   autonomy: ['AutonomyLevel', 'ConfidenceThreshold'],
   escalation: ['EscalationRule', 'HumanHandoff'],
   quality: ['QualityGate'],
-} as const
+} as const;

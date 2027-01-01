@@ -7,28 +7,15 @@
  * @packageDocumentation
  */
 
-import type { JSONSchema } from 'ai-functions'
-import type {
-  AnyTool,
-  Tool,
-  ToolParameter,
-  DefineToolOptions,
-  ToolContext,
-  ToolResult,
-  Schema,
-} from './types.js'
-import { registry } from './registry.js'
+import type { JSONSchema } from 'ai-functions';
+import type { AnyTool, Tool, ToolParameter, DefineToolOptions, ToolContext, ToolResult, Schema } from './types.js';
+import { registry } from './registry.js';
 
 /**
  * Check if a schema is a Zod schema
  */
 function isZodSchema(schema: Schema): schema is { _def: unknown; parse: unknown } {
-  return (
-    typeof schema === 'object' &&
-    schema !== null &&
-    '_def' in schema &&
-    'parse' in schema
-  )
+  return typeof schema === 'object' && schema !== null && '_def' in schema && 'parse' in schema;
 }
 
 /**
@@ -41,16 +28,16 @@ function toJSONSchema(schema: Schema): JSONSchema {
     return {
       type: 'object',
       description: 'Zod schema (convert with zod-to-json-schema)',
-    }
+    };
   }
-  return schema as JSONSchema
+  return schema as JSONSchema;
 }
 
 /**
  * Convert a schema definition to tool parameters
  */
 function schemaToParameters(schema: Schema): ToolParameter[] {
-  const jsonSchema = toJSONSchema(schema)
+  const jsonSchema = toJSONSchema(schema);
 
   if (jsonSchema.type !== 'object' || !jsonSchema.properties) {
     // Single parameter
@@ -61,19 +48,18 @@ function schemaToParameters(schema: Schema): ToolParameter[] {
         schema: jsonSchema,
         required: true,
       },
-    ]
+    ];
   }
 
-  const required = jsonSchema.required || []
+  const required = jsonSchema.required || [];
 
   return Object.entries(jsonSchema.properties).map(([name, propSchema]) => ({
     name,
-    description:
-      (propSchema as JSONSchema).description || `Parameter: ${name}`,
+    description: (propSchema as JSONSchema).description || `Parameter: ${name}`,
     schema: propSchema as JSONSchema,
     required: required.includes(name),
     default: (propSchema as JSONSchema).default,
-  }))
+  }));
 }
 
 /**
@@ -103,9 +89,7 @@ function schemaToParameters(schema: Schema): ToolParameter[] {
  * })
  * ```
  */
-export function defineTool<TInput, TOutput>(
-  options: DefineToolOptions<TInput, TOutput>
-): Tool<TInput, TOutput> {
+export function defineTool<TInput, TOutput>(options: DefineToolOptions<TInput, TOutput>): Tool<TInput, TOutput> {
   const tool: Tool<TInput, TOutput> = {
     id: options.id,
     name: options.name,
@@ -121,20 +105,18 @@ export function defineTool<TInput, TOutput>(
       : undefined,
     handler: options.handler,
     ...options.options,
-  }
+  };
 
-  return tool
+  return tool;
 }
 
 /**
  * Define and register a tool in one step
  */
-export function defineAndRegister<TInput, TOutput>(
-  options: DefineToolOptions<TInput, TOutput>
-): Tool<TInput, TOutput> {
-  const tool = defineTool(options)
-  registry.register(tool)
-  return tool
+export function defineAndRegister<TInput, TOutput>(options: DefineToolOptions<TInput, TOutput>): Tool<TInput, TOutput> {
+  const tool = defineTool(options);
+  registry.register(tool);
+  return tool;
 }
 
 /**
@@ -159,11 +141,8 @@ export function createToolExecutor(context: ToolContext) {
     /**
      * Execute a tool by ID with context tracking
      */
-    async execute<TInput, TOutput>(
-      toolId: string,
-      input: TInput
-    ): Promise<ToolResult<TOutput>> {
-      const tool = registry.get(toolId)
+    async execute<TInput, TOutput>(toolId: string, input: TInput): Promise<ToolResult<TOutput>> {
+      const tool = registry.get(toolId);
 
       if (!tool) {
         return {
@@ -172,29 +151,25 @@ export function createToolExecutor(context: ToolContext) {
             code: 'TOOL_NOT_FOUND',
             message: `Tool "${toolId}" not found`,
           },
-        }
+        };
       }
 
       // Check audience restrictions
-      if (
-        tool.audience &&
-        tool.audience !== 'both' &&
-        tool.audience !== context.executor.type
-      ) {
+      if (tool.audience && tool.audience !== 'both' && tool.audience !== context.executor.type) {
         return {
           success: false,
           error: {
             code: 'ACCESS_DENIED',
             message: `Tool "${toolId}" is not available for ${context.executor.type}`,
           },
-        }
+        };
       }
 
-      const startTime = Date.now()
+      const startTime = Date.now();
 
       try {
-        const data = (await tool.handler(input)) as TOutput
-        const duration = Date.now() - startTime
+        const data = (await tool.handler(input)) as TOutput;
+        const duration = Date.now() - startTime;
 
         return {
           success: true,
@@ -203,9 +178,9 @@ export function createToolExecutor(context: ToolContext) {
             duration,
             requestId: context.requestId,
           },
-        }
+        };
       } catch (error) {
-        const duration = Date.now() - startTime
+        const duration = Date.now() - startTime;
 
         return {
           success: false,
@@ -218,7 +193,7 @@ export function createToolExecutor(context: ToolContext) {
             duration,
             requestId: context.requestId,
           },
-        }
+        };
       }
     },
 
@@ -228,9 +203,9 @@ export function createToolExecutor(context: ToolContext) {
     listAvailable(): AnyTool[] {
       return registry.query({
         audience: context.executor.type,
-      })
+      });
     },
-  }
+  };
 }
 
 /**
@@ -258,64 +233,64 @@ export function createToolExecutor(context: ToolContext) {
  * ```
  */
 export function toolBuilder(id: string) {
-  const config: Partial<DefineToolOptions<unknown, unknown>> = { id }
+  const config: Partial<DefineToolOptions<unknown, unknown>> = { id };
 
   return {
     name(name: string) {
-      config.name = name
-      return this
+      config.name = name;
+      return this;
     },
 
     description(description: string) {
-      config.description = description
-      return this
+      config.description = description;
+      return this;
     },
 
     category(category: DefineToolOptions<unknown, unknown>['category']) {
-      config.category = category
-      return this
+      config.category = category;
+      return this;
     },
 
     subcategory(subcategory: DefineToolOptions<unknown, unknown>['subcategory']) {
-      config.subcategory = subcategory
-      return this
+      config.subcategory = subcategory;
+      return this;
     },
 
     input(schema: Schema) {
-      config.input = schema
-      return this
+      config.input = schema;
+      return this;
     },
 
     output(schema: Schema) {
-      config.output = schema
-      return this
+      config.output = schema;
+      return this;
     },
 
     handler<TInput, TOutput>(fn: (input: TInput) => TOutput | Promise<TOutput>) {
-      config.handler = fn as (input: unknown) => unknown | Promise<unknown>
+      config.handler = fn as (input: unknown) => unknown | Promise<unknown>;
       return this as unknown as {
-        build(): Tool<TInput, TOutput>
-        register(): Tool<TInput, TOutput>
-        options(opts: Partial<AnyTool>): ReturnType<typeof toolBuilder>
-      }
+        build(): Tool<TInput, TOutput>;
+        register(): Tool<TInput, TOutput>;
+        options(opts: Partial<AnyTool>): ReturnType<typeof toolBuilder>;
+      };
     },
 
     options(opts: Partial<AnyTool>) {
-      config.options = opts as DefineToolOptions<unknown, unknown>['options']
-      return this
+      config.options = opts as DefineToolOptions<unknown, unknown>['options'];
+      return this;
     },
 
     build<TInput, TOutput>(): Tool<TInput, TOutput> {
       if (!config.name || !config.description || !config.category || !config.input || !config.handler) {
-        throw new Error('Tool requires id, name, description, category, input, and handler')
+        throw new Error('Tool requires id, name, description, category, input, and handler');
       }
-      return defineTool(config as DefineToolOptions<TInput, TOutput>)
+      return defineTool(config as DefineToolOptions<TInput, TOutput>);
     },
 
     register<TInput, TOutput>(): Tool<TInput, TOutput> {
-      const tool = this.build<TInput, TOutput>()
-      registry.register(tool)
-      return tool
+      const tool = this.build<TInput, TOutput>();
+      registry.register(tool);
+      return tool;
     },
-  }
+  };
 }

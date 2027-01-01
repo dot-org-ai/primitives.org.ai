@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Site
@@ -162,28 +162,10 @@ export const Site: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'build',
-    'deploy',
-    'addDomain',
-    'removeDomain',
-    'updateSEO',
-    'archive',
-  ],
+  actions: ['create', 'update', 'build', 'deploy', 'addDomain', 'removeDomain', 'updateSEO', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'built',
-    'deployed',
-    'domainAdded',
-    'domainRemoved',
-    'seoUpdated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'built', 'deployed', 'domainAdded', 'domainRemoved', 'seoUpdated', 'archived'],
+};
 
 // =============================================================================
 // Component
@@ -332,24 +314,10 @@ export const Component: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'addVariant',
-    'removeVariant',
-    'publish',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'addVariant', 'removeVariant', 'publish', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'variantAdded',
-    'variantRemoved',
-    'published',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'variantAdded', 'variantRemoved', 'published', 'deprecated'],
+};
 
 // =============================================================================
 // Widget
@@ -498,24 +466,10 @@ export const Widget: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'configure',
-    'publish',
-    'embed',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'configure', 'publish', 'embed', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'configured',
-    'published',
-    'embedded',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'configured', 'published', 'embedded', 'deprecated'],
+};
 
 // =============================================================================
 // Theme
@@ -680,26 +634,10 @@ export const Theme: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'customize',
-    'publish',
-    'apply',
-    'export',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'customize', 'publish', 'apply', 'export', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'customized',
-    'published',
-    'applied',
-    'exported',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'customized', 'published', 'applied', 'exported', 'deprecated'],
+};
 
 // =============================================================================
 // Exports
@@ -710,10 +648,10 @@ export const WebEntities = {
   Component,
   Widget,
   Theme,
-}
+};
 
 export const WebCategories = {
   sites: ['Site'],
   ui: ['Component', 'Widget'],
   styling: ['Theme'],
-} as const
+} as const;

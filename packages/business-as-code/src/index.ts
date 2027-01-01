@@ -101,25 +101,13 @@ export type {
   FinancialStatement,
   BusinessContext,
   BusinessOperations,
-} from './types.js'
+} from './types.js';
 
 // Export business entity functions
-export {
-  Business,
-  getTotalBudget,
-  getTotalTeamSize,
-  getDepartment,
-  getTeam,
-  validateBusiness,
-} from './business.js'
+export { Business, getTotalBudget, getTotalTeamSize, getDepartment, getTeam, validateBusiness } from './business.js';
 
 // Export vision functions
-export {
-  Vision,
-  checkIndicator,
-  calculateProgress,
-  validateVision,
-} from './vision.js'
+export { Vision, checkIndicator, calculateProgress, validateVision } from './vision.js';
 
 // Export goal functions
 export {
@@ -136,7 +124,7 @@ export {
   hasCircularDependencies,
   sortByDependencies,
   validateGoals,
-} from './goals.js'
+} from './goals.js';
 
 // Export product functions
 export {
@@ -150,7 +138,7 @@ export {
   addFeature,
   removeFeature,
   validateProduct,
-} from './product.js'
+} from './product.js';
 
 // Export service functions
 export {
@@ -162,7 +150,7 @@ export {
   estimateCompletionDate,
   calculateValueBasedPrice,
   validateService,
-} from './service.js'
+} from './service.js';
 
 // Export process functions
 export {
@@ -179,7 +167,7 @@ export {
   addStep,
   removeStep,
   validateProcess,
-} from './process.js'
+} from './process.js';
 
 // Export workflow functions
 export {
@@ -197,7 +185,7 @@ export {
   evaluateCondition,
   fillTemplate,
   validateWorkflow,
-} from './workflow.js'
+} from './workflow.js';
 
 // Export KPI functions
 export {
@@ -218,7 +206,7 @@ export {
   formatValue,
   comparePerformance,
   validateKPIs,
-} from './kpis.js'
+} from './kpis.js';
 
 // Export OKR functions
 export {
@@ -239,7 +227,7 @@ export {
   formatKeyResult,
   compareOKRPerformance,
   validateOKRs,
-} from './okrs.js'
+} from './okrs.js';
 
 // Export financial functions
 export {
@@ -269,16 +257,10 @@ export {
   getLineItem,
   compareMetrics,
   validateFinancials,
-} from './financials.js'
+} from './financials.js';
 
 // Export $ helper and context management
-export {
-  $,
-  createBusinessOperations,
-  updateContext,
-  getContext,
-  resetContext,
-} from './dollar.js'
+export { $, createBusinessOperations, updateContext, getContext, resetContext } from './dollar.js';
 
 // Export SaaS metrics
 export type {
@@ -325,7 +307,7 @@ export type {
 
   // Comprehensive
   SaaSMetrics,
-} from './metrics.js'
+} from './metrics.js';
 
 export {
   // SaaS Metric Calculation functions (produce structured SaaS metric objects)
@@ -346,7 +328,7 @@ export {
   // Time-series aggregation
   aggregateTimeSeries,
   createMetricPeriod,
-} from './metrics.js'
+} from './metrics.js';
 
 // Export live queries & views (ai-database / ClickHouse integration)
 export type {
@@ -381,7 +363,7 @@ export type {
   QueryExecutor,
   StreamingQueryResult,
   StreamingQueryExecutor,
-} from './queries.js'
+} from './queries.js';
 
 export {
   // Standard definitions
@@ -407,7 +389,7 @@ export {
 
   // Pre-built dashboards
   ExecutiveDashboard,
-} from './queries.js'
+} from './queries.js';
 
 // Export roles (bridges digital-workers and ai-database authorization)
 export type {
@@ -419,7 +401,7 @@ export type {
   AssigneeRef,
   TaskRoutingRule,
   WorkflowRole,
-} from './roles.js'
+} from './roles.js';
 
 export {
   StandardBusinessRoles,
@@ -431,7 +413,7 @@ export {
   findRoleForTask,
   createTaskAssignment,
   transitionTaskStatus,
-} from './roles.js'
+} from './roles.js';
 
 // Export organization (full hierarchy to FGA/RBAC)
 export type {
@@ -453,13 +435,9 @@ export type {
   ApproverSpec,
   EscalationRule,
   ResolvedPermissions,
-} from './organization.js'
+} from './organization.js';
 
-export {
-  resolvePermissions,
-  getApprovalChainForRequest,
-  findManager,
-} from './organization.js'
+export { resolvePermissions, getApprovalChainForRequest, findManager } from './organization.js';
 
 // =============================================================================
 // Entity Definitions (Noun pattern with Properties, Actions, Events)
@@ -527,4 +505,4 @@ export {
   BusinessEntityCategories,
   Entities,
   type BusinessEntityCategory,
-} from './entities/index.js'
+} from './entities/index.js';

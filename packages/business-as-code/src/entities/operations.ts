@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Process
@@ -145,30 +145,10 @@ export const Process: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'addStep',
-    'removeStep',
-    'reorderSteps',
-    'automate',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'publish', 'addStep', 'removeStep', 'reorderSteps', 'automate', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'stepAdded',
-    'stepRemoved',
-    'stepsReordered',
-    'automated',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'published', 'stepAdded', 'stepRemoved', 'stepsReordered', 'automated', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // ProcessStep
@@ -285,22 +265,10 @@ export const ProcessStep: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'move',
-    'duplicate',
-    'delete',
-  ],
+  actions: ['create', 'update', 'move', 'duplicate', 'delete'],
 
-  events: [
-    'created',
-    'updated',
-    'moved',
-    'duplicated',
-    'deleted',
-  ],
-}
+  events: ['created', 'updated', 'moved', 'duplicated', 'deleted'],
+};
 
 // =============================================================================
 // Workflow
@@ -443,29 +411,10 @@ export const Workflow: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'trigger',
-    'test',
-    'addAction',
-    'removeAction',
-    'archive',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'trigger', 'test', 'addAction', 'removeAction', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'triggered',
-    'completed',
-    'failed',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'triggered', 'completed', 'failed', 'archived'],
+};
 
 // =============================================================================
 // WorkflowAction
@@ -556,25 +505,10 @@ export const WorkflowAction: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'move',
-    'duplicate',
-    'delete',
-    'test',
-  ],
+  actions: ['create', 'update', 'move', 'duplicate', 'delete', 'test'],
 
-  events: [
-    'created',
-    'updated',
-    'moved',
-    'duplicated',
-    'deleted',
-    'executed',
-    'failed',
-  ],
-}
+  events: ['created', 'updated', 'moved', 'duplicated', 'deleted', 'executed', 'failed'],
+};
 
 // =============================================================================
 // WorkflowRun
@@ -675,24 +609,10 @@ export const WorkflowRun: Noun = {
     },
   },
 
-  actions: [
-    'start',
-    'pause',
-    'resume',
-    'cancel',
-    'retry',
-  ],
+  actions: ['start', 'pause', 'resume', 'cancel', 'retry'],
 
-  events: [
-    'started',
-    'paused',
-    'resumed',
-    'completed',
-    'failed',
-    'cancelled',
-    'retried',
-  ],
-}
+  events: ['started', 'paused', 'resumed', 'completed', 'failed', 'cancelled', 'retried'],
+};
 
 // =============================================================================
 // Policy
@@ -820,26 +740,10 @@ export const Policy: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'submit',
-    'approve',
-    'publish',
-    'supersede',
-    'archive',
-  ],
+  actions: ['create', 'update', 'submit', 'approve', 'publish', 'supersede', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'submitted',
-    'approved',
-    'published',
-    'superseded',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'submitted', 'approved', 'published', 'superseded', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -852,10 +756,10 @@ export const OperationsEntities = {
   WorkflowAction,
   WorkflowRun,
   Policy,
-}
+};
 
 export const OperationsCategories = {
   processes: ['Process', 'ProcessStep'],
   automation: ['Workflow', 'WorkflowAction', 'WorkflowRun'],
   governance: ['Policy'],
-} as const
+} as const;

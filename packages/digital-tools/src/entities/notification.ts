@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Notification
@@ -185,24 +185,10 @@ export const Notification: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'schedule',
-    'cancel',
-    'retry',
-    'read',
-    'click',
-  ],
+  actions: ['send', 'schedule', 'cancel', 'retry', 'read', 'click'],
 
-  events: [
-    'sent',
-    'delivered',
-    'failed',
-    'bounced',
-    'read',
-    'clicked',
-  ],
-}
+  events: ['sent', 'delivered', 'failed', 'bounced', 'read', 'clicked'],
+};
 
 // =============================================================================
 // NotificationTemplate
@@ -306,22 +292,10 @@ export const NotificationTemplate: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'preview',
-    'duplicate',
-    'activate',
-    'deactivate',
-  ],
+  actions: ['create', 'update', 'preview', 'duplicate', 'activate', 'deactivate'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deactivated',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deactivated'],
+};
 
 // =============================================================================
 // NotificationCampaign
@@ -445,25 +419,10 @@ export const NotificationCampaign: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'schedule',
-    'start',
-    'pause',
-    'resume',
-    'cancel',
-  ],
+  actions: ['create', 'schedule', 'start', 'pause', 'resume', 'cancel'],
 
-  events: [
-    'created',
-    'scheduled',
-    'started',
-    'paused',
-    'resumed',
-    'completed',
-    'cancelled',
-  ],
-}
+  events: ['created', 'scheduled', 'started', 'paused', 'resumed', 'completed', 'cancelled'],
+};
 
 // =============================================================================
 // SMS
@@ -592,21 +551,10 @@ export const SMS: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'schedule',
-    'cancel',
-    'redact',
-  ],
+  actions: ['send', 'schedule', 'cancel', 'redact'],
 
-  events: [
-    'queued',
-    'sent',
-    'delivered',
-    'failed',
-    'received',
-  ],
-}
+  events: ['queued', 'sent', 'delivered', 'failed', 'received'],
+};
 
 // =============================================================================
 // SMSConversation
@@ -688,21 +636,10 @@ export const SMSConversation: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'close',
-    'archive',
-    'assign',
-    'read',
-  ],
+  actions: ['send', 'close', 'archive', 'assign', 'read'],
 
-  events: [
-    'messageReceived',
-    'messageSent',
-    'closed',
-    'assigned',
-  ],
-}
+  events: ['messageReceived', 'messageSent', 'closed', 'assigned'],
+};
 
 // =============================================================================
 // PushNotification
@@ -875,20 +812,10 @@ export const PushNotification: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'schedule',
-    'cancel',
-  ],
+  actions: ['send', 'schedule', 'cancel'],
 
-  events: [
-    'sent',
-    'delivered',
-    'failed',
-    'opened',
-    'dismissed',
-  ],
-}
+  events: ['sent', 'delivered', 'failed', 'opened', 'dismissed'],
+};
 
 // =============================================================================
 // Device
@@ -997,20 +924,10 @@ export const Device: Noun = {
     },
   },
 
-  actions: [
-    'register',
-    'updateToken',
-    'deactivate',
-    'delete',
-  ],
+  actions: ['register', 'updateToken', 'deactivate', 'delete'],
 
-  events: [
-    'registered',
-    'tokenUpdated',
-    'deactivated',
-    'deleted',
-  ],
-}
+  events: ['registered', 'tokenUpdated', 'deactivated', 'deleted'],
+};
 
 // =============================================================================
 // NotificationPreference
@@ -1089,19 +1006,10 @@ export const NotificationPreference: Noun = {
     },
   },
 
-  actions: [
-    'update',
-    'enableAll',
-    'disableAll',
-    'setQuietHours',
-  ],
+  actions: ['update', 'enableAll', 'disableAll', 'setQuietHours'],
 
-  events: [
-    'updated',
-    'channelEnabled',
-    'channelDisabled',
-  ],
-}
+  events: ['updated', 'channelEnabled', 'channelDisabled'],
+};
 
 // =============================================================================
 // InAppNotification
@@ -1213,22 +1121,10 @@ export const InAppNotification: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'read',
-    'unread',
-    'archive',
-    'pin',
-    'delete',
-  ],
+  actions: ['create', 'read', 'unread', 'archive', 'pin', 'delete'],
 
-  events: [
-    'created',
-    'read',
-    'clicked',
-    'archived',
-  ],
-}
+  events: ['created', 'read', 'clicked', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -1244,17 +1140,8 @@ export const NotificationEntities = {
   Device,
   NotificationPreference,
   InAppNotification,
-}
+};
 
-export const NotificationCategories = [
-  'notification',
-  'template',
-  'campaign',
-  'sms',
-  'push',
-  'device',
-  'preference',
-  'in-app',
-] as const
+export const NotificationCategories = ['notification', 'template', 'campaign', 'sms', 'push', 'device', 'preference', 'in-app'] as const;
 
-export type NotificationCategory = (typeof NotificationCategories)[number]
+export type NotificationCategory = (typeof NotificationCategories)[number];

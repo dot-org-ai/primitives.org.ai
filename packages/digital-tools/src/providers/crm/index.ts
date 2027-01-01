@@ -4,18 +4,18 @@
  * @packageDocumentation
  */
 
-export { hubspotInfo, hubspotProvider, createHubSpotProvider } from './hubspot.js'
+export { hubspotInfo, hubspotProvider, createHubSpotProvider } from './hubspot.js';
 
-import { hubspotProvider } from './hubspot.js'
+import { hubspotProvider } from './hubspot.js';
 
 /**
  * Register all CRM providers
  */
 export function registerCRMProviders(): void {
-  hubspotProvider.register()
+  hubspotProvider.register();
 }
 
 /**
  * All CRM providers
  */
-export const crmProviders = [hubspotProvider]
+export const crmProviders = [hubspotProvider];

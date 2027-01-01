@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Site
@@ -194,30 +194,10 @@ export const Site: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'unpublish',
-    'archive',
-    'deploy',
-    'addDomain',
-    'removeDomain',
-    'setTheme',
-  ],
+  actions: ['create', 'update', 'publish', 'unpublish', 'archive', 'deploy', 'addDomain', 'removeDomain', 'setTheme'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'unpublished',
-    'archived',
-    'deployed',
-    'domainAdded',
-    'domainRemoved',
-    'themeChanged',
-  ],
-}
+  events: ['created', 'updated', 'published', 'unpublished', 'archived', 'deployed', 'domainAdded', 'domainRemoved', 'themeChanged'],
+};
 
 // =============================================================================
 // Exports
@@ -225,20 +205,8 @@ export const Site: Noun = {
 
 export const SiteEntities = {
   Site,
-}
+};
 
-export const SiteTypes = [
-  'store',
-  'marketplace',
-  'directory',
-  'blog',
-  'docs',
-  'forum',
-  'portal',
-  'dashboard',
-  'app',
-  'landing',
-  'api',
-] as const
+export const SiteTypes = ['store', 'marketplace', 'directory', 'blog', 'docs', 'forum', 'portal', 'dashboard', 'app', 'landing', 'api'] as const;
 
-export type SiteType = (typeof SiteTypes)[number]
+export type SiteType = (typeof SiteTypes)[number];

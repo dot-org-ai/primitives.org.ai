@@ -2,19 +2,19 @@
  * Tests for human-in-the-loop primitives
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { Human } from './human.js'
-import { InMemoryHumanStore } from './store.js'
-import type { ApprovalResponse, ReviewResponse } from './types.js'
+import { describe, it, expect, beforeEach } from 'vitest';
+import { Human } from './human.js';
+import { InMemoryHumanStore } from './store.js';
+import type { ApprovalResponse, ReviewResponse } from './types.js';
 
 describe('Human-in-the-loop', () => {
-  let human: ReturnType<typeof Human>
-  let store: InMemoryHumanStore
+  let human: ReturnType<typeof Human>;
+  let store: InMemoryHumanStore;
 
   beforeEach(() => {
-    store = new InMemoryHumanStore()
-    human = Human({ store })
-  })
+    store = new InMemoryHumanStore();
+    human = Human({ store });
+  });
 
   describe('Role Management', () => {
     it('should define and retrieve a role', () => {
@@ -23,15 +23,15 @@ describe('Human-in-the-loop', () => {
         name: 'Tech Lead',
         description: 'Technical leadership',
         capabilities: ['approve-prs', 'deploy-prod'],
-      })
+      });
 
-      expect(role.id).toBe('tech-lead')
-      expect(role.name).toBe('Tech Lead')
+      expect(role.id).toBe('tech-lead');
+      expect(role.name).toBe('Tech Lead');
 
-      const retrieved = human.getRole('tech-lead')
-      expect(retrieved).toEqual(role)
-    })
-  })
+      const retrieved = human.getRole('tech-lead');
+      expect(retrieved).toEqual(role);
+    });
+  });
 
   describe('Team Management', () => {
     it('should define and retrieve a team', () => {
@@ -40,15 +40,15 @@ describe('Human-in-the-loop', () => {
         name: 'Engineering Team',
         members: ['alice', 'bob'],
         lead: 'alice',
-      })
+      });
 
-      expect(team.id).toBe('engineering')
-      expect(team.members).toHaveLength(2)
+      expect(team.id).toBe('engineering');
+      expect(team.members).toHaveLength(2);
 
-      const retrieved = human.getTeam('engineering')
-      expect(retrieved).toEqual(team)
-    })
-  })
+      const retrieved = human.getTeam('engineering');
+      expect(retrieved).toEqual(team);
+    });
+  });
 
   describe('Human Worker Management', () => {
     it('should register and retrieve a human', () => {
@@ -58,15 +58,15 @@ describe('Human-in-the-loop', () => {
         email: 'alice@example.com',
         roles: ['tech-lead'],
         teams: ['engineering'],
-      })
+      });
 
-      expect(worker.id).toBe('alice')
-      expect(worker.name).toBe('Alice Smith')
+      expect(worker.id).toBe('alice');
+      expect(worker.name).toBe('Alice Smith');
 
-      const retrieved = human.getHuman('alice')
-      expect(retrieved).toEqual(worker)
-    })
-  })
+      const retrieved = human.getHuman('alice');
+      expect(retrieved).toEqual(worker);
+    });
+  });
 
   describe('Approval Requests', () => {
     it('should create an approval request', async () => {
@@ -77,14 +77,14 @@ describe('Human-in-the-loop', () => {
         input: { data: 'test' },
         assignee: 'alice@example.com',
         priority: 'normal',
-      })
+      });
 
       // The request should be pending in the store
-      const requests = await store.list({ status: ['pending'] })
-      expect(requests).toHaveLength(1)
-      expect(requests[0]?.type).toBe('approval')
-      expect(requests[0]?.title).toBe('Test Approval')
-    })
+      const requests = await store.list({ status: ['pending'] });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.type).toBe('approval');
+      expect(requests[0]?.title).toBe('Test Approval');
+    });
 
     it('should complete an approval request', async () => {
       // Create request
@@ -96,18 +96,18 @@ describe('Human-in-the-loop', () => {
         subject: 'Test',
         input: { data: 'test' },
         priority: 'normal' as const,
-      })
+      });
 
       // Complete it
       const response: ApprovalResponse = {
         approved: true,
         comments: 'Looks good!',
-      }
+      };
 
-      const completed = await human.completeRequest(request.id, response)
-      expect(completed.status).toBe('completed')
-      expect(completed.response).toEqual(response)
-    })
+      const completed = await human.completeRequest(request.id, response);
+      expect(completed.status).toBe('completed');
+      expect(completed.response).toEqual(response);
+    });
 
     it('should reject an approval request', async () => {
       const request = await store.create({
@@ -118,13 +118,13 @@ describe('Human-in-the-loop', () => {
         subject: 'Test',
         input: { data: 'test' },
         priority: 'normal' as const,
-      })
+      });
 
-      const rejected = await human.rejectRequest(request.id, 'Not ready yet')
-      expect(rejected.status).toBe('rejected')
-      expect(rejected.rejectionReason).toBe('Not ready yet')
-    })
-  })
+      const rejected = await human.rejectRequest(request.id, 'Not ready yet');
+      expect(rejected.status).toBe('rejected');
+      expect(rejected.rejectionReason).toBe('Not ready yet');
+    });
+  });
 
   describe('Question Requests', () => {
     it('should create a question request', async () => {
@@ -133,13 +133,13 @@ describe('Human-in-the-loop', () => {
         question: 'What is the answer?',
         context: { topic: 'testing' },
         assignee: 'alice@example.com',
-      })
+      });
 
-      const requests = await store.list({ status: ['pending'] })
-      expect(requests).toHaveLength(1)
-      expect(requests[0]?.type).toBe('question')
-    })
-  })
+      const requests = await store.list({ status: ['pending'] });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.type).toBe('question');
+    });
+  });
 
   describe('Decision Requests', () => {
     it('should create a decision request', async () => {
@@ -148,13 +148,13 @@ describe('Human-in-the-loop', () => {
         options: ['option1', 'option2', 'option3'],
         context: { info: 'test' },
         assignee: 'alice@example.com',
-      })
+      });
 
-      const requests = await store.list({ status: ['pending'] })
-      expect(requests).toHaveLength(1)
-      expect(requests[0]?.type).toBe('decision')
-    })
-  })
+      const requests = await store.list({ status: ['pending'] });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.type).toBe('decision');
+    });
+  });
 
   describe('Review Requests', () => {
     it('should create a review request', async () => {
@@ -164,12 +164,12 @@ describe('Human-in-the-loop', () => {
         reviewType: 'code',
         criteria: ['syntax', 'style', 'logic'],
         assignee: 'alice@example.com',
-      })
+      });
 
-      const requests = await store.list({ status: ['pending'] })
-      expect(requests).toHaveLength(1)
-      expect(requests[0]?.type).toBe('review')
-    })
+      const requests = await store.list({ status: ['pending'] });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.type).toBe('review');
+    });
 
     it('should complete a review request', async () => {
       const request = await store.create({
@@ -180,19 +180,19 @@ describe('Human-in-the-loop', () => {
         input: { code: 'test' },
         content: { code: 'test' },
         priority: 'normal' as const,
-      })
+      });
 
       const response: ReviewResponse = {
         approved: true,
         comments: 'Code looks good',
         rating: 5,
-      }
+      };
 
-      const completed = await human.completeRequest(request.id, response)
-      expect(completed.status).toBe('completed')
-      expect(completed.response).toEqual(response)
-    })
-  })
+      const completed = await human.completeRequest(request.id, response);
+      expect(completed.status).toBe('completed');
+      expect(completed.response).toEqual(response);
+    });
+  });
 
   describe('Notifications', () => {
     it('should send a notification', async () => {
@@ -203,13 +203,13 @@ describe('Human-in-the-loop', () => {
         recipient: 'alice@example.com',
         channels: ['email'],
         priority: 'normal',
-      })
+      });
 
-      expect(notification.id).toBeDefined()
-      expect(notification.type).toBe('info')
-      expect(notification.title).toBe('Test Notification')
-    })
-  })
+      expect(notification.id).toBeDefined();
+      expect(notification.type).toBe('info');
+      expect(notification.title).toBe('Test Notification');
+    });
+  });
 
   describe('Review Queue', () => {
     it('should create and filter a review queue', async () => {
@@ -222,7 +222,7 @@ describe('Human-in-the-loop', () => {
         subject: 'Test',
         input: {},
         priority: 'high' as const,
-      })
+      });
 
       await store.create({
         type: 'approval' as const,
@@ -232,7 +232,7 @@ describe('Human-in-the-loop', () => {
         subject: 'Test',
         input: {},
         priority: 'normal' as const,
-      })
+      });
 
       await store.create({
         type: 'approval' as const,
@@ -242,7 +242,7 @@ describe('Human-in-the-loop', () => {
         subject: 'Test',
         input: {},
         priority: 'normal' as const,
-      })
+      });
 
       // Get queue with filters
       const queue = await human.getQueue({
@@ -251,12 +251,12 @@ describe('Human-in-the-loop', () => {
           status: ['pending'],
           priority: ['high'],
         },
-      })
+      });
 
-      expect(queue.items).toHaveLength(1)
-      expect(queue.items[0]?.priority).toBe('high')
-    })
-  })
+      expect(queue.items).toHaveLength(1);
+      expect(queue.items[0]?.priority).toBe('high');
+    });
+  });
 
   describe('Goals and OKRs', () => {
     it('should define goals', () => {
@@ -264,11 +264,11 @@ describe('Human-in-the-loop', () => {
         id: 'q1-2024',
         objectives: ['Launch v2.0', 'Improve performance'],
         targetDate: new Date('2024-03-31'),
-      })
+      });
 
-      expect(goals.id).toBe('q1-2024')
-      expect(goals.objectives).toHaveLength(2)
-    })
+      expect(goals.id).toBe('q1-2024');
+      expect(goals.objectives).toHaveLength(2);
+    });
 
     it('should track KPIs', () => {
       const kpi = human.trackKPIs({
@@ -278,11 +278,11 @@ describe('Human-in-the-loop', () => {
         target: 100,
         unit: 'ms',
         trend: 'down',
-      })
+      });
 
-      expect(kpi.id).toBe('response-time')
-      expect(kpi.value).toBe(120)
-    })
+      expect(kpi.id).toBe('response-time');
+      expect(kpi.value).toBe(120);
+    });
 
     it('should define OKRs', () => {
       const okr = human.defineOKRs({
@@ -297,12 +297,12 @@ describe('Human-in-the-loop', () => {
           },
         ],
         period: 'Q1 2024',
-      })
+      });
 
-      expect(okr.id).toBe('q1-okr')
-      expect(okr.keyResults).toHaveLength(1)
-    })
-  })
+      expect(okr.id).toBe('q1-okr');
+      expect(okr.keyResults).toHaveLength(1);
+    });
+  });
 
   describe('Workflow Management', () => {
     it('should create and retrieve a workflow', () => {
@@ -323,15 +323,15 @@ describe('Human-in-the-loop', () => {
         ],
         currentStep: 0,
         status: 'pending',
-      })
+      });
 
-      expect(workflow.id).toBe('approval-workflow')
-      expect(workflow.steps).toHaveLength(2)
+      expect(workflow.id).toBe('approval-workflow');
+      expect(workflow.steps).toHaveLength(2);
 
-      const retrieved = human.getWorkflow('approval-workflow')
-      expect(retrieved).toEqual(workflow)
-    })
-  })
+      const retrieved = human.getWorkflow('approval-workflow');
+      expect(retrieved).toEqual(workflow);
+    });
+  });
 
   describe('Request Operations', () => {
     it('should get a request by ID', async () => {
@@ -343,11 +343,11 @@ describe('Human-in-the-loop', () => {
         subject: 'Test',
         input: {},
         priority: 'normal' as const,
-      })
+      });
 
-      const retrieved = await human.getRequest(request.id)
-      expect(retrieved?.id).toBe(request.id)
-    })
+      const retrieved = await human.getRequest(request.id);
+      expect(retrieved?.id).toBe(request.id);
+    });
 
     it('should escalate a request', async () => {
       const request = await store.create({
@@ -359,12 +359,12 @@ describe('Human-in-the-loop', () => {
         input: {},
         priority: 'normal' as const,
         assignee: 'alice',
-      })
+      });
 
-      const escalated = await human.escalateRequest(request.id, 'bob')
-      expect(escalated.status).toBe('escalated')
-      expect(escalated.assignee).toBe('bob')
-    })
+      const escalated = await human.escalateRequest(request.id, 'bob');
+      expect(escalated.status).toBe('escalated');
+      expect(escalated.assignee).toBe('bob');
+    });
 
     it('should cancel a request', async () => {
       const request = await store.create({
@@ -375,10 +375,10 @@ describe('Human-in-the-loop', () => {
         subject: 'Test',
         input: {},
         priority: 'normal' as const,
-      })
+      });
 
-      const cancelled = await human.cancelRequest(request.id)
-      expect(cancelled.status).toBe('cancelled')
-    })
-  })
-})
+      const cancelled = await human.cancelRequest(request.id);
+      expect(cancelled.status).toBe('cancelled');
+    });
+  });
+});

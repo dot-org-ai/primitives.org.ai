@@ -8,7 +8,7 @@
  * @packageDocumentation
  */
 
-import type { TimePeriod } from './types.js'
+import type { TimePeriod } from './types.js';
 
 // =============================================================================
 // Core Query Types
@@ -17,14 +17,7 @@ import type { TimePeriod } from './types.js'
 /**
  * Time granularity for aggregations
  */
-export type Granularity =
-  | 'minute'
-  | 'hour'
-  | 'day'
-  | 'week'
-  | 'month'
-  | 'quarter'
-  | 'year'
+export type Granularity = 'minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 /**
  * Aggregation function
@@ -44,30 +37,30 @@ export type AggregateFunction =
   | 'p95'
   | 'p99'
   | 'stddev'
-  | 'variance'
+  | 'variance';
 
 /**
  * Comparison operator
  */
 export type Operator =
-  | 'eq'      // =
-  | 'ne'      // !=
-  | 'gt'      // >
-  | 'gte'     // >=
-  | 'lt'      // <
-  | 'lte'     // <=
-  | 'in'      // IN
-  | 'notIn'   // NOT IN
-  | 'like'    // LIKE
+  | 'eq' // =
+  | 'ne' // !=
+  | 'gt' // >
+  | 'gte' // >=
+  | 'lt' // <
+  | 'lte' // <=
+  | 'in' // IN
+  | 'notIn' // NOT IN
+  | 'like' // LIKE
   | 'notLike' // NOT LIKE
   | 'between' // BETWEEN
-  | 'isNull'  // IS NULL
-  | 'isNotNull' // IS NOT NULL
+  | 'isNull' // IS NULL
+  | 'isNotNull'; // IS NOT NULL
 
 /**
  * Sort direction
  */
-export type SortDirection = 'asc' | 'desc'
+export type SortDirection = 'asc' | 'desc';
 
 // =============================================================================
 // Dimension & Measure (OLAP Primitives)
@@ -77,37 +70,37 @@ export type SortDirection = 'asc' | 'desc'
  * Dimension - categorical attribute for grouping/filtering
  */
 export interface Dimension {
-  name: string
-  field: string              // Source field in database
-  type: 'string' | 'number' | 'date' | 'boolean'
-  description?: string
-  granularity?: Granularity  // For time dimensions
-  format?: string            // Display format
+  name: string;
+  field: string; // Source field in database
+  type: 'string' | 'number' | 'date' | 'boolean';
+  description?: string;
+  granularity?: Granularity; // For time dimensions
+  format?: string; // Display format
 }
 
 /**
  * Measure - numeric value to aggregate
  */
 export interface Measure {
-  name: string
-  field: string              // Source field or expression
-  aggregate: AggregateFunction
-  type?: 'number' | 'currency' | 'percent'
-  description?: string
-  format?: string
-  currency?: string
+  name: string;
+  field: string; // Source field or expression
+  aggregate: AggregateFunction;
+  type?: 'number' | 'currency' | 'percent';
+  description?: string;
+  format?: string;
+  currency?: string;
 }
 
 /**
  * Calculated measure - derived from other measures
  */
 export interface CalculatedMeasure {
-  name: string
-  expression: string         // e.g., "revenue - cogs" or "revenue / customers"
-  measures: string[]         // Dependencies
-  type?: 'number' | 'currency' | 'percent'
-  description?: string
-  format?: string
+  name: string;
+  expression: string; // e.g., "revenue - cogs" or "revenue / customers"
+  measures: string[]; // Dependencies
+  type?: 'number' | 'currency' | 'percent';
+  description?: string;
+  format?: string;
 }
 
 // =============================================================================
@@ -118,29 +111,29 @@ export interface CalculatedMeasure {
  * Filter condition
  */
 export interface Filter {
-  field: string
-  operator: Operator
-  value: unknown
-  and?: Filter[]
-  or?: Filter[]
+  field: string;
+  operator: Operator;
+  value: unknown;
+  and?: Filter[];
+  or?: Filter[];
 }
 
 /**
  * Sort specification
  */
 export interface Sort {
-  field: string
-  direction: SortDirection
+  field: string;
+  direction: SortDirection;
 }
 
 /**
  * Time range filter
  */
 export interface TimeRange {
-  field: string              // The timestamp field
-  start?: Date | string      // Absolute or relative (e.g., '-30d')
-  end?: Date | string
-  granularity?: Granularity
+  field: string; // The timestamp field
+  start?: Date | string; // Absolute or relative (e.g., '-30d')
+  end?: Date | string;
+  granularity?: Granularity;
 }
 
 // =============================================================================
@@ -151,36 +144,36 @@ export interface TimeRange {
  * Query definition - a composable, reusable query
  */
 export interface Query {
-  name: string
-  description?: string
+  name: string;
+  description?: string;
 
   // Data source
-  source: string             // Table or view name
+  source: string; // Table or view name
 
   // What to select
-  dimensions?: string[]      // Dimension names to group by
-  measures?: string[]        // Measure names to aggregate
+  dimensions?: string[]; // Dimension names to group by
+  measures?: string[]; // Measure names to aggregate
 
   // Filtering
-  filters?: Filter[]
-  timeRange?: TimeRange
+  filters?: Filter[];
+  timeRange?: TimeRange;
 
   // Sorting & pagination
-  sort?: Sort[]
-  limit?: number
-  offset?: number
+  sort?: Sort[];
+  limit?: number;
+  offset?: number;
 
   // Metadata
-  tags?: string[]
-  owner?: string
+  tags?: string[];
+  owner?: string;
 }
 
 /**
  * Query with resolved schema
  */
 export interface ResolvedQuery extends Query {
-  resolvedDimensions: Dimension[]
-  resolvedMeasures: (Measure | CalculatedMeasure)[]
+  resolvedDimensions: Dimension[];
+  resolvedMeasures: (Measure | CalculatedMeasure)[];
 }
 
 // =============================================================================
@@ -191,69 +184,69 @@ export interface ResolvedQuery extends Query {
  * View - a saved query with optional materialization
  */
 export interface View {
-  name: string
-  description?: string
-  query: Query
+  name: string;
+  description?: string;
+  query: Query;
 
   // Materialization options
-  materialized?: boolean
-  refreshInterval?: string   // e.g., '5m', '1h', '1d'
-  retention?: string         // How long to keep data
+  materialized?: boolean;
+  refreshInterval?: string; // e.g., '5m', '1h', '1d'
+  retention?: string; // How long to keep data
 
   // Access
-  public?: boolean
-  owner?: string
-  tags?: string[]
+  public?: boolean;
+  owner?: string;
+  tags?: string[];
 }
 
 /**
  * Dashboard - collection of related views
  */
 export interface Dashboard {
-  name: string
-  description?: string
-  views: View[]
-  layout?: DashboardLayout
-  refreshInterval?: string
-  owner?: string
-  tags?: string[]
+  name: string;
+  description?: string;
+  views: View[];
+  layout?: DashboardLayout;
+  refreshInterval?: string;
+  owner?: string;
+  tags?: string[];
 }
 
 /**
  * Dashboard layout
  */
 export interface DashboardLayout {
-  columns: number
-  rows: number
-  items: DashboardItem[]
+  columns: number;
+  rows: number;
+  items: DashboardItem[];
 }
 
 /**
  * Dashboard item position
  */
 export interface DashboardItem {
-  viewName: string
-  x: number
-  y: number
-  width: number
-  height: number
-  visualization?: Visualization
+  viewName: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  visualization?: Visualization;
 }
 
 /**
  * Visualization type
  */
 export type Visualization =
-  | 'number'      // Single big number
-  | 'trend'       // Number with sparkline
-  | 'table'       // Data table
-  | 'bar'         // Bar chart
-  | 'line'        // Line chart
-  | 'area'        // Area chart
-  | 'pie'         // Pie chart
-  | 'funnel'      // Funnel chart
-  | 'cohort'      // Cohort matrix
-  | 'heatmap'     // Heatmap
+  | 'number' // Single big number
+  | 'trend' // Number with sparkline
+  | 'table' // Data table
+  | 'bar' // Bar chart
+  | 'line' // Line chart
+  | 'area' // Area chart
+  | 'pie' // Pie chart
+  | 'funnel' // Funnel chart
+  | 'cohort' // Cohort matrix
+  | 'heatmap'; // Heatmap
 
 // =============================================================================
 // Metric Definitions (Standard SaaS Metrics as Queries)
@@ -288,7 +281,7 @@ export const StandardDimensions: Record<string, Dimension> = {
   channel: { name: 'channel', field: 'channel', type: 'string', description: 'Acquisition channel' },
   source: { name: 'source', field: 'source', type: 'string', description: 'Traffic source' },
   campaign: { name: 'campaign', field: 'campaign', type: 'string', description: 'Marketing campaign' },
-}
+};
 
 /**
  * Standard SaaS metric measures
@@ -305,7 +298,13 @@ export const StandardMeasures: Record<string, Measure> = {
   // Customers
   customers: { name: 'customers', field: 'customer_id', aggregate: 'countDistinct', type: 'number', description: 'Unique customers' },
   newCustomers: { name: 'newCustomers', field: 'new_customer_id', aggregate: 'countDistinct', type: 'number', description: 'New customers' },
-  churnedCustomers: { name: 'churnedCustomers', field: 'churned_customer_id', aggregate: 'countDistinct', type: 'number', description: 'Churned customers' },
+  churnedCustomers: {
+    name: 'churnedCustomers',
+    field: 'churned_customer_id',
+    aggregate: 'countDistinct',
+    type: 'number',
+    description: 'Churned customers',
+  },
 
   // Usage
   events: { name: 'events', field: 'event_id', aggregate: 'count', type: 'number', description: 'Event count' },
@@ -316,7 +315,7 @@ export const StandardMeasures: Record<string, Measure> = {
   cogs: { name: 'cogs', field: 'cogs', aggregate: 'sum', type: 'currency', description: 'Cost of goods sold' },
   salesSpend: { name: 'salesSpend', field: 'sales_spend', aggregate: 'sum', type: 'currency', description: 'Sales spend' },
   marketingSpend: { name: 'marketingSpend', field: 'marketing_spend', aggregate: 'sum', type: 'currency', description: 'Marketing spend' },
-}
+};
 
 /**
  * Calculated SaaS metrics
@@ -422,7 +421,7 @@ export const CalculatedMetrics: Record<string, CalculatedMeasure> = {
     type: 'number',
     description: 'Magic Number',
   },
-}
+};
 
 // =============================================================================
 // Query Builder Functions
@@ -432,83 +431,83 @@ export const CalculatedMetrics: Record<string, CalculatedMeasure> = {
  * Create a query
  */
 export function query(name: string, source: string): QueryBuilder {
-  return new QueryBuilder(name, source)
+  return new QueryBuilder(name, source);
 }
 
 /**
  * Fluent query builder
  */
 export class QueryBuilder {
-  private _query: Query
+  private _query: Query;
 
   constructor(name: string, source: string) {
-    this._query = { name, source }
+    this._query = { name, source };
   }
 
   describe(description: string): this {
-    this._query.description = description
-    return this
+    this._query.description = description;
+    return this;
   }
 
   dimensions(...dims: string[]): this {
-    this._query.dimensions = dims
-    return this
+    this._query.dimensions = dims;
+    return this;
   }
 
   measures(...measures: string[]): this {
-    this._query.measures = measures
-    return this
+    this._query.measures = measures;
+    return this;
   }
 
   filter(field: string, operator: Operator, value: unknown): this {
-    if (!this._query.filters) this._query.filters = []
-    this._query.filters.push({ field, operator, value })
-    return this
+    if (!this._query.filters) this._query.filters = [];
+    this._query.filters.push({ field, operator, value });
+    return this;
   }
 
   where(filters: Filter[]): this {
-    this._query.filters = filters
-    return this
+    this._query.filters = filters;
+    return this;
   }
 
   timeRange(field: string, start?: Date | string, end?: Date | string, granularity?: Granularity): this {
-    this._query.timeRange = { field, start, end, granularity }
-    return this
+    this._query.timeRange = { field, start, end, granularity };
+    return this;
   }
 
   last(duration: string, field: string = 'date'): this {
-    this._query.timeRange = { field, start: `-${duration}` }
-    return this
+    this._query.timeRange = { field, start: `-${duration}` };
+    return this;
   }
 
   sort(field: string, direction: SortDirection = 'desc'): this {
-    if (!this._query.sort) this._query.sort = []
-    this._query.sort.push({ field, direction })
-    return this
+    if (!this._query.sort) this._query.sort = [];
+    this._query.sort.push({ field, direction });
+    return this;
   }
 
   limit(n: number): this {
-    this._query.limit = n
-    return this
+    this._query.limit = n;
+    return this;
   }
 
   offset(n: number): this {
-    this._query.offset = n
-    return this
+    this._query.offset = n;
+    return this;
   }
 
   tags(...tags: string[]): this {
-    this._query.tags = tags
-    return this
+    this._query.tags = tags;
+    return this;
   }
 
   owner(owner: string): this {
-    this._query.owner = owner
-    return this
+    this._query.owner = owner;
+    return this;
   }
 
   build(): Query {
-    return { ...this._query }
+    return { ...this._query };
   }
 }
 
@@ -525,7 +524,7 @@ export const MrrOverview = query('mrr_overview', 'revenue_events')
   .measures('mrr', 'newMrr', 'expansionMrr', 'contractionMrr', 'churnedMrr', 'netNewMrr')
   .last('12m')
   .sort('month', 'asc')
-  .build()
+  .build();
 
 /**
  * ARR by segment query
@@ -536,7 +535,7 @@ export const ArrBySegment = query('arr_by_segment', 'revenue_events')
   .measures('arr', 'customers', 'arpu')
   .last('1m')
   .sort('arr', 'desc')
-  .build()
+  .build();
 
 /**
  * Customer cohort retention query
@@ -547,7 +546,7 @@ export const CohortRetention = query('cohort_retention', 'customer_events')
   .measures('customers', 'mrr')
   .last('12m')
   .sort('cohort', 'asc')
-  .build()
+  .build();
 
 /**
  * Unit economics query
@@ -558,7 +557,7 @@ export const UnitEconomics = query('unit_economics', 'financial_events')
   .measures('cac', 'ltv', 'ltvCacRatio', 'arpu', 'customerChurnRate')
   .last('12m')
   .sort('month', 'asc')
-  .build()
+  .build();
 
 /**
  * Revenue by channel query
@@ -569,7 +568,7 @@ export const RevenueByChannel = query('revenue_by_channel', 'revenue_events')
   .measures('mrr', 'newCustomers', 'cac')
   .last('3m')
   .sort('mrr', 'desc')
-  .build()
+  .build();
 
 /**
  * Growth metrics query
@@ -580,7 +579,7 @@ export const GrowthMetrics = query('growth_metrics', 'financial_events')
   .measures('mrr', 'netNewMrr', 'quickRatio', 'nrr', 'magicNumber')
   .last('12m')
   .sort('month', 'asc')
-  .build()
+  .build();
 
 // =============================================================================
 // View Builder
@@ -590,48 +589,48 @@ export const GrowthMetrics = query('growth_metrics', 'financial_events')
  * Create a view from a query
  */
 export function view(name: string, queryDef: Query): ViewBuilder {
-  return new ViewBuilder(name, queryDef)
+  return new ViewBuilder(name, queryDef);
 }
 
 /**
  * Fluent view builder
  */
 export class ViewBuilder {
-  private _view: View
+  private _view: View;
 
   constructor(name: string, queryDef: Query) {
-    this._view = { name, query: queryDef }
+    this._view = { name, query: queryDef };
   }
 
   describe(description: string): this {
-    this._view.description = description
-    return this
+    this._view.description = description;
+    return this;
   }
 
   materialize(refreshInterval?: string, retention?: string): this {
-    this._view.materialized = true
-    this._view.refreshInterval = refreshInterval
-    this._view.retention = retention
-    return this
+    this._view.materialized = true;
+    this._view.refreshInterval = refreshInterval;
+    this._view.retention = retention;
+    return this;
   }
 
   public(): this {
-    this._view.public = true
-    return this
+    this._view.public = true;
+    return this;
   }
 
   owner(owner: string): this {
-    this._view.owner = owner
-    return this
+    this._view.owner = owner;
+    return this;
   }
 
   tags(...tags: string[]): this {
-    this._view.tags = tags
-    return this
+    this._view.tags = tags;
+    return this;
   }
 
   build(): View {
-    return { ...this._view }
+    return { ...this._view };
   }
 }
 
@@ -643,26 +642,26 @@ export class ViewBuilder {
  * Create a dashboard
  */
 export function dashboard(name: string): DashboardBuilder {
-  return new DashboardBuilder(name)
+  return new DashboardBuilder(name);
 }
 
 /**
  * Fluent dashboard builder
  */
 export class DashboardBuilder {
-  private _dashboard: Dashboard
+  private _dashboard: Dashboard;
 
   constructor(name: string) {
-    this._dashboard = { name, views: [] }
+    this._dashboard = { name, views: [] };
   }
 
   describe(description: string): this {
-    this._dashboard.description = description
-    return this
+    this._dashboard.description = description;
+    return this;
   }
 
   add(viewDef: View, options?: { x?: number; y?: number; width?: number; height?: number; visualization?: Visualization }): this {
-    this._dashboard.views.push(viewDef)
+    this._dashboard.views.push(viewDef);
     if (options && this._dashboard.layout) {
       this._dashboard.layout.items.push({
         viewName: viewDef.name,
@@ -671,33 +670,33 @@ export class DashboardBuilder {
         width: options.width || 1,
         height: options.height || 1,
         visualization: options.visualization,
-      })
+      });
     }
-    return this
+    return this;
   }
 
   layout(columns: number, rows: number): this {
-    this._dashboard.layout = { columns, rows, items: [] }
-    return this
+    this._dashboard.layout = { columns, rows, items: [] };
+    return this;
   }
 
   refresh(interval: string): this {
-    this._dashboard.refreshInterval = interval
-    return this
+    this._dashboard.refreshInterval = interval;
+    return this;
   }
 
   owner(owner: string): this {
-    this._dashboard.owner = owner
-    return this
+    this._dashboard.owner = owner;
+    return this;
   }
 
   tags(...tags: string[]): this {
-    this._dashboard.tags = tags
-    return this
+    this._dashboard.tags = tags;
+    return this;
   }
 
   build(): Dashboard {
-    return { ...this._dashboard }
+    return { ...this._dashboard };
   }
 }
 
@@ -718,7 +717,7 @@ export const ExecutiveDashboard = dashboard('executive')
   .add(view('cohorts', CohortRetention).build(), { x: 0, y: 2, width: 4, height: 1, visualization: 'cohort' })
   .refresh('5m')
   .tags('executive', 'saas', 'metrics')
-  .build()
+  .build();
 
 // =============================================================================
 // Query Execution Types (Interface with ai-database)
@@ -727,41 +726,41 @@ export const ExecutiveDashboard = dashboard('executive')
 /**
  * Query result row
  */
-export type QueryRow = Record<string, unknown>
+export type QueryRow = Record<string, unknown>;
 
 /**
  * Query result
  */
 export interface QueryResult {
-  query: Query
-  rows: QueryRow[]
-  rowCount: number
-  executionTimeMs: number
-  cached?: boolean
-  metadata?: Record<string, unknown>
+  query: Query;
+  rows: QueryRow[];
+  rowCount: number;
+  executionTimeMs: number;
+  cached?: boolean;
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Query executor interface (implemented by ai-database)
  */
 export interface QueryExecutor {
-  execute(query: Query): Promise<QueryResult>
-  explain(query: Query): Promise<string>
-  validate(query: Query): Promise<{ valid: boolean; errors?: string[] }>
+  execute(query: Query): Promise<QueryResult>;
+  explain(query: Query): Promise<string>;
+  validate(query: Query): Promise<{ valid: boolean; errors?: string[] }>;
 }
 
 /**
  * Streaming query result
  */
 export interface StreamingQueryResult {
-  query: Query
-  stream: AsyncIterable<QueryRow>
-  cancel: () => void
+  query: Query;
+  stream: AsyncIterable<QueryRow>;
+  cancel: () => void;
 }
 
 /**
  * Streaming query executor interface
  */
 export interface StreamingQueryExecutor extends QueryExecutor {
-  stream(query: Query): StreamingQueryResult
+  stream(query: Query): StreamingQueryResult;
 }

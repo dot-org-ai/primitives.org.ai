@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Campaign
@@ -227,7 +227,7 @@ export const Campaign: Noun = {
     'goalReached',
     'budgetExceeded',
   ],
-}
+};
 
 // =============================================================================
 // Audience
@@ -371,33 +371,10 @@ export const Audience: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'segment',
-    'export',
-    'import',
-    'refresh',
-    'merge',
-    'duplicate',
-    'archive',
-    'analyze',
-  ],
+  actions: ['create', 'update', 'delete', 'segment', 'export', 'import', 'refresh', 'merge', 'duplicate', 'archive', 'analyze'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'segmented',
-    'exported',
-    'imported',
-    'refreshed',
-    'merged',
-    'archived',
-    'sizeChanged',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'segmented', 'exported', 'imported', 'refreshed', 'merged', 'archived', 'sizeChanged'],
+};
 
 // =============================================================================
 // EmailTemplate
@@ -548,34 +525,10 @@ export const EmailTemplate: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'duplicate',
-    'preview',
-    'test',
-    'send',
-    'schedule',
-    'archive',
-    'restore',
-    'export',
-    'import',
-  ],
+  actions: ['create', 'update', 'delete', 'duplicate', 'preview', 'test', 'send', 'schedule', 'archive', 'restore', 'export', 'import'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'duplicated',
-    'previewed',
-    'tested',
-    'sent',
-    'scheduled',
-    'archived',
-    'restored',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'duplicated', 'previewed', 'tested', 'sent', 'scheduled', 'archived', 'restored'],
+};
 
 // =============================================================================
 // LandingPage
@@ -788,34 +741,10 @@ export const LandingPage: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'publish',
-    'unpublish',
-    'duplicate',
-    'preview',
-    'test',
-    'archive',
-    'restore',
-    'optimize',
-    'export',
-  ],
+  actions: ['create', 'update', 'delete', 'publish', 'unpublish', 'duplicate', 'preview', 'test', 'archive', 'restore', 'optimize', 'export'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'published',
-    'unpublished',
-    'duplicated',
-    'previewed',
-    'visited',
-    'converted',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'published', 'unpublished', 'duplicated', 'previewed', 'visited', 'converted', 'archived'],
+};
 
 // =============================================================================
 // FormSubmission
@@ -998,32 +927,10 @@ export const FormSubmission: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'qualify',
-    'contact',
-    'convert',
-    'assign',
-    'markSpam',
-    'markNotSpam',
-    'export',
-    'merge',
-  ],
+  actions: ['create', 'update', 'delete', 'qualify', 'contact', 'convert', 'assign', 'markSpam', 'markNotSpam', 'export', 'merge'],
 
-  events: [
-    'submitted',
-    'updated',
-    'deleted',
-    'qualified',
-    'contacted',
-    'converted',
-    'assigned',
-    'markedSpam',
-    'exported',
-  ],
-}
+  events: ['submitted', 'updated', 'deleted', 'qualified', 'contacted', 'converted', 'assigned', 'markedSpam', 'exported'],
+};
 
 // =============================================================================
 // SocialPost
@@ -1196,35 +1103,10 @@ export const SocialPost: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'schedule',
-    'publish',
-    'cancel',
-    'reschedule',
-    'boost',
-    'preview',
-    'analyze',
-    'export',
-  ],
+  actions: ['create', 'update', 'delete', 'schedule', 'publish', 'cancel', 'reschedule', 'boost', 'preview', 'analyze', 'export'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'scheduled',
-    'published',
-    'failed',
-    'canceled',
-    'rescheduled',
-    'boosted',
-    'liked',
-    'commented',
-    'shared',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'scheduled', 'published', 'failed', 'canceled', 'rescheduled', 'boosted', 'liked', 'commented', 'shared'],
+};
 
 // =============================================================================
 // AdCreative
@@ -1458,35 +1340,10 @@ export const AdCreative: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'preview',
-    'submit',
-    'approve',
-    'reject',
-    'activate',
-    'pause',
-    'duplicate',
-    'archive',
-    'test',
-    'export',
-  ],
+  actions: ['create', 'update', 'delete', 'preview', 'submit', 'approve', 'reject', 'activate', 'pause', 'duplicate', 'archive', 'test', 'export'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'submitted',
-    'approved',
-    'rejected',
-    'activated',
-    'paused',
-    'duplicated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'submitted', 'approved', 'rejected', 'activated', 'paused', 'duplicated', 'archived'],
+};
 
 // =============================================================================
 // UTMLink
@@ -1663,32 +1520,10 @@ export const UTMLink: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'shorten',
-    'copy',
-    'share',
-    'test',
-    'archive',
-    'expire',
-    'renew',
-    'export',
-  ],
+  actions: ['create', 'update', 'delete', 'shorten', 'copy', 'share', 'test', 'archive', 'expire', 'renew', 'export'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'shortened',
-    'clicked',
-    'converted',
-    'archived',
-    'expired',
-    'renewed',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'shortened', 'clicked', 'converted', 'archived', 'expired', 'renewed'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1706,7 +1541,7 @@ export const MarketingEntities = {
   SocialPost,
   AdCreative,
   UTMLink,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1715,4 +1550,4 @@ export const MarketingCategories = {
   core: ['Campaign', 'Audience'],
   content: ['EmailTemplate', 'LandingPage', 'SocialPost', 'AdCreative'],
   tracking: ['UTMLink', 'FormSubmission'],
-} as const
+} as const;

@@ -67,21 +67,13 @@ export type {
   ApprovalStatus,
   NotificationOptions,
   CommunicationChannel,
-} from './types.js'
+} from './types.js';
 
 // Agent creation and management
-export { Agent } from './agent.js'
+export { Agent } from './agent.js';
 
 // Role definitions
-export {
-  Role,
-  Roles,
-  hasPermission,
-  hasSkill,
-  getPermissions,
-  getSkills,
-  mergeRoles,
-} from './role.js'
+export { Role, Roles, hasPermission, hasSkill, getPermissions, getSkills, mergeRoles } from './role.js';
 
 // Team collaboration
 export {
@@ -93,7 +85,7 @@ export {
   getTeamSkills,
   teamHasSkill,
   findBestMemberForTask,
-} from './team.js'
+} from './team.js';
 
 // Goals and objectives
 export {
@@ -106,19 +98,10 @@ export {
   getGoalsDueSoon,
   getGoalsByStatus,
   getTimeRemaining,
-} from './goals.js'
+} from './goals.js';
 
 // Action primitives
-export {
-  do,
-  doAction,
-  ask,
-  decide,
-  approve,
-  generate,
-  is,
-  notify,
-} from './actions.js'
+export { do, doAction, ask, decide, approve, generate, is, notify } from './actions.js';
 
 // Metrics and performance tracking
 export {
@@ -132,4 +115,4 @@ export {
   type OKRsCollection,
   createKeyResult,
   updateKeyResultStatus,
-} from './metrics.js'
+} from './metrics.js';

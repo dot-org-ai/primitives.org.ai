@@ -7,16 +7,7 @@
  * @module site
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Site - Web Presence
@@ -25,12 +16,12 @@ import type {
 /**
  * Site type.
  */
-export type SiteType = 'marketing' | 'docs' | 'commerce' | 'community' | 'portal' | 'landing' | 'custom'
+export type SiteType = 'marketing' | 'docs' | 'commerce' | 'community' | 'portal' | 'landing' | 'custom';
 
 /**
  * Site status.
  */
-export type SiteStatus = 'development' | 'staging' | 'live' | 'maintenance' | 'archived'
+export type SiteStatus = 'development' | 'staging' | 'live' | 'maintenance' | 'archived';
 
 /**
  * Web presence for content and commerce.
@@ -60,117 +51,117 @@ export type SiteStatus = 'development' | 'staging' | 'live' | 'maintenance' | 'a
  */
 export interface Site {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Site name */
-  name: string
+  name: string;
 
   /** Site type */
-  type: SiteType
+  type: SiteType;
 
   /** Current status */
-  status: SiteStatus
+  status: SiteStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Primary URL */
-  url?: string
+  url?: string;
 
   /** Primary domain */
-  domain?: string
+  domain?: string;
 
   /** Additional domains */
-  aliases?: string[]
+  aliases?: string[];
 
   /** SEO configuration */
   seo?: {
-    title?: string
-    description?: string
-    keywords?: string[]
-    ogImage?: string
-    twitterCard?: 'summary' | 'summary_large_image'
-    robots?: string
-    canonical?: string
-  }
+    title?: string;
+    description?: string;
+    keywords?: string[];
+    ogImage?: string;
+    twitterCard?: 'summary' | 'summary_large_image';
+    robots?: string;
+    canonical?: string;
+  };
 
   /** Analytics configuration */
   analytics?: {
-    googleAnalytics?: string
-    plausible?: boolean
-    custom?: Record<string, unknown>
-  }
+    googleAnalytics?: string;
+    plausible?: boolean;
+    custom?: Record<string, unknown>;
+  };
 
   /** Navigation structure */
   navigation?: Array<{
-    label: string
-    href: string
-    children?: Array<{ label: string; href: string }>
-  }>
+    label: string;
+    href: string;
+    children?: Array<{ label: string; href: string }>;
+  }>;
 
   /** Footer configuration */
   footer?: {
     links?: Array<{
-      heading: string
-      items: Array<{ label: string; href: string }>
-    }>
-    copyright?: string
-    social?: Record<string, string>
-  }
+      heading: string;
+      items: Array<{ label: string; href: string }>;
+    }>;
+    copyright?: string;
+    social?: Record<string, string>;
+  };
 
   /** Theme configuration */
   theme?: {
-    primaryColor?: string
-    secondaryColor?: string
-    fontFamily?: string
-    darkMode?: boolean
-    customCss?: string
-  }
+    primaryColor?: string;
+    secondaryColor?: string;
+    fontFamily?: string;
+    darkMode?: boolean;
+    customCss?: string;
+  };
 
   /** Features enabled */
   features?: {
-    blog?: boolean
-    search?: boolean
-    i18n?: boolean
-    comments?: boolean
-    newsletter?: boolean
-  }
+    blog?: boolean;
+    search?: boolean;
+    i18n?: boolean;
+    comments?: boolean;
+    newsletter?: boolean;
+  };
 
   /** Localization */
-  locales?: string[]
-  defaultLocale?: string
+  locales?: string[];
+  defaultLocale?: string;
 
   /** Related blog ID */
-  blogId?: string
+  blogId?: string;
 
   /** Related product ID */
-  productId?: string
+  productId?: string;
 
   /** Owner business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Metrics */
   metrics?: {
-    pageviews?: number
-    visitors?: number
-    bounceRate?: number
-  }
+    pageviews?: number;
+    visitors?: number;
+    bounceRate?: number;
+  };
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 
   /** Last published timestamp */
-  publishedAt?: Date
+  publishedAt?: Date;
 }
 
-export type SiteInput = Input<Site>
-export type SiteOutput = Output<Site>
+export type SiteInput = Input<Site>;
+export type SiteOutput = Output<Site>;
 
 // =============================================================================
 // Blog - Content Publication
@@ -179,7 +170,7 @@ export type SiteOutput = Output<Site>
 /**
  * Blog status.
  */
-export type BlogStatus = 'draft' | 'active' | 'paused' | 'archived'
+export type BlogStatus = 'draft' | 'active' | 'paused' | 'archived';
 
 /**
  * Publication for content and updates.
@@ -203,78 +194,78 @@ export type BlogStatus = 'draft' | 'active' | 'paused' | 'archived'
  */
 export interface Blog {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Blog name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: BlogStatus
+  status: BlogStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Blog URL */
-  url?: string
+  url?: string;
 
   /** RSS feed URL */
-  feedUrl?: string
+  feedUrl?: string;
 
   /** Categories */
-  categories?: string[]
+  categories?: string[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Default author ID */
-  defaultAuthorId?: string
+  defaultAuthorId?: string;
 
   /** SEO configuration */
   seo?: {
-    title?: string
-    description?: string
-    ogImage?: string
-  }
+    title?: string;
+    description?: string;
+    ogImage?: string;
+  };
 
   /** Comments configuration */
   comments?: {
-    enabled: boolean
-    moderated?: boolean
-    provider?: 'native' | 'disqus' | 'giscus'
-  }
+    enabled: boolean;
+    moderated?: boolean;
+    provider?: 'native' | 'disqus' | 'giscus';
+  };
 
   /** Newsletter integration */
   newsletter?: {
-    enabled: boolean
-    provider?: string
-    listId?: string
-  }
+    enabled: boolean;
+    provider?: string;
+    listId?: string;
+  };
 
   /** Metrics */
   metrics?: {
-    posts?: number
-    views?: number
-    subscribers?: number
-  }
+    posts?: number;
+    views?: number;
+    subscribers?: number;
+  };
 
   /** Related site ID */
-  siteId?: string
+  siteId?: string;
 
   /** Owner business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BlogInput = Input<Blog>
-export type BlogOutput = Output<Blog>
+export type BlogInput = Input<Blog>;
+export type BlogOutput = Output<Blog>;
 
 // =============================================================================
 // Post - Blog Article
@@ -283,95 +274,95 @@ export type BlogOutput = Output<Blog>
 /**
  * Post status.
  */
-export type PostStatus = 'draft' | 'scheduled' | 'published' | 'archived'
+export type PostStatus = 'draft' | 'scheduled' | 'published' | 'archived';
 
 /**
  * Blog post/article.
  */
 export interface Post {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Blog ID */
-  blogId: string
+  blogId: string;
 
   /** Post title */
-  title: string
+  title: string;
 
   /** URL slug */
-  slug: string
+  slug: string;
 
   /** Current status */
-  status: PostStatus
+  status: PostStatus;
 
   /** Post excerpt/summary */
-  excerpt?: string
+  excerpt?: string;
 
   /** Post content (markdown/html) */
-  content: string
+  content: string;
 
   /** Content format */
-  contentFormat?: 'markdown' | 'html' | 'mdx'
+  contentFormat?: 'markdown' | 'html' | 'mdx';
 
   /** Featured image */
-  featuredImage?: string
+  featuredImage?: string;
 
   /** Author ID */
-  authorId: string
+  authorId: string;
 
   /** Co-author IDs */
-  coAuthorIds?: string[]
+  coAuthorIds?: string[];
 
   /** Category */
-  category?: string
+  category?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** SEO overrides */
   seo?: {
-    title?: string
-    description?: string
-    ogImage?: string
-    canonical?: string
-  }
+    title?: string;
+    description?: string;
+    ogImage?: string;
+    canonical?: string;
+  };
 
   /** Reading time (minutes) */
-  readingTime?: number
+  readingTime?: number;
 
   /** Word count */
-  wordCount?: number
+  wordCount?: number;
 
   /** Scheduled publish date */
-  scheduledAt?: Date
+  scheduledAt?: Date;
 
   /** Published date */
-  publishedAt?: Date
+  publishedAt?: Date;
 
   /** View count */
-  views?: number
+  views?: number;
 
   /** Likes/reactions */
-  likes?: number
+  likes?: number;
 
   /** Comment count */
-  comments?: number
+  comments?: number;
 
   /** Related post IDs */
-  relatedPosts?: string[]
+  relatedPosts?: string[];
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PostInput = Input<Post>
-export type PostOutput = Output<Post>
+export type PostInput = Input<Post>;
+export type PostOutput = Output<Post>;
 
 // =============================================================================
 // Directory - Curated Collection
@@ -380,24 +371,24 @@ export type PostOutput = Output<Post>
 /**
  * Directory type.
  */
-export type DirectoryType = 'resources' | 'tools' | 'people' | 'companies' | 'jobs' | 'events' | 'custom'
+export type DirectoryType = 'resources' | 'tools' | 'people' | 'companies' | 'jobs' | 'events' | 'custom';
 
 /**
  * Directory status.
  */
-export type DirectoryStatus = 'draft' | 'active' | 'paused' | 'archived'
+export type DirectoryStatus = 'draft' | 'active' | 'paused' | 'archived';
 
 /**
  * Directory category.
  */
 export interface DirectoryCategory {
-  id: string
-  name: string
-  slug: string
-  description?: string
-  icon?: string
-  parentId?: string
-  itemCount?: number
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  icon?: string;
+  parentId?: string;
+  itemCount?: number;
 }
 
 /**
@@ -426,86 +417,86 @@ export interface DirectoryCategory {
  */
 export interface Directory {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Directory name */
-  name: string
+  name: string;
 
   /** Directory type */
-  type: DirectoryType
+  type: DirectoryType;
 
   /** Current status */
-  status: DirectoryStatus
+  status: DirectoryStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Directory URL */
-  url?: string
+  url?: string;
 
   /** Categories */
-  categories?: DirectoryCategory[]
+  categories?: DirectoryCategory[];
 
   /** Filter options */
   filters?: Array<{
-    name: string
-    type: 'select' | 'multi-select' | 'range' | 'boolean'
-    options?: string[]
-  }>
+    name: string;
+    type: 'select' | 'multi-select' | 'range' | 'boolean';
+    options?: string[];
+  }>;
 
   /** Sort options */
   sortOptions?: Array<{
-    label: string
-    value: string
-  }>
+    label: string;
+    value: string;
+  }>;
 
   /** Submission settings */
   submissions?: {
-    enabled: boolean
-    moderated?: boolean
-    requireAuth?: boolean
+    enabled: boolean;
+    moderated?: boolean;
+    requireAuth?: boolean;
     fields?: Array<{
-      name: string
-      type: string
-      required?: boolean
-    }>
-  }
+      name: string;
+      type: string;
+      required?: boolean;
+    }>;
+  };
 
   /** Featuring/promotion */
-  featured?: string[]
+  featured?: string[];
 
   /** SEO configuration */
   seo?: {
-    title?: string
-    description?: string
-    ogImage?: string
-  }
+    title?: string;
+    description?: string;
+    ogImage?: string;
+  };
 
   /** Metrics */
   metrics?: {
-    items?: number
-    views?: number
-    submissions?: number
-  }
+    items?: number;
+    views?: number;
+    submissions?: number;
+  };
 
   /** Related site ID */
-  siteId?: string
+  siteId?: string;
 
   /** Owner business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DirectoryInput = Input<Directory>
-export type DirectoryOutput = Output<Directory>
+export type DirectoryInput = Input<Directory>;
+export type DirectoryOutput = Output<Directory>;
 
 // =============================================================================
 // Directory Item
@@ -514,81 +505,81 @@ export type DirectoryOutput = Output<Directory>
 /**
  * Directory item status.
  */
-export type DirectoryItemStatus = 'pending' | 'approved' | 'rejected' | 'featured' | 'archived'
+export type DirectoryItemStatus = 'pending' | 'approved' | 'rejected' | 'featured' | 'archived';
 
 /**
  * Item in a directory.
  */
 export interface DirectoryItem {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Directory ID */
-  directoryId: string
+  directoryId: string;
 
   /** Item name */
-  name: string
+  name: string;
 
   /** URL slug */
-  slug: string
+  slug: string;
 
   /** Current status */
-  status: DirectoryItemStatus
+  status: DirectoryItemStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Website URL */
-  url?: string
+  url?: string;
 
   /** Logo/image */
-  image?: string
+  image?: string;
 
   /** Category ID */
-  categoryId?: string
+  categoryId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom attributes */
-  attributes?: Record<string, unknown>
+  attributes?: Record<string, unknown>;
 
   /** Pricing info */
   pricing?: {
-    type: 'free' | 'paid' | 'freemium' | 'open-source'
-    startingPrice?: number
-  }
+    type: 'free' | 'paid' | 'freemium' | 'open-source';
+    startingPrice?: number;
+  };
 
   /** Submitter ID */
-  submitterId?: string
+  submitterId?: string;
 
   /** View count */
-  views?: number
+  views?: number;
 
   /** Click count (to URL) */
-  clicks?: number
+  clicks?: number;
 
   /** Upvotes */
-  upvotes?: number
+  upvotes?: number;
 
   /** Featured until */
-  featuredUntil?: Date
+  featuredUntil?: Date;
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 
   /** Approved timestamp */
-  approvedAt?: Date
+  approvedAt?: Date;
 }
 
-export type DirectoryItemInput = Input<DirectoryItem>
-export type DirectoryItemOutput = Output<DirectoryItem>
+export type DirectoryItemInput = Input<DirectoryItem>;
+export type DirectoryItemOutput = Output<DirectoryItem>;
 
 // =============================================================================
 // Actions Interfaces
@@ -596,141 +587,141 @@ export type DirectoryItemOutput = Output<DirectoryItem>
 
 export interface SiteActions extends CRUDResource<Site, SiteInput> {
   /** Publish site */
-  publish: Action<{ id: string }, Site>
+  publish: Action<{ id: string }, Site>;
 
   /** Unpublish site */
-  unpublish: Action<{ id: string }, Site>
+  unpublish: Action<{ id: string }, Site>;
 
   /** Enter maintenance mode */
-  enterMaintenance: Action<{ id: string; message?: string }, Site>
+  enterMaintenance: Action<{ id: string; message?: string }, Site>;
 
   /** Exit maintenance mode */
-  exitMaintenance: Action<{ id: string }, Site>
+  exitMaintenance: Action<{ id: string }, Site>;
 
   /** Add domain alias */
-  addAlias: Action<{ id: string; domain: string }, Site>
+  addAlias: Action<{ id: string; domain: string }, Site>;
 
   /** Remove domain alias */
-  removeAlias: Action<{ id: string; domain: string }, Site>
+  removeAlias: Action<{ id: string; domain: string }, Site>;
 
   /** Verify domain */
-  verifyDomain: Action<{ id: string; domain: string }, { verified: boolean; records?: unknown[] }>
+  verifyDomain: Action<{ id: string; domain: string }, { verified: boolean; records?: unknown[] }>;
 
   /** Get analytics */
-  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, SiteAnalytics>
+  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, SiteAnalytics>;
 
   /** Purge cache */
-  purgeCache: Action<{ id: string; paths?: string[] }, void>
+  purgeCache: Action<{ id: string; paths?: string[] }, void>;
 }
 
 export interface BlogActions extends CRUDResource<Blog, BlogInput> {
   /** Get posts */
-  getPosts: Action<{ id: string } & ListParams, PaginatedResult<Post>>
+  getPosts: Action<{ id: string } & ListParams, PaginatedResult<Post>>;
 
   /** Get authors */
-  getAuthors: Action<{ id: string }, BlogAuthor[]>
+  getAuthors: Action<{ id: string }, BlogAuthor[]>;
 
   /** Add author */
-  addAuthor: Action<{ id: string; authorId: string; role?: string }, BlogAuthor>
+  addAuthor: Action<{ id: string; authorId: string; role?: string }, BlogAuthor>;
 
   /** Remove author */
-  removeAuthor: Action<{ id: string; authorId: string }, void>
+  removeAuthor: Action<{ id: string; authorId: string }, void>;
 
   /** Get categories */
-  getCategories: Action<{ id: string }, string[]>
+  getCategories: Action<{ id: string }, string[]>;
 
   /** Add category */
-  addCategory: Action<{ id: string; category: string }, Blog>
+  addCategory: Action<{ id: string; category: string }, Blog>;
 
   /** Remove category */
-  removeCategory: Action<{ id: string; category: string }, Blog>
+  removeCategory: Action<{ id: string; category: string }, Blog>;
 
   /** Get analytics */
-  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, BlogAnalytics>
+  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, BlogAnalytics>;
 
   /** Import posts */
-  import: Action<{ id: string; source: string; data: unknown }, { imported: number }>
+  import: Action<{ id: string; source: string; data: unknown }, { imported: number }>;
 }
 
 export interface PostActions extends CRUDResource<Post, PostInput> {
   /** Publish post */
-  publish: Action<{ id: string }, Post>
+  publish: Action<{ id: string }, Post>;
 
   /** Unpublish post */
-  unpublish: Action<{ id: string }, Post>
+  unpublish: Action<{ id: string }, Post>;
 
   /** Schedule post */
-  schedule: Action<{ id: string; publishAt: Date }, Post>
+  schedule: Action<{ id: string; publishAt: Date }, Post>;
 
   /** Archive post */
-  archive: Action<{ id: string }, Post>
+  archive: Action<{ id: string }, Post>;
 
   /** Duplicate post */
-  duplicate: Action<{ id: string }, Post>
+  duplicate: Action<{ id: string }, Post>;
 
   /** Get comments */
-  getComments: Action<{ id: string } & ListParams, PaginatedResult<PostComment>>
+  getComments: Action<{ id: string } & ListParams, PaginatedResult<PostComment>>;
 
   /** Add comment */
-  addComment: Action<{ postId: string; authorId: string; content: string; parentId?: string }, PostComment>
+  addComment: Action<{ postId: string; authorId: string; content: string; parentId?: string }, PostComment>;
 
   /** Like post */
-  like: Action<{ id: string; userId: string }, Post>
+  like: Action<{ id: string; userId: string }, Post>;
 
   /** Unlike post */
-  unlike: Action<{ id: string; userId: string }, Post>
+  unlike: Action<{ id: string; userId: string }, Post>;
 }
 
 export interface DirectoryActions extends CRUDResource<Directory, DirectoryInput> {
   /** Get items */
-  getItems: Action<{ id: string } & ListParams & { categoryId?: string; tags?: string[] }, PaginatedResult<DirectoryItem>>
+  getItems: Action<{ id: string } & ListParams & { categoryId?: string; tags?: string[] }, PaginatedResult<DirectoryItem>>;
 
   /** Get featured items */
-  getFeatured: Action<{ id: string }, DirectoryItem[]>
+  getFeatured: Action<{ id: string }, DirectoryItem[]>;
 
   /** Add category */
-  addCategory: Action<{ id: string; category: DirectoryCategory }, Directory>
+  addCategory: Action<{ id: string; category: DirectoryCategory }, Directory>;
 
   /** Update category */
-  updateCategory: Action<{ id: string; categoryId: string; category: Partial<DirectoryCategory> }, Directory>
+  updateCategory: Action<{ id: string; categoryId: string; category: Partial<DirectoryCategory> }, Directory>;
 
   /** Remove category */
-  removeCategory: Action<{ id: string; categoryId: string }, Directory>
+  removeCategory: Action<{ id: string; categoryId: string }, Directory>;
 
   /** Get submissions */
-  getSubmissions: Action<{ id: string } & ListParams, PaginatedResult<DirectoryItem>>
+  getSubmissions: Action<{ id: string } & ListParams, PaginatedResult<DirectoryItem>>;
 
   /** Get analytics */
-  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, DirectoryAnalytics>
+  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, DirectoryAnalytics>;
 }
 
 export interface DirectoryItemActions extends CRUDResource<DirectoryItem, DirectoryItemInput> {
   /** Submit item */
-  submit: Action<{ directoryId: string; item: DirectoryItemInput }, DirectoryItem>
+  submit: Action<{ directoryId: string; item: DirectoryItemInput }, DirectoryItem>;
 
   /** Approve item */
-  approve: Action<{ id: string }, DirectoryItem>
+  approve: Action<{ id: string }, DirectoryItem>;
 
   /** Reject item */
-  reject: Action<{ id: string; reason: string }, DirectoryItem>
+  reject: Action<{ id: string; reason: string }, DirectoryItem>;
 
   /** Feature item */
-  feature: Action<{ id: string; until?: Date }, DirectoryItem>
+  feature: Action<{ id: string; until?: Date }, DirectoryItem>;
 
   /** Unfeature item */
-  unfeature: Action<{ id: string }, DirectoryItem>
+  unfeature: Action<{ id: string }, DirectoryItem>;
 
   /** Archive item */
-  archive: Action<{ id: string }, DirectoryItem>
+  archive: Action<{ id: string }, DirectoryItem>;
 
   /** Upvote item */
-  upvote: Action<{ id: string; userId: string }, DirectoryItem>
+  upvote: Action<{ id: string; userId: string }, DirectoryItem>;
 
   /** Remove upvote */
-  removeUpvote: Action<{ id: string; userId: string }, DirectoryItem>
+  removeUpvote: Action<{ id: string; userId: string }, DirectoryItem>;
 
   /** Record click */
-  recordClick: Action<{ id: string }, void>
+  recordClick: Action<{ id: string }, void>;
 }
 
 // =============================================================================
@@ -738,70 +729,70 @@ export interface DirectoryItemActions extends CRUDResource<DirectoryItem, Direct
 // =============================================================================
 
 export interface SiteAnalytics {
-  siteId: string
-  period: { from: Date; to: Date }
-  pageviews: number
-  visitors: number
-  uniqueVisitors: number
-  bounceRate: number
-  avgSessionDuration: number
-  topPages: Array<{ path: string; views: number }>
-  topReferrers: Array<{ referrer: string; visits: number }>
-  byCountry: Record<string, number>
-  byDevice: Record<string, number>
-  byBrowser: Record<string, number>
+  siteId: string;
+  period: { from: Date; to: Date };
+  pageviews: number;
+  visitors: number;
+  uniqueVisitors: number;
+  bounceRate: number;
+  avgSessionDuration: number;
+  topPages: Array<{ path: string; views: number }>;
+  topReferrers: Array<{ referrer: string; visits: number }>;
+  byCountry: Record<string, number>;
+  byDevice: Record<string, number>;
+  byBrowser: Record<string, number>;
 }
 
 export interface BlogAuthor {
-  id: string
-  name: string
-  email?: string
-  bio?: string
-  avatar?: string
-  role?: 'admin' | 'editor' | 'author' | 'contributor'
-  postCount?: number
-  social?: Record<string, string>
+  id: string;
+  name: string;
+  email?: string;
+  bio?: string;
+  avatar?: string;
+  role?: 'admin' | 'editor' | 'author' | 'contributor';
+  postCount?: number;
+  social?: Record<string, string>;
 }
 
 export interface BlogAnalytics {
-  blogId: string
-  period: { from: Date; to: Date }
-  posts: number
-  views: number
-  subscribers: number
-  avgReadTime: number
-  topPosts: Array<{ postId: string; title: string; views: number }>
-  byCategory: Record<string, number>
+  blogId: string;
+  period: { from: Date; to: Date };
+  posts: number;
+  views: number;
+  subscribers: number;
+  avgReadTime: number;
+  topPosts: Array<{ postId: string; title: string; views: number }>;
+  byCategory: Record<string, number>;
   growth: {
-    views: number
-    subscribers: number
-  }
+    views: number;
+    subscribers: number;
+  };
 }
 
 export interface PostComment {
-  id: string
-  postId: string
-  authorId: string
-  authorName?: string
-  authorAvatar?: string
-  content: string
-  parentId?: string
-  status: 'pending' | 'approved' | 'spam' | 'deleted'
-  likes?: number
-  createdAt: Date
-  updatedAt: Date
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName?: string;
+  authorAvatar?: string;
+  content: string;
+  parentId?: string;
+  status: 'pending' | 'approved' | 'spam' | 'deleted';
+  likes?: number;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface DirectoryAnalytics {
-  directoryId: string
-  period: { from: Date; to: Date }
-  items: number
-  views: number
-  clicks: number
-  submissions: number
-  approvalRate: number
-  topItems: Array<{ itemId: string; name: string; views: number }>
-  byCategory: Record<string, number>
+  directoryId: string;
+  period: { from: Date; to: Date };
+  items: number;
+  views: number;
+  clicks: number;
+  submissions: number;
+  approvalRate: number;
+  topItems: Array<{ itemId: string; name: string; views: number }>;
+  byCategory: Record<string, number>;
 }
 
 // =============================================================================
@@ -809,60 +800,60 @@ export interface DirectoryAnalytics {
 // =============================================================================
 
 export interface SiteEvents {
-  created: BaseEvent<'site.created', Site>
-  updated: BaseEvent<'site.updated', Site>
-  deleted: BaseEvent<'site.deleted', { id: string }>
-  published: BaseEvent<'site.published', Site>
-  unpublished: BaseEvent<'site.unpublished', { id: string }>
-  maintenance_started: BaseEvent<'site.maintenance_started', { id: string; message?: string }>
-  maintenance_ended: BaseEvent<'site.maintenance_ended', { id: string }>
-  domain_added: BaseEvent<'site.domain_added', { siteId: string; domain: string }>
-  domain_removed: BaseEvent<'site.domain_removed', { siteId: string; domain: string }>
-  domain_verified: BaseEvent<'site.domain_verified', { siteId: string; domain: string }>
+  created: BaseEvent<'site.created', Site>;
+  updated: BaseEvent<'site.updated', Site>;
+  deleted: BaseEvent<'site.deleted', { id: string }>;
+  published: BaseEvent<'site.published', Site>;
+  unpublished: BaseEvent<'site.unpublished', { id: string }>;
+  maintenance_started: BaseEvent<'site.maintenance_started', { id: string; message?: string }>;
+  maintenance_ended: BaseEvent<'site.maintenance_ended', { id: string }>;
+  domain_added: BaseEvent<'site.domain_added', { siteId: string; domain: string }>;
+  domain_removed: BaseEvent<'site.domain_removed', { siteId: string; domain: string }>;
+  domain_verified: BaseEvent<'site.domain_verified', { siteId: string; domain: string }>;
 }
 
 export interface BlogEvents {
-  created: BaseEvent<'blog.created', Blog>
-  updated: BaseEvent<'blog.updated', Blog>
-  deleted: BaseEvent<'blog.deleted', { id: string }>
-  author_added: BaseEvent<'blog.author_added', { blogId: string; authorId: string }>
-  author_removed: BaseEvent<'blog.author_removed', { blogId: string; authorId: string }>
-  category_added: BaseEvent<'blog.category_added', { blogId: string; category: string }>
-  category_removed: BaseEvent<'blog.category_removed', { blogId: string; category: string }>
+  created: BaseEvent<'blog.created', Blog>;
+  updated: BaseEvent<'blog.updated', Blog>;
+  deleted: BaseEvent<'blog.deleted', { id: string }>;
+  author_added: BaseEvent<'blog.author_added', { blogId: string; authorId: string }>;
+  author_removed: BaseEvent<'blog.author_removed', { blogId: string; authorId: string }>;
+  category_added: BaseEvent<'blog.category_added', { blogId: string; category: string }>;
+  category_removed: BaseEvent<'blog.category_removed', { blogId: string; category: string }>;
 }
 
 export interface PostEvents {
-  created: BaseEvent<'post.created', Post>
-  updated: BaseEvent<'post.updated', Post>
-  deleted: BaseEvent<'post.deleted', { id: string }>
-  published: BaseEvent<'post.published', Post>
-  unpublished: BaseEvent<'post.unpublished', { id: string }>
-  scheduled: BaseEvent<'post.scheduled', { postId: string; publishAt: Date }>
-  archived: BaseEvent<'post.archived', { id: string }>
-  commented: BaseEvent<'post.commented', PostComment>
-  liked: BaseEvent<'post.liked', { postId: string; userId: string }>
-  unliked: BaseEvent<'post.unliked', { postId: string; userId: string }>
+  created: BaseEvent<'post.created', Post>;
+  updated: BaseEvent<'post.updated', Post>;
+  deleted: BaseEvent<'post.deleted', { id: string }>;
+  published: BaseEvent<'post.published', Post>;
+  unpublished: BaseEvent<'post.unpublished', { id: string }>;
+  scheduled: BaseEvent<'post.scheduled', { postId: string; publishAt: Date }>;
+  archived: BaseEvent<'post.archived', { id: string }>;
+  commented: BaseEvent<'post.commented', PostComment>;
+  liked: BaseEvent<'post.liked', { postId: string; userId: string }>;
+  unliked: BaseEvent<'post.unliked', { postId: string; userId: string }>;
 }
 
 export interface DirectoryEvents {
-  created: BaseEvent<'directory.created', Directory>
-  updated: BaseEvent<'directory.updated', Directory>
-  deleted: BaseEvent<'directory.deleted', { id: string }>
-  category_added: BaseEvent<'directory.category_added', { directoryId: string; category: DirectoryCategory }>
-  category_removed: BaseEvent<'directory.category_removed', { directoryId: string; categoryId: string }>
+  created: BaseEvent<'directory.created', Directory>;
+  updated: BaseEvent<'directory.updated', Directory>;
+  deleted: BaseEvent<'directory.deleted', { id: string }>;
+  category_added: BaseEvent<'directory.category_added', { directoryId: string; category: DirectoryCategory }>;
+  category_removed: BaseEvent<'directory.category_removed', { directoryId: string; categoryId: string }>;
 }
 
 export interface DirectoryItemEvents {
-  created: BaseEvent<'directory_item.created', DirectoryItem>
-  updated: BaseEvent<'directory_item.updated', DirectoryItem>
-  deleted: BaseEvent<'directory_item.deleted', { id: string }>
-  submitted: BaseEvent<'directory_item.submitted', DirectoryItem>
-  approved: BaseEvent<'directory_item.approved', DirectoryItem>
-  rejected: BaseEvent<'directory_item.rejected', { itemId: string; reason: string }>
-  featured: BaseEvent<'directory_item.featured', { itemId: string; until?: Date }>
-  unfeatured: BaseEvent<'directory_item.unfeatured', { itemId: string }>
-  upvoted: BaseEvent<'directory_item.upvoted', { itemId: string; userId: string }>
-  clicked: BaseEvent<'directory_item.clicked', { itemId: string }>
+  created: BaseEvent<'directory_item.created', DirectoryItem>;
+  updated: BaseEvent<'directory_item.updated', DirectoryItem>;
+  deleted: BaseEvent<'directory_item.deleted', { id: string }>;
+  submitted: BaseEvent<'directory_item.submitted', DirectoryItem>;
+  approved: BaseEvent<'directory_item.approved', DirectoryItem>;
+  rejected: BaseEvent<'directory_item.rejected', { itemId: string; reason: string }>;
+  featured: BaseEvent<'directory_item.featured', { itemId: string; until?: Date }>;
+  unfeatured: BaseEvent<'directory_item.unfeatured', { itemId: string }>;
+  upvoted: BaseEvent<'directory_item.upvoted', { itemId: string; userId: string }>;
+  clicked: BaseEvent<'directory_item.clicked', { itemId: string }>;
 }
 
 // =============================================================================
@@ -870,36 +861,21 @@ export interface DirectoryItemEvents {
 // =============================================================================
 
 export interface SiteResource extends SiteActions {
-  on: <K extends keyof SiteEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SiteEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SiteEvents, TProxy = unknown>(event: K, handler: EventHandler<SiteEvents[K], TProxy>) => () => void;
 }
 
 export interface BlogResource extends BlogActions {
-  on: <K extends keyof BlogEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<BlogEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof BlogEvents, TProxy = unknown>(event: K, handler: EventHandler<BlogEvents[K], TProxy>) => () => void;
 }
 
 export interface PostResource extends PostActions {
-  on: <K extends keyof PostEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PostEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PostEvents, TProxy = unknown>(event: K, handler: EventHandler<PostEvents[K], TProxy>) => () => void;
 }
 
 export interface DirectoryResource extends DirectoryActions {
-  on: <K extends keyof DirectoryEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<DirectoryEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof DirectoryEvents, TProxy = unknown>(event: K, handler: EventHandler<DirectoryEvents[K], TProxy>) => () => void;
 }
 
 export interface DirectoryItemResource extends DirectoryItemActions {
-  on: <K extends keyof DirectoryItemEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<DirectoryItemEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof DirectoryItemEvents, TProxy = unknown>(event: K, handler: EventHandler<DirectoryItemEvents[K], TProxy>) => () => void;
 }

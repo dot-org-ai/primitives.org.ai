@@ -7,106 +7,237 @@
  * @packageDocumentation
  */
 
-import { Verbs, type Noun, type Verb, type TypeMeta } from './types.js'
+import { Verbs, type Noun, type Verb, type TypeMeta } from './types.js';
 
 // =============================================================================
 // Internal Helpers
 // =============================================================================
 
 function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1)
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function preserveCase(original: string, replacement: string): string {
   if (original[0] === original[0]?.toUpperCase()) {
-    return capitalize(replacement)
+    return capitalize(replacement);
   }
-  return replacement
+  return replacement;
 }
 
 function isVowel(char: string | undefined): boolean {
-  return char ? 'aeiou'.includes(char.toLowerCase()) : false
+  return char ? 'aeiou'.includes(char.toLowerCase()) : false;
 }
 
 function splitCamelCase(s: string): string[] {
-  return s.replace(/([a-z])([A-Z])/g, '$1 $2').split(' ')
+  return s.replace(/([a-z])([A-Z])/g, '$1 $2').split(' ');
 }
 
 /** Check if we should double the final consonant (CVC pattern) */
 function shouldDoubleConsonant(verb: string): boolean {
-  if (verb.length < 2) return false
-  const last = verb[verb.length - 1]!
-  const secondLast = verb[verb.length - 2]!
+  if (verb.length < 2) return false;
+  const last = verb[verb.length - 1]!;
+  const secondLast = verb[verb.length - 2]!;
   // Don't double w, x, y
-  if ('wxy'.includes(last)) return false
+  if ('wxy'.includes(last)) return false;
   // Must end in consonant preceded by vowel
-  if (isVowel(last) || !isVowel(secondLast)) return false
+  if (isVowel(last) || !isVowel(secondLast)) return false;
   // Common verbs that double the final consonant
-  const doublingVerbs = ['submit', 'commit', 'permit', 'omit', 'admit', 'emit', 'transmit', 'refer', 'prefer', 'defer', 'occur', 'recur', 'begin', 'stop', 'drop', 'shop', 'plan', 'scan', 'ban', 'run', 'gun', 'stun', 'cut', 'shut', 'hit', 'sit', 'fit', 'spit', 'quit', 'knit', 'get', 'set', 'pet', 'wet', 'bet', 'let', 'put', 'drag', 'brag', 'flag', 'tag', 'bag', 'nag', 'wag', 'hug', 'bug', 'mug', 'tug', 'rub', 'scrub', 'grab', 'stab', 'rob', 'sob', 'throb', 'nod', 'prod', 'plod', 'plot', 'rot', 'blot', 'spot', 'knot', 'trot', 'chat', 'pat', 'bat', 'mat', 'rat', 'slap', 'clap', 'flap', 'tap', 'wrap', 'snap', 'trap', 'cap', 'map', 'nap', 'zap', 'tip', 'sip', 'dip', 'rip', 'zip', 'slip', 'trip', 'drip', 'chip', 'clip', 'flip', 'grip', 'ship', 'skip', 'whip', 'strip', 'equip', 'hop', 'pop', 'mop', 'cop', 'chop', 'crop', 'prop', 'flop', 'swim', 'trim', 'slim', 'skim', 'dim', 'rim', 'brim', 'grim', 'hem', 'stem', 'jam', 'cram', 'ram', 'slam', 'dam', 'ham', 'scam', 'spam', 'tram', 'hum', 'drum', 'strum', 'sum', 'gum', 'chum', 'plum']
+  const doublingVerbs = [
+    'submit',
+    'commit',
+    'permit',
+    'omit',
+    'admit',
+    'emit',
+    'transmit',
+    'refer',
+    'prefer',
+    'defer',
+    'occur',
+    'recur',
+    'begin',
+    'stop',
+    'drop',
+    'shop',
+    'plan',
+    'scan',
+    'ban',
+    'run',
+    'gun',
+    'stun',
+    'cut',
+    'shut',
+    'hit',
+    'sit',
+    'fit',
+    'spit',
+    'quit',
+    'knit',
+    'get',
+    'set',
+    'pet',
+    'wet',
+    'bet',
+    'let',
+    'put',
+    'drag',
+    'brag',
+    'flag',
+    'tag',
+    'bag',
+    'nag',
+    'wag',
+    'hug',
+    'bug',
+    'mug',
+    'tug',
+    'rub',
+    'scrub',
+    'grab',
+    'stab',
+    'rob',
+    'sob',
+    'throb',
+    'nod',
+    'prod',
+    'plod',
+    'plot',
+    'rot',
+    'blot',
+    'spot',
+    'knot',
+    'trot',
+    'chat',
+    'pat',
+    'bat',
+    'mat',
+    'rat',
+    'slap',
+    'clap',
+    'flap',
+    'tap',
+    'wrap',
+    'snap',
+    'trap',
+    'cap',
+    'map',
+    'nap',
+    'zap',
+    'tip',
+    'sip',
+    'dip',
+    'rip',
+    'zip',
+    'slip',
+    'trip',
+    'drip',
+    'chip',
+    'clip',
+    'flip',
+    'grip',
+    'ship',
+    'skip',
+    'whip',
+    'strip',
+    'equip',
+    'hop',
+    'pop',
+    'mop',
+    'cop',
+    'chop',
+    'crop',
+    'prop',
+    'flop',
+    'swim',
+    'trim',
+    'slim',
+    'skim',
+    'dim',
+    'rim',
+    'brim',
+    'grim',
+    'hem',
+    'stem',
+    'jam',
+    'cram',
+    'ram',
+    'slam',
+    'dam',
+    'ham',
+    'scam',
+    'spam',
+    'tram',
+    'hum',
+    'drum',
+    'strum',
+    'sum',
+    'gum',
+    'chum',
+    'plum',
+  ];
   // Short words (3 letters) almost always double
-  if (verb.length <= 3) return true
+  if (verb.length <= 3) return true;
   // Check if verb matches any known doubling pattern
-  return doublingVerbs.some(v => verb === v || verb.endsWith(v))
+  return doublingVerbs.some((v) => verb === v || verb.endsWith(v));
 }
 
 /** Convert verb to past participle (create → created, publish → published) */
 function toPastParticiple(verb: string): string {
-  if (verb.endsWith('e')) return verb + 'd'
+  if (verb.endsWith('e')) return verb + 'd';
   if (verb.endsWith('y') && !isVowel(verb[verb.length - 2])) {
-    return verb.slice(0, -1) + 'ied'
+    return verb.slice(0, -1) + 'ied';
   }
   if (shouldDoubleConsonant(verb)) {
-    return verb + verb[verb.length - 1] + 'ed'
+    return verb + verb[verb.length - 1] + 'ed';
   }
-  return verb + 'ed'
+  return verb + 'ed';
 }
 
 /** Convert verb to actor noun (create → creator, publish → publisher) */
 function toActor(verb: string): string {
-  if (verb.endsWith('e')) return verb + 'r'
+  if (verb.endsWith('e')) return verb + 'r';
   if (verb.endsWith('y') && !isVowel(verb[verb.length - 2])) {
-    return verb.slice(0, -1) + 'ier'
+    return verb.slice(0, -1) + 'ier';
   }
   if (shouldDoubleConsonant(verb)) {
-    return verb + verb[verb.length - 1] + 'er'
+    return verb + verb[verb.length - 1] + 'er';
   }
-  return verb + 'er'
+  return verb + 'er';
 }
 
 /** Convert verb to present 3rd person (create → creates, publish → publishes) */
 function toPresent(verb: string): string {
   if (verb.endsWith('y') && !isVowel(verb[verb.length - 2])) {
-    return verb.slice(0, -1) + 'ies'
+    return verb.slice(0, -1) + 'ies';
   }
-  if (verb.endsWith('s') || verb.endsWith('x') || verb.endsWith('z') ||
-      verb.endsWith('ch') || verb.endsWith('sh')) {
-    return verb + 'es'
+  if (verb.endsWith('s') || verb.endsWith('x') || verb.endsWith('z') || verb.endsWith('ch') || verb.endsWith('sh')) {
+    return verb + 'es';
   }
-  return verb + 's'
+  return verb + 's';
 }
 
 /** Convert verb to gerund (create → creating, publish → publishing) */
 function toGerund(verb: string): string {
-  if (verb.endsWith('ie')) return verb.slice(0, -2) + 'ying'
-  if (verb.endsWith('e') && !verb.endsWith('ee')) return verb.slice(0, -1) + 'ing'
+  if (verb.endsWith('ie')) return verb.slice(0, -2) + 'ying';
+  if (verb.endsWith('e') && !verb.endsWith('ee')) return verb.slice(0, -1) + 'ing';
   if (shouldDoubleConsonant(verb)) {
-    return verb + verb[verb.length - 1] + 'ing'
+    return verb + verb[verb.length - 1] + 'ing';
   }
-  return verb + 'ing'
+  return verb + 'ing';
 }
 
 /** Convert verb to result noun (create → creation, publish → publication) */
 function toResult(verb: string): string {
   // Common -ate → -ation
-  if (verb.endsWith('ate')) return verb.slice(0, -1) + 'ion'
+  if (verb.endsWith('ate')) return verb.slice(0, -1) + 'ion';
   // Common -ify → -ification
-  if (verb.endsWith('ify')) return verb.slice(0, -1) + 'ication'
+  if (verb.endsWith('ify')) return verb.slice(0, -1) + 'ication';
   // Common -ize → -ization
-  if (verb.endsWith('ize')) return verb.slice(0, -1) + 'ation'
+  if (verb.endsWith('ize')) return verb.slice(0, -1) + 'ation';
   // Common -e → -ion (but not always correct)
-  if (verb.endsWith('e')) return verb.slice(0, -1) + 'ion'
+  if (verb.endsWith('e')) return verb.slice(0, -1) + 'ion';
   // Default: just add -ion
-  return verb + 'ion'
+  return verb + 'ion';
 }
 
 // =============================================================================
@@ -135,11 +266,11 @@ function toResult(verb: string): string {
 export function conjugate(action: string): Verb {
   // Check if it's a known verb first
   if (action in Verbs) {
-    return Verbs[action as keyof typeof Verbs]
+    return Verbs[action as keyof typeof Verbs];
   }
 
-  const base = action.toLowerCase()
-  const pastParticiple = toPastParticiple(base)
+  const base = action.toLowerCase();
+  const pastParticiple = toPastParticiple(base);
 
   return {
     action: base,
@@ -153,7 +284,7 @@ export function conjugate(action: string): Verb {
       in: `${pastParticiple}In`,
       for: `${pastParticiple}For`,
     },
-  }
+  };
 }
 
 /**
@@ -168,7 +299,7 @@ export function conjugate(action: string): Verb {
  * ```
  */
 export function pluralize(singular: string): string {
-  const lower = singular.toLowerCase()
+  const lower = singular.toLowerCase();
 
   // Irregular plurals
   const irregulars: Record<string, string> = {
@@ -195,32 +326,31 @@ export function pluralize(singular: string): string {
     medium: 'media',
     criterion: 'criteria',
     phenomenon: 'phenomena',
-  }
+  };
 
   if (irregulars[lower]) {
-    return preserveCase(singular, irregulars[lower])
+    return preserveCase(singular, irregulars[lower]);
   }
 
   // Rules for regular plurals
   if (lower.endsWith('y') && !isVowel(lower[lower.length - 2])) {
-    return singular.slice(0, -1) + 'ies'
+    return singular.slice(0, -1) + 'ies';
   }
   // Words ending in z that double: quiz → quizzes, fez → fezzes
   if (lower.endsWith('z') && !lower.endsWith('zz')) {
-    return singular + 'zes'
+    return singular + 'zes';
   }
-  if (lower.endsWith('s') || lower.endsWith('x') || lower.endsWith('zz') ||
-      lower.endsWith('ch') || lower.endsWith('sh')) {
-    return singular + 'es'
+  if (lower.endsWith('s') || lower.endsWith('x') || lower.endsWith('zz') || lower.endsWith('ch') || lower.endsWith('sh')) {
+    return singular + 'es';
   }
   if (lower.endsWith('f')) {
-    return singular.slice(0, -1) + 'ves'
+    return singular.slice(0, -1) + 'ves';
   }
   if (lower.endsWith('fe')) {
-    return singular.slice(0, -2) + 'ves'
+    return singular.slice(0, -2) + 'ves';
   }
 
-  return singular + 's'
+  return singular + 's';
 }
 
 /**
@@ -234,7 +364,7 @@ export function pluralize(singular: string): string {
  * ```
  */
 export function singularize(plural: string): string {
-  const lower = plural.toLowerCase()
+  const lower = plural.toLowerCase();
 
   // Irregular singulars
   const irregulars: Record<string, string> = {
@@ -261,30 +391,30 @@ export function singularize(plural: string): string {
     media: 'medium',
     criteria: 'criterion',
     phenomena: 'phenomenon',
-  }
+  };
 
   if (irregulars[lower]) {
-    return preserveCase(plural, irregulars[lower])
+    return preserveCase(plural, irregulars[lower]);
   }
 
   // Rules for regular singulars
   if (lower.endsWith('ies')) {
-    return plural.slice(0, -3) + 'y'
+    return plural.slice(0, -3) + 'y';
   }
   if (lower.endsWith('ves')) {
-    return plural.slice(0, -3) + 'f'
+    return plural.slice(0, -3) + 'f';
   }
-  if (lower.endsWith('es') && (
-    lower.endsWith('sses') || lower.endsWith('xes') || lower.endsWith('zes') ||
-    lower.endsWith('ches') || lower.endsWith('shes')
-  )) {
-    return plural.slice(0, -2)
+  if (
+    lower.endsWith('es') &&
+    (lower.endsWith('sses') || lower.endsWith('xes') || lower.endsWith('zes') || lower.endsWith('ches') || lower.endsWith('shes'))
+  ) {
+    return plural.slice(0, -2);
   }
   if (lower.endsWith('s') && !lower.endsWith('ss')) {
-    return plural.slice(0, -1)
+    return plural.slice(0, -1);
   }
 
-  return plural
+  return plural;
 }
 
 /**
@@ -300,16 +430,20 @@ export function singularize(plural: string): string {
  * ```
  */
 export function inferNoun(typeName: string): Noun {
-  const words = splitCamelCase(typeName)
-  const singular = words.join(' ').toLowerCase()
-  const plural = words.slice(0, -1).concat(pluralize(words[words.length - 1]!)).join(' ').toLowerCase()
+  const words = splitCamelCase(typeName);
+  const singular = words.join(' ').toLowerCase();
+  const plural = words
+    .slice(0, -1)
+    .concat(pluralize(words[words.length - 1]!))
+    .join(' ')
+    .toLowerCase();
 
   return {
     singular,
     plural,
     actions: ['create', 'update', 'delete'],
     events: ['created', 'updated', 'deleted'],
-  }
+  };
 }
 
 /**
@@ -327,9 +461,9 @@ export function inferNoun(typeName: string): Noun {
  * ```
  */
 export function createTypeMeta(typeName: string): TypeMeta {
-  const noun = inferNoun(typeName)
-  const slug = noun.singular.replace(/\s+/g, '-')
-  const slugPlural = noun.plural.replace(/\s+/g, '-')
+  const noun = inferNoun(typeName);
+  const slug = noun.singular.replace(/\s+/g, '-');
+  const slugPlural = noun.plural.replace(/\s+/g, '-');
 
   return {
     name: typeName,
@@ -349,22 +483,22 @@ export function createTypeMeta(typeName: string): TypeMeta {
     created: `${typeName}.created`,
     updated: `${typeName}.updated`,
     deleted: `${typeName}.deleted`,
-  }
+  };
 }
 
 /** Cache of TypeMeta by type name */
-const typeMetaCache = new Map<string, TypeMeta>()
+const typeMetaCache = new Map<string, TypeMeta>();
 
 /**
  * Get or create TypeMeta for a type name (cached)
  */
 export function getTypeMeta(typeName: string): TypeMeta {
-  let meta = typeMetaCache.get(typeName)
+  let meta = typeMetaCache.get(typeName);
   if (!meta) {
-    meta = createTypeMeta(typeName)
-    typeMetaCache.set(typeName, meta)
+    meta = createTypeMeta(typeName);
+    typeMetaCache.set(typeName, meta);
   }
-  return meta
+  return meta;
 }
 
 /**
@@ -384,7 +518,7 @@ export function getTypeMeta(typeName: string): TypeMeta {
  * ```
  */
 export function Type(name: string): TypeMeta {
-  return getTypeMeta(name)
+  return getTypeMeta(name);
 }
 
 /**
@@ -400,5 +534,5 @@ export function Type(name: string): TypeMeta {
  * ```
  */
 export function getVerbFields(action: keyof typeof Verbs): Record<string, string> {
-  return Verbs[action]?.reverse ?? {}
+  return Verbs[action]?.reverse ?? {};
 }

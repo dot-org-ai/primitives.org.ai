@@ -31,15 +31,10 @@
  * @packageDocumentation
  */
 
-import {
-  AIPromise,
-  createAITemplateFunction,
-  parseTemplateWithDependencies,
-  isAIPromise,
-} from './ai-promise.js'
-import { generateObject, generateText } from './generate.js'
-import type { SimpleSchema } from './schema.js'
-import type { HumanChannel } from './types.js'
+import { AIPromise, createAITemplateFunction, parseTemplateWithDependencies, isAIPromise } from './ai-promise.js';
+import { generateObject, generateText } from './generate.js';
+import type { SimpleSchema } from './schema.js';
+import type { HumanChannel } from './types.js';
 
 // ============================================================================
 // Types
@@ -57,25 +52,25 @@ export type GenerateType =
   | 'slides'
   | 'boolean'
   | 'summary'
-  | 'extract'
+  | 'extract';
 
 export interface GenerateOptions {
   /** Model to use */
-  model?: string
+  model?: string;
   /** System prompt */
-  system?: string
+  system?: string;
   /** Temperature (0-2) */
-  temperature?: number
+  temperature?: number;
   /** Max tokens */
-  maxTokens?: number
+  maxTokens?: number;
   /** Schema for JSON output */
-  schema?: SimpleSchema
+  schema?: SimpleSchema;
   /** Language for code generation */
-  language?: string
+  language?: string;
   /** Format for diagrams */
-  format?: 'mermaid' | 'svg' | 'ascii'
+  format?: 'mermaid' | 'svg' | 'ascii';
   /** Number of slides for presentations */
-  slides?: number
+  slides?: number;
 }
 
 // ============================================================================
@@ -85,52 +80,55 @@ export interface GenerateOptions {
 /**
  * Core generate primitive - all other functions use this under the hood
  */
-export async function generate(
-  type: GenerateType,
-  prompt: string,
-  options?: GenerateOptions
-): Promise<unknown> {
-  const { model = 'sonnet', schema, language, format, slides: slideCount, ...rest } = options || {}
+export async function generate(type: GenerateType, prompt: string, options?: GenerateOptions): Promise<unknown> {
+  const { model = 'sonnet', schema, language, format, slides: slideCount, ...rest } = options || {};
 
   switch (type) {
     case 'text':
     case 'markdown':
-      return generateTextContent(prompt, model, rest)
+      return generateTextContent(prompt, model, rest);
     case 'json':
-      return generateJsonContent(prompt, model, schema, rest)
+      return generateJsonContent(prompt, model, schema, rest);
     case 'code':
-      return generateCodeContent(prompt, model, language || 'typescript', rest)
+      return generateCodeContent(prompt, model, language || 'typescript', rest);
     case 'list':
-      return generateListContent(prompt, model, rest)
+      return generateListContent(prompt, model, rest);
     case 'lists':
-      return generateListsContent(prompt, model, rest)
+      return generateListsContent(prompt, model, rest);
     case 'boolean':
-      return generateBooleanContent(prompt, model, rest)
+      return generateBooleanContent(prompt, model, rest);
     case 'summary':
-      return generateSummaryContent(prompt, model, rest)
+      return generateSummaryContent(prompt, model, rest);
     case 'extract':
-      return generateExtractContent(prompt, model, schema, rest)
+      return generateExtractContent(prompt, model, schema, rest);
     case 'yaml':
-      return generateYamlContent(prompt, model, rest)
+      return generateYamlContent(prompt, model, rest);
     case 'diagram':
-      return generateDiagramContent(prompt, model, format || 'mermaid', rest)
+      return generateDiagramContent(prompt, model, format || 'mermaid', rest);
     case 'slides':
-      return generateSlidesContent(prompt, model, slideCount || 10, rest)
+      return generateSlidesContent(prompt, model, slideCount || 10, rest);
     default:
-      throw new Error(`Unknown generate type: ${type}`)
+      throw new Error(`Unknown generate type: ${type}`);
   }
 }
 
 // Helper functions
 async function generateTextContent(prompt: string, model: string, options: GenerateOptions): Promise<string> {
-  const result = await generateText({ model, prompt, system: options.system, temperature: options.temperature, maxTokens: options.maxTokens })
-  return result.text
+  const result = await generateText({ model, prompt, system: options.system, temperature: options.temperature, maxTokens: options.maxTokens });
+  return result.text;
 }
 
 async function generateJsonContent(prompt: string, model: string, schema: SimpleSchema | undefined, options: GenerateOptions): Promise<unknown> {
-  const effectiveSchema = schema || { result: 'The generated result' }
-  const result = await generateObject({ model, schema: effectiveSchema, prompt, system: options.system, temperature: options.temperature, maxTokens: options.maxTokens })
-  return result.object
+  const effectiveSchema = schema || { result: 'The generated result' };
+  const result = await generateObject({
+    model,
+    schema: effectiveSchema,
+    prompt,
+    system: options.system,
+    temperature: options.temperature,
+    maxTokens: options.maxTokens,
+  });
+  return result.object;
 }
 
 async function generateCodeContent(prompt: string, model: string, language: string, options: GenerateOptions): Promise<string> {
@@ -141,8 +139,8 @@ async function generateCodeContent(prompt: string, model: string, language: stri
     system: `You are an expert ${language} developer. Generate clean, well-documented code.`,
     temperature: options.temperature,
     maxTokens: options.maxTokens,
-  })
-  return (result.object as { code: string }).code
+  });
+  return (result.object as { code: string }).code;
 }
 
 async function generateListContent(prompt: string, model: string, options: GenerateOptions): Promise<string[]> {
@@ -153,8 +151,8 @@ async function generateListContent(prompt: string, model: string, options: Gener
     system: options.system || 'Generate a list of items based on the prompt.',
     temperature: options.temperature,
     maxTokens: options.maxTokens,
-  })
-  return (result.object as { items: string[] }).items
+  });
+  return (result.object as { items: string[] }).items;
 }
 
 async function generateListsContent(prompt: string, model: string, options: GenerateOptions): Promise<Record<string, string[]>> {
@@ -168,16 +166,16 @@ async function generateListsContent(prompt: string, model: string, options: Gene
     system: options.system || 'Generate multiple categorized lists. Determine appropriate categories based on the prompt.',
     temperature: options.temperature,
     maxTokens: options.maxTokens,
-  })
-  const obj = result.object as { categories: string[]; data: string }
+  });
+  const obj = result.object as { categories: string[]; data: string };
   try {
-    return JSON.parse(obj.data) as Record<string, string[]>
+    return JSON.parse(obj.data) as Record<string, string[]>;
   } catch {
-    const lists: Record<string, string[]> = {}
+    const lists: Record<string, string[]> = {};
     for (const cat of obj.categories || []) {
-      lists[cat] = []
+      lists[cat] = [];
     }
-    return lists
+    return lists;
   }
 }
 
@@ -189,8 +187,8 @@ async function generateBooleanContent(prompt: string, model: string, options: Ge
     system: options.system || 'Answer the question with true or false.',
     temperature: options.temperature ?? 0,
     maxTokens: options.maxTokens,
-  })
-  return (result.object as { answer: string }).answer === 'true'
+  });
+  return (result.object as { answer: string }).answer === 'true';
 }
 
 async function generateSummaryContent(prompt: string, model: string, options: GenerateOptions): Promise<string> {
@@ -201,12 +199,12 @@ async function generateSummaryContent(prompt: string, model: string, options: Ge
     system: options.system || 'Create a clear, concise summary.',
     temperature: options.temperature,
     maxTokens: options.maxTokens,
-  })
-  return (result.object as { summary: string }).summary
+  });
+  return (result.object as { summary: string }).summary;
 }
 
 async function generateExtractContent(prompt: string, model: string, schema: SimpleSchema | undefined, options: GenerateOptions): Promise<unknown[]> {
-  const effectiveSchema = schema || { items: ['Extracted items'] }
+  const effectiveSchema = schema || { items: ['Extracted items'] };
   const result = await generateObject({
     model,
     schema: effectiveSchema,
@@ -214,12 +212,12 @@ async function generateExtractContent(prompt: string, model: string, schema: Sim
     system: options.system || 'Extract the requested information.',
     temperature: options.temperature,
     maxTokens: options.maxTokens,
-  })
-  const obj = result.object as Record<string, unknown>
+  });
+  const obj = result.object as Record<string, unknown>;
   if ('items' in obj && Array.isArray(obj.items)) {
-    return obj.items
+    return obj.items;
   }
-  return Object.values(obj).flat() as unknown[]
+  return Object.values(obj).flat() as unknown[];
 }
 
 async function generateYamlContent(prompt: string, model: string, options: GenerateOptions): Promise<string> {
@@ -230,8 +228,8 @@ async function generateYamlContent(prompt: string, model: string, options: Gener
     system: options.system || 'Generate valid YAML content.',
     temperature: options.temperature,
     maxTokens: options.maxTokens,
-  })
-  return (result.object as { yaml: string }).yaml
+  });
+  return (result.object as { yaml: string }).yaml;
 }
 
 async function generateDiagramContent(prompt: string, model: string, format: string, options: GenerateOptions): Promise<string> {
@@ -242,8 +240,8 @@ async function generateDiagramContent(prompt: string, model: string, format: str
     system: options.system || `Generate ${format} diagram syntax.`,
     temperature: options.temperature,
     maxTokens: options.maxTokens,
-  })
-  return (result.object as { diagram: string }).diagram
+  });
+  return (result.object as { diagram: string }).diagram;
 }
 
 async function generateSlidesContent(prompt: string, model: string, slideCount: number, options: GenerateOptions): Promise<string> {
@@ -254,8 +252,8 @@ async function generateSlidesContent(prompt: string, model: string, slideCount: 
     system: options.system || 'Generate markdown slides in Slidev/Marp format.',
     temperature: options.temperature,
     maxTokens: options.maxTokens,
-  })
-  return (result.object as { slides: string }).slides
+  });
+  return (result.object as { slides: string }).slides;
 }
 
 // ============================================================================
@@ -279,7 +277,7 @@ async function generateSlidesContent(prompt: string, model: string, slideCount: 
  * const improved = ai`improve ${conclusion}`
  * ```
  */
-export const ai = createAITemplateFunction<unknown>('object')
+export const ai = createAITemplateFunction<unknown>('object');
 
 /**
  * Generate text content
@@ -289,7 +287,7 @@ export const ai = createAITemplateFunction<unknown>('object')
  * const post = await write`blog post about ${topic}`
  * ```
  */
-export const write = createAITemplateFunction<string>('text')
+export const write = createAITemplateFunction<string>('text');
 
 /**
  * Generate code
@@ -301,7 +299,7 @@ export const write = createAITemplateFunction<string>('text')
  */
 export const code = createAITemplateFunction<string>('text', {
   system: 'You are an expert programmer. Generate clean, well-documented code.',
-})
+});
 
 /**
  * Generate a list of items with .map() support
@@ -324,7 +322,7 @@ export const code = createAITemplateFunction<string>('text', {
  * }
  * ```
  */
-export const list = createAITemplateFunction<string[]>('list')
+export const list = createAITemplateFunction<string[]>('list');
 
 /**
  * Generate multiple named lists with dynamic schema
@@ -340,7 +338,7 @@ export const list = createAITemplateFunction<string[]>('list')
  * console.log(await summary)
  * ```
  */
-export const lists = createAITemplateFunction<Record<string, string[]>>('lists')
+export const lists = createAITemplateFunction<Record<string, string[]>>('lists');
 
 /**
  * Extract structured data with dynamic schema
@@ -354,7 +352,7 @@ export const lists = createAITemplateFunction<Record<string, string[]>>('lists')
  * const emails = await extract`email addresses from ${text}`
  * ```
  */
-export const extract = createAITemplateFunction<unknown[]>('extract')
+export const extract = createAITemplateFunction<unknown[]>('extract');
 
 /**
  * Summarize text
@@ -366,7 +364,7 @@ export const extract = createAITemplateFunction<unknown[]>('extract')
  */
 export const summarize = createAITemplateFunction<string>('text', {
   system: 'Create a clear, concise summary.',
-})
+});
 
 /**
  * Check if something is true/false
@@ -382,7 +380,7 @@ export const summarize = createAITemplateFunction<string>('text', {
  * if (await isValid) { ... }
  * ```
  */
-export const is = createAITemplateFunction<boolean>('boolean')
+export const is = createAITemplateFunction<boolean>('boolean');
 
 /**
  * Generate a diagram
@@ -394,7 +392,7 @@ export const is = createAITemplateFunction<boolean>('boolean')
  */
 export const diagram = createAITemplateFunction<string>('text', {
   system: 'Generate a Mermaid diagram.',
-})
+});
 
 /**
  * Generate presentation slides
@@ -406,17 +404,17 @@ export const diagram = createAITemplateFunction<string>('text', {
  */
 export const slides = createAITemplateFunction<string>('text', {
   system: 'Generate markdown slides in Slidev/Marp format.',
-})
+});
 
 /**
  * Generate an image
  */
-export const image = createAITemplateFunction<Buffer>('text')
+export const image = createAITemplateFunction<Buffer>('text');
 
 /**
  * Generate a video
  */
-export const video = createAITemplateFunction<Buffer>('text')
+export const video = createAITemplateFunction<Buffer>('text');
 
 // ============================================================================
 // Agentic Functions
@@ -430,41 +428,35 @@ export const video = createAITemplateFunction<Buffer>('text')
  * const { summary, actions } = await do`send welcome email to ${user}`
  * ```
  */
-function doImpl(
-  promptOrStrings: string | TemplateStringsArray,
-  ...args: unknown[]
-): AIPromise<{ summary: string; actions: string[] }> {
-  let prompt: string
-  let dependencies: { promise: AIPromise<unknown>; path: string[] }[] = []
+function doImpl(promptOrStrings: string | TemplateStringsArray, ...args: unknown[]): AIPromise<{ summary: string; actions: string[] }> {
+  let prompt: string;
+  let dependencies: { promise: AIPromise<unknown>; path: string[] }[] = [];
 
   if (Array.isArray(promptOrStrings) && 'raw' in promptOrStrings) {
-    const parsed = parseTemplateWithDependencies(promptOrStrings, ...args)
-    prompt = parsed.prompt
-    dependencies = parsed.dependencies
+    const parsed = parseTemplateWithDependencies(promptOrStrings, ...args);
+    prompt = parsed.prompt;
+    dependencies = parsed.dependencies;
   } else {
-    prompt = promptOrStrings as string
+    prompt = promptOrStrings as string;
   }
 
-  const promise = new AIPromise<{ summary: string; actions: string[] }>(
-    prompt,
-    {
-      type: 'object',
-      baseSchema: {
-        summary: 'Summary of what was done',
-        actions: ['List of actions taken'],
-      },
-      system: 'You are a task executor. Describe what actions you would take.',
-    }
-  )
+  const promise = new AIPromise<{ summary: string; actions: string[] }>(prompt, {
+    type: 'object',
+    baseSchema: {
+      summary: 'Summary of what was done',
+      actions: ['List of actions taken'],
+    },
+    system: 'You are a task executor. Describe what actions you would take.',
+  });
 
   for (const dep of dependencies) {
-    promise.addDependency(dep.promise, dep.path)
+    promise.addDependency(dep.promise, dep.path);
   }
 
-  return promise
+  return promise;
 }
 
-export { doImpl as do }
+export { doImpl as do };
 
 /**
  * Conduct research on a topic
@@ -476,7 +468,7 @@ export { doImpl as do }
  */
 export const research = createAITemplateFunction<{ summary: string; findings: string[]; sources: string[] }>('object', {
   system: 'You are a research analyst. Provide thorough research.',
-})
+});
 
 // ============================================================================
 // Web Functions
@@ -485,7 +477,7 @@ export const research = createAITemplateFunction<{ summary: string; findings: st
 /**
  * Read a URL and convert to markdown
  */
-export const read = createAITemplateFunction<string>('text')
+export const read = createAITemplateFunction<string>('text');
 
 /**
  * Browse a URL with browser automation
@@ -494,10 +486,10 @@ export async function browse(
   urlOrStrings: string | TemplateStringsArray,
   ...args: unknown[]
 ): Promise<{
-  do: (action: string) => Promise<void>
-  extract: (query: string) => Promise<unknown>
-  screenshot: () => Promise<Buffer>
-  close: () => Promise<void>
+  do: (action: string) => Promise<void>;
+  extract: (query: string) => Promise<unknown>;
+  screenshot: () => Promise<Buffer>;
+  close: () => Promise<void>;
 }> {
   // Placeholder - actual implementation would use Stagehand or Playwright
   return {
@@ -505,7 +497,7 @@ export async function browse(
     extract: async () => ({}),
     screenshot: async () => Buffer.from('screenshot'),
     close: async () => {},
-  }
+  };
 }
 
 // ============================================================================
@@ -520,49 +512,36 @@ export async function browse(
  * const winner = await decide`higher click-through rate`(headlineA, headlineB)
  * ```
  */
-export function decide(
-  criteriaOrStrings: string | TemplateStringsArray,
-  ...templateArgs: unknown[]
-): <T>(...options: T[]) => AIPromise<T> {
-  let criteria: string
+export function decide(criteriaOrStrings: string | TemplateStringsArray, ...templateArgs: unknown[]): <T>(...options: T[]) => AIPromise<T> {
+  let criteria: string;
 
   if (Array.isArray(criteriaOrStrings) && 'raw' in criteriaOrStrings) {
-    criteria = criteriaOrStrings.reduce(
-      (acc, str, i) => acc + str + (templateArgs[i] ?? ''),
-      ''
-    )
+    criteria = criteriaOrStrings.reduce((acc, str, i) => acc + str + (templateArgs[i] ?? ''), '');
   } else {
-    criteria = criteriaOrStrings as string
+    criteria = criteriaOrStrings as string;
   }
 
   return <T>(...options: T[]): AIPromise<T> => {
-    const optionDescriptions = options
-      .map((opt, i) => `Option ${i + 1}: ${JSON.stringify(opt)}`)
-      .join('\n')
+    const optionDescriptions = options.map((opt, i) => `Option ${i + 1}: ${JSON.stringify(opt)}`).join('\n');
 
-    const promise = new AIPromise<T>(
-      `Given these options:\n${optionDescriptions}\n\nChoose the best option based on: ${criteria}`,
-      {
-        type: 'object',
-        baseSchema: {
-          chosenIndex: 'The index (1-based) of the best option as a number',
-          reasoning: 'Brief explanation of why this option is best',
-        },
-      }
-    )
+    const promise = new AIPromise<T>(`Given these options:\n${optionDescriptions}\n\nChoose the best option based on: ${criteria}`, {
+      type: 'object',
+      baseSchema: {
+        chosenIndex: 'The index (1-based) of the best option as a number',
+        reasoning: 'Brief explanation of why this option is best',
+      },
+    });
 
     // Override resolve to return the actual option
-    const originalResolve = promise.resolve.bind(promise)
-    ;(promise as any).resolve = async () => {
-      const result = await originalResolve() as { chosenIndex: string | number }
-      const index = typeof result.chosenIndex === 'string'
-        ? parseInt(result.chosenIndex, 10)
-        : result.chosenIndex
-      return options[index - 1] as T
-    }
+    const originalResolve = promise.resolve.bind(promise);
+    (promise as any).resolve = async () => {
+      const result = (await originalResolve()) as { chosenIndex: string | number };
+      const index = typeof result.chosenIndex === 'string' ? parseInt(result.chosenIndex, 10) : result.chosenIndex;
+      return options[index - 1] as T;
+    };
 
-    return promise
-  }
+    return promise;
+  };
 }
 
 // ============================================================================
@@ -570,24 +549,24 @@ export function decide(
 // ============================================================================
 
 export interface HumanOptions extends GenerateOptions {
-  channel?: HumanChannel
-  assignee?: string
-  timeout?: number
-  webhook?: string
+  channel?: HumanChannel;
+  assignee?: string;
+  timeout?: number;
+  webhook?: string;
 }
 
 export interface HumanResult<T = unknown> {
-  pending: boolean
-  requestId: string
-  response?: T
-  respondedBy?: string
-  respondedAt?: Date
+  pending: boolean;
+  requestId: string;
+  response?: T;
+  respondedBy?: string;
+  respondedAt?: Date;
   artifacts?: {
-    slackBlocks?: unknown[]
-    emailHtml?: string
-    webComponent?: string
-    smsText?: string
-  }
+    slackBlocks?: unknown[];
+    emailHtml?: string;
+    webComponent?: string;
+    smsText?: string;
+  };
 }
 
 /**
@@ -595,18 +574,18 @@ export interface HumanResult<T = unknown> {
  */
 export const ask = createAITemplateFunction<HumanResult<string>>('object', {
   system: 'Generate content for human interaction.',
-})
+});
 
 /**
  * Request human approval
  */
 export const approve = createAITemplateFunction<HumanResult<{ approved: boolean; notes?: string }>>('object', {
   system: 'Generate an approval request.',
-})
+});
 
 /**
  * Request human review
  */
 export const review = createAITemplateFunction<HumanResult<{ rating?: number; feedback: string; approved?: boolean }>>('object', {
   system: 'Generate a review request.',
-})
+});

@@ -5,6 +5,7 @@ Primitives for building and orchestrating autonomous AI agents. Implements the `
 ## Overview
 
 Autonomous agents are AI Workers that can:
+
 - Execute tasks and make decisions autonomously
 - Work in teams with other agents and humans
 - Track goals and metrics (KPIs, OKRs)
@@ -20,14 +21,15 @@ pnpm add autonomous-agents
 ## Integration with digital-workers
 
 Autonomous agents implement the `Worker` interface from `digital-workers`, enabling them to:
+
 - Receive notifications, questions, and approval requests
 - Be targeted by Worker Actions in workflows
 - Communicate through configured contact channels
 
 ```typescript
-import { Agent } from 'autonomous-agents'
-import { registerWorkerActions, withWorkers } from 'digital-workers'
-import { Workflow } from 'ai-workflows'
+import { Agent } from 'autonomous-agents';
+import { registerWorkerActions, withWorkers } from 'digital-workers';
+import { Workflow } from 'ai-workflows';
 
 // Create an autonomous agent
 const codeReviewer = Agent({
@@ -42,26 +44,22 @@ const codeReviewer = Agent({
     api: { endpoint: 'https://api.internal/reviewer', auth: 'bearer' },
     webhook: { url: 'https://hooks.internal/code-review' },
   },
-})
+});
 
 // Use in workflows
-const workflow = Workflow($ => {
-  registerWorkerActions($)
-  const worker$ = withWorkers($)
+const workflow = Workflow(($) => {
+  registerWorkerActions($);
+  const worker$ = withWorkers($);
 
   $.on.PR.opened(async (pr) => {
     // Ask the AI agent to review
-    const review = await worker$.ask(
-      codeReviewer,
-      `Review PR #${pr.number}: ${pr.title}`,
-      { schema: { approved: 'boolean', comments: ['string'] } }
-    )
+    const review = await worker$.ask(codeReviewer, `Review PR #${pr.number}: ${pr.title}`, { schema: { approved: 'boolean', comments: ['string'] } });
 
     if (!review.approved) {
-      await worker$.notify(pr.author, `Code review needs changes: ${review.comments.join(', ')}`)
+      await worker$.notify(pr.author, `Code review needs changes: ${review.comments.join(', ')}`);
     }
-  })
-})
+  });
+});
 ```
 
 ## Creating Agents
@@ -69,31 +67,29 @@ const workflow = Workflow($ => {
 ### Basic Agent
 
 ```typescript
-import { Agent, Role } from 'autonomous-agents'
+import { Agent, Role } from 'autonomous-agents';
 
 const productManager = Role({
   name: 'Product Manager',
   description: 'Manages product strategy and roadmap',
   skills: ['product strategy', 'user research', 'roadmap planning'],
-})
+});
 
 const agent = Agent({
   name: 'ProductAgent',
   role: productManager,
   mode: 'autonomous',
-  goals: [
-    { id: 'g1', description: 'Define Q1 roadmap', target: '100%' }
-  ],
-})
+  goals: [{ id: 'g1', description: 'Define Q1 roadmap', target: '100%' }],
+});
 
 // Execute tasks
-const result = await agent.do('Create product brief for feature X')
+const result = await agent.do('Create product brief for feature X');
 
 // Make decisions
-const choice = await agent.decide(['A', 'B', 'C'], 'Which feature to prioritize?')
+const choice = await agent.decide(['A', 'B', 'C'], 'Which feature to prioritize?');
 
 // Ask questions
-const answer = await agent.ask('What are the top user complaints?')
+const answer = await agent.ask('What are the top user complaints?');
 ```
 
 ### Supervised Agent
@@ -112,7 +108,7 @@ const supervisedAgent = Agent({
   contacts: {
     slack: { workspace: 'company', channel: '#deployments' },
   },
-})
+});
 
 // This will request approval before executing
 const approval = await supervisedAgent.approve({
@@ -120,10 +116,10 @@ const approval = await supervisedAgent.approve({
   description: 'Deploy v2.0.0 to production',
   data: { version: '2.0.0', environment: 'production' },
   priority: 'high',
-})
+});
 
 if (approval.status === 'approved') {
-  await supervisedAgent.do('Deploy application', { version: '2.0.0' })
+  await supervisedAgent.do('Deploy application', { version: '2.0.0' });
 }
 ```
 
@@ -132,7 +128,7 @@ if (approval.status === 'approved') {
 Create teams of agents and humans:
 
 ```typescript
-import { Team, Agent, Role } from 'autonomous-agents'
+import { Team, Agent, Role } from 'autonomous-agents';
 
 const engineeringTeam = Team({
   name: 'Engineering',
@@ -151,16 +147,12 @@ const engineeringTeam = Team({
       type: 'agent',
     },
   ],
-  goals: [
-    { id: 'velocity', description: 'Increase velocity by 20%', target: '20%' },
-  ],
-  channels: [
-    { id: 'slack', type: 'slack', config: { channel: '#engineering' } },
-  ],
-})
+  goals: [{ id: 'velocity', description: 'Increase velocity by 20%', target: '20%' }],
+  channels: [{ id: 'slack', type: 'slack', config: { channel: '#engineering' } }],
+});
 
 // Find best team member for a task
-const reviewer = findBestMemberForTask(engineeringTeam, 'code review')
+const reviewer = findBestMemberForTask(engineeringTeam, 'code review');
 ```
 
 ## Goals and OKRs
@@ -168,7 +160,7 @@ const reviewer = findBestMemberForTask(engineeringTeam, 'code review')
 Track agent goals with KPIs and OKRs:
 
 ```typescript
-import { Goals, kpis, okrs } from 'autonomous-agents'
+import { Goals, kpis, okrs } from 'autonomous-agents';
 
 const agentGoals = Goals({
   goals: [
@@ -181,7 +173,7 @@ const agentGoals = Goals({
     },
   ],
   strategy: 'Focus on performance optimization',
-})
+});
 
 // Define KPIs
 const performanceKPIs = kpis([
@@ -201,7 +193,7 @@ const performanceKPIs = kpis([
     unit: '%',
     trend: 'up',
   },
-])
+]);
 
 // Define OKRs
 const quarterlyOKRs = okrs([
@@ -215,7 +207,7 @@ const quarterlyOKRs = okrs([
     period: 'Q1 2024',
     status: 'active',
   },
-])
+]);
 ```
 
 ## Action Primitives
@@ -223,18 +215,18 @@ const quarterlyOKRs = okrs([
 Standalone action functions:
 
 ```typescript
-import { do as doTask, ask, decide, approve, generate, is, notify } from 'autonomous-agents'
+import { do as doTask, ask, decide, approve, generate, is, notify } from 'autonomous-agents';
 
 // Execute a task
 const result = await doTask('Analyze customer feedback', {
   feedback: ['Great!', 'Needs work', 'Love it'],
-})
+});
 
 // Ask a question
-const answer = await ask('What are the key benefits?', { product: 'AI Assistant' })
+const answer = await ask('What are the key benefits?', { product: 'AI Assistant' });
 
 // Make a decision
-const choice = await decide(['React', 'Vue', 'Svelte'], 'Best framework for this project')
+const choice = await decide(['React', 'Vue', 'Svelte'], 'Best framework for this project');
 
 // Request approval
 const approval = await approve({
@@ -243,23 +235,23 @@ const approval = await approve({
   data: { amount: 50000 },
   approver: 'manager@company.com',
   channel: 'slack',
-})
+});
 
 // Generate content
 const content = await generate({
   schema: { title: 'string', body: 'string' },
   prompt: 'Write a blog post about AI',
-})
+});
 
 // Type validation
-const isValid = await is({ email: 'test@example.com' }, 'valid email address')
+const isValid = await is({ email: 'test@example.com' }, 'valid email address');
 
 // Send notification
 await notify({
   message: 'Task completed!',
   channel: 'slack',
   recipients: ['#general'],
-})
+});
 ```
 
 ## Role Definitions
@@ -267,7 +259,7 @@ await notify({
 Define agent capabilities through roles:
 
 ```typescript
-import { Role, Roles, hasSkill, getPermissions } from 'autonomous-agents'
+import { Role, Roles, hasSkill, getPermissions } from 'autonomous-agents';
 
 // Create a role
 const securityAnalyst = Role({
@@ -275,7 +267,7 @@ const securityAnalyst = Role({
   description: 'Analyzes code for security vulnerabilities',
   skills: ['security analysis', 'code review', 'vulnerability assessment'],
   permissions: ['read-code', 'create-issues', 'request-changes'],
-})
+});
 
 // Check capabilities
 if (hasSkill(securityAnalyst, 'security analysis')) {
@@ -283,7 +275,7 @@ if (hasSkill(securityAnalyst, 'security analysis')) {
 }
 
 // Common roles
-const { ProductManager, SoftwareEngineer, DataAnalyst } = Roles
+const { ProductManager, SoftwareEngineer, DataAnalyst } = Roles;
 ```
 
 ## Type Reference

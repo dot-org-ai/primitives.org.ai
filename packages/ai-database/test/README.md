@@ -5,6 +5,7 @@ This directory contains comprehensive tests for the ai-database package.
 ## Test Coverage
 
 ### Schema Tests (`src/schema.test.ts`)
+
 - **Primitive fields**: All basic types (string, number, boolean, date, datetime, json, markdown, url)
 - **Optional fields**: Fields with `?` modifier
 - **Array fields**: Both `[]` syntax and `[type]` literal syntax
@@ -14,6 +15,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Type inference**: TypeScript type safety verification
 
 ### Memory Provider Tests (`src/memory-provider.test.ts`)
+
 - **CRUD operations**: Create, read, update, delete
 - **List and query**: Filtering, sorting, pagination
 - **Search**: Full-text search with scoring
@@ -22,6 +24,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Utility methods**: `clear()` and `stats()`
 
 ### Integration Tests (`src/index.test.ts`)
+
 - **DB factory**: Creating typed database instances
 - **Entity operations**: All CRUD methods on typed entities
 - **List and pagination**: Query options and result limiting
@@ -32,6 +35,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Complex scenarios**: Multi-entity operations and self-referential relations
 
 ### Provider Resolution Tests (`test/provider-resolution.test.ts`)
+
 - **URL parsing**: All DATABASE_URL formats
   - In-memory: `:memory:`
   - Filesystem: `./content`
@@ -44,6 +48,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Error handling**: Invalid URLs and missing dependencies
 
 ### Edge Cases Tests (`test/edge-cases.test.ts`)
+
 - **Empty schemas**: Handling minimal configurations
 - **Special characters**: IDs and data with unicode, symbols, paths
 - **Large data**: Big strings, many entities, large result sets
@@ -86,11 +91,11 @@ pnpm test --coverage
 ### Using the Memory Provider
 
 ```typescript
-import { setProvider, createMemoryProvider } from './index.js'
+import { setProvider, createMemoryProvider } from './index.js';
 
 beforeEach(() => {
-  setProvider(createMemoryProvider())
-})
+  setProvider(createMemoryProvider());
+});
 ```
 
 ### Testing Schemas
@@ -101,35 +106,35 @@ const schema = {
     name: 'string',
     email: 'string',
   },
-} as const
+} as const;
 
-const db = DB(schema)
+const db = DB(schema);
 ```
 
 ### Testing CRUD Operations
 
 ```typescript
 // Create
-const user = await db.User.create('john', { name: 'John' })
+const user = await db.User.create('john', { name: 'John' });
 
 // Read
-const retrieved = await db.User.get('john')
+const retrieved = await db.User.get('john');
 
 // Update
-const updated = await db.User.update('john', { name: 'Jane' })
+const updated = await db.User.update('john', { name: 'Jane' });
 
 // Delete
-const deleted = await db.User.delete('john')
+const deleted = await db.User.delete('john');
 ```
 
 ### Testing Relationships
 
 ```typescript
-const provider = createMemoryProvider()
-setProvider(provider)
+const provider = createMemoryProvider();
+setProvider(provider);
 
-await provider.relate('User', 'john', 'posts', 'Post', 'post1')
-const posts = await provider.related('User', 'john', 'posts')
+await provider.relate('User', 'john', 'posts', 'Post', 'post1');
+const posts = await provider.related('User', 'john', 'posts');
 ```
 
 ## Future Test Additions

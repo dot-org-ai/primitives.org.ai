@@ -11,16 +11,7 @@
  * @module governance
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Board - Board of Directors
@@ -29,7 +20,7 @@ import type {
 /**
  * Board status.
  */
-export type BoardStatus = 'active' | 'dissolved' | 'transitioning'
+export type BoardStatus = 'active' | 'dissolved' | 'transitioning';
 
 /**
  * Board representing the board of directors.
@@ -52,73 +43,73 @@ export type BoardStatus = 'active' | 'dissolved' | 'transitioning'
  */
 export interface Board {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Board name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: BoardStatus
+  status: BoardStatus;
 
   /** Target board size */
-  size: number
+  size: number;
 
   /** Current member count */
-  memberCount?: number
+  memberCount?: number;
 
   /** Meeting frequency */
-  meetingFrequency: 'monthly' | 'bi_monthly' | 'quarterly' | 'semi_annually' | 'annually'
+  meetingFrequency: 'monthly' | 'bi_monthly' | 'quarterly' | 'semi_annually' | 'annually';
 
   /** Next scheduled meeting */
-  nextMeetingDate?: Date
+  nextMeetingDate?: Date;
 
   /** Last meeting date */
-  lastMeetingDate?: Date
+  lastMeetingDate?: Date;
 
   /** Board committees */
   committees?: Array<{
-    id?: string
-    name: string
-    type: 'audit' | 'compensation' | 'nominating' | 'governance' | 'executive' | 'other'
-    chair?: string
-    members: string[]
-  }>
+    id?: string;
+    name: string;
+    type: 'audit' | 'compensation' | 'nominating' | 'governance' | 'executive' | 'other';
+    chair?: string;
+    members: string[];
+  }>;
 
   /** Governance documents */
   documents?: Array<{
-    type: 'charter' | 'bylaws' | 'code_of_conduct' | 'committee_charter' | 'other'
-    name: string
-    url: string
-    version: string
-    adoptedDate?: Date
-  }>
+    type: 'charter' | 'bylaws' | 'code_of_conduct' | 'committee_charter' | 'other';
+    name: string;
+    url: string;
+    version: string;
+    adoptedDate?: Date;
+  }>;
 
   /** D&O Insurance */
   insurance?: {
-    carrier: string
-    policyNumber: string
-    coverage: number
-    expiresAt: Date
-  }
+    carrier: string;
+    policyNumber: string;
+    coverage: number;
+    expiresAt: Date;
+  };
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BoardInput = Input<Board>
-export type BoardOutput = Output<Board>
+export type BoardInput = Input<Board>;
+export type BoardOutput = Output<Board>;
 
 // =============================================================================
 // BoardMember - Director
@@ -127,18 +118,12 @@ export type BoardOutput = Output<Board>
 /**
  * Board member role.
  */
-export type BoardMemberRole =
-  | 'chair'
-  | 'vice_chair'
-  | 'director'
-  | 'independent_director'
-  | 'observer'
-  | 'secretary'
+export type BoardMemberRole = 'chair' | 'vice_chair' | 'director' | 'independent_director' | 'observer' | 'secretary';
 
 /**
  * Board member status.
  */
-export type BoardMemberStatus = 'active' | 'inactive' | 'resigned' | 'removed'
+export type BoardMemberStatus = 'active' | 'inactive' | 'resigned' | 'removed';
 
 /**
  * BoardMember representing a board director.
@@ -164,92 +149,92 @@ export type BoardMemberStatus = 'active' | 'inactive' | 'resigned' | 'removed'
  */
 export interface BoardMember {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Board ID */
-  boardId: string
+  boardId: string;
 
   /** Person/Human ID */
-  personId: string
+  personId: string;
 
   /** Full name */
-  name: string
+  name: string;
 
   /** Email */
-  email?: string
+  email?: string;
 
   /** Phone */
-  phone?: string
+  phone?: string;
 
   /** Role on board */
-  role: BoardMemberRole
+  role: BoardMemberRole;
 
   /** Current status */
-  status: BoardMemberStatus
+  status: BoardMemberStatus;
 
   /** Appointed date */
-  appointedDate: Date
+  appointedDate: Date;
 
   /** Term end date */
-  termEndDate?: Date
+  termEndDate?: Date;
 
   /** Resigned/removed date */
-  departedDate?: Date
+  departedDate?: Date;
 
   /** Departure reason */
-  departureReason?: string
+  departureReason?: string;
 
   /** Is independent director */
-  isIndependent: boolean
+  isIndependent: boolean;
 
   /** Committees served on */
-  committees?: string[]
+  committees?: string[];
 
   /** Representing share class */
-  representingShareClass?: string
+  representingShareClass?: string;
 
   /** Representing investor */
-  representingInvestor?: string
+  representingInvestor?: string;
 
   /** Compensation */
   compensation?: {
-    cashRetainer?: number
-    equityGrant?: number
-    meetingFee?: number
-    committeeChairFee?: number
-  }
+    cashRetainer?: number;
+    equityGrant?: number;
+    meetingFee?: number;
+    committeeChairFee?: number;
+  };
 
   /** Background/bio */
-  bio?: string
+  bio?: string;
 
   /** Expertise areas */
-  expertise?: string[]
+  expertise?: string[];
 
   /** Other board seats */
   otherBoardSeats?: Array<{
-    company: string
-    role: string
-    since?: Date
-  }>
+    company: string;
+    role: string;
+    since?: Date;
+  }>;
 
   /** Voting rights */
-  votingRights: boolean
+  votingRights: boolean;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BoardMemberInput = Input<BoardMember>
-export type BoardMemberOutput = Output<BoardMember>
+export type BoardMemberInput = Input<BoardMember>;
+export type BoardMemberOutput = Output<BoardMember>;
 
 // =============================================================================
 // BoardMeeting - Board Meeting
@@ -258,12 +243,12 @@ export type BoardMemberOutput = Output<BoardMember>
 /**
  * Meeting type.
  */
-export type BoardMeetingType = 'regular' | 'special' | 'annual' | 'emergency' | 'committee'
+export type BoardMeetingType = 'regular' | 'special' | 'annual' | 'emergency' | 'committee';
 
 /**
  * Meeting status.
  */
-export type BoardMeetingStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'postponed'
+export type BoardMeetingStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled' | 'postponed';
 
 /**
  * BoardMeeting representing a board meeting.
@@ -287,126 +272,126 @@ export type BoardMeetingStatus = 'scheduled' | 'in_progress' | 'completed' | 'ca
  */
 export interface BoardMeeting {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Board ID */
-  boardId: string
+  boardId: string;
 
   /** Meeting title */
-  title: string
+  title: string;
 
   /** Meeting type */
-  type: BoardMeetingType
+  type: BoardMeetingType;
 
   /** Current status */
-  status: BoardMeetingStatus
+  status: BoardMeetingStatus;
 
   /** Committee (if committee meeting) */
-  committee?: string
+  committee?: string;
 
   /** Scheduled date/time */
-  scheduledDate: Date
+  scheduledDate: Date;
 
   /** Actual start time */
-  startedAt?: Date
+  startedAt?: Date;
 
   /** Actual end time */
-  endedAt?: Date
+  endedAt?: Date;
 
   /** Duration in minutes */
-  duration?: number
+  duration?: number;
 
   /** Location */
   location?: {
-    type: 'in_person' | 'virtual' | 'hybrid'
-    address?: string
-    videoLink?: string
-    dialIn?: string
-  }
+    type: 'in_person' | 'virtual' | 'hybrid';
+    address?: string;
+    videoLink?: string;
+    dialIn?: string;
+  };
 
   /** Agenda items */
   agenda?: Array<{
-    id?: string
-    title: string
-    description?: string
-    presenter?: string
-    duration?: number
-    documents?: string[]
-    requiresVote?: boolean
-  }>
+    id?: string;
+    title: string;
+    description?: string;
+    presenter?: string;
+    duration?: number;
+    documents?: string[];
+    requiresVote?: boolean;
+  }>;
 
   /** Attendees */
   attendees?: Array<{
-    memberId: string
-    name: string
-    status: 'attending' | 'absent' | 'proxy'
-    proxy?: string
-    arrivalTime?: Date
-    departureTime?: Date
-  }>
+    memberId: string;
+    name: string;
+    status: 'attending' | 'absent' | 'proxy';
+    proxy?: string;
+    arrivalTime?: Date;
+    departureTime?: Date;
+  }>;
 
   /** Quorum requirements */
   quorum?: {
-    required: number
-    present: number
-    achieved: boolean
-  }
+    required: number;
+    present: number;
+    achieved: boolean;
+  };
 
   /** Resolutions/votes */
   resolutions?: Array<{
-    id: string
-    title: string
-    description?: string
-    status: 'proposed' | 'approved' | 'rejected' | 'tabled'
-    votesFor: number
-    votesAgainst: number
-    abstentions: number
-    passedAt?: Date
-  }>
+    id: string;
+    title: string;
+    description?: string;
+    status: 'proposed' | 'approved' | 'rejected' | 'tabled';
+    votesFor: number;
+    votesAgainst: number;
+    abstentions: number;
+    passedAt?: Date;
+  }>;
 
   /** Minutes document */
-  minutesUrl?: string
+  minutesUrl?: string;
 
   /** Minutes status */
-  minutesStatus?: 'draft' | 'pending_approval' | 'approved'
+  minutesStatus?: 'draft' | 'pending_approval' | 'approved';
 
   /** Minutes approved date */
-  minutesApprovedAt?: Date
+  minutesApprovedAt?: Date;
 
   /** Recording URL */
-  recordingUrl?: string
+  recordingUrl?: string;
 
   /** Materials/documents */
   materials?: Array<{
-    name: string
-    url: string
-    type: string
-  }>
+    name: string;
+    url: string;
+    type: string;
+  }>;
 
   /** Action items */
   actionItems?: Array<{
-    id: string
-    description: string
-    assignee?: string
-    dueDate?: Date
-    status: 'open' | 'in_progress' | 'completed'
-  }>
+    id: string;
+    description: string;
+    assignee?: string;
+    dueDate?: Date;
+    status: 'open' | 'in_progress' | 'completed';
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type BoardMeetingInput = Input<BoardMeeting>
-export type BoardMeetingOutput = Output<BoardMeeting>
+export type BoardMeetingInput = Input<BoardMeeting>;
+export type BoardMeetingOutput = Output<BoardMeeting>;
 
 // =============================================================================
 // Advisor - Company Advisor
@@ -415,22 +400,12 @@ export type BoardMeetingOutput = Output<BoardMeeting>
 /**
  * Advisor type.
  */
-export type AdvisorType =
-  | 'strategic'
-  | 'technical'
-  | 'sales'
-  | 'marketing'
-  | 'product'
-  | 'finance'
-  | 'legal'
-  | 'industry'
-  | 'investor'
-  | 'other'
+export type AdvisorType = 'strategic' | 'technical' | 'sales' | 'marketing' | 'product' | 'finance' | 'legal' | 'industry' | 'investor' | 'other';
 
 /**
  * Advisor status.
  */
-export type AdvisorStatus = 'active' | 'inactive' | 'completed'
+export type AdvisorStatus = 'active' | 'inactive' | 'completed';
 
 /**
  * Advisor representing a company advisor.
@@ -456,120 +431,120 @@ export type AdvisorStatus = 'active' | 'inactive' | 'completed'
  */
 export interface Advisor {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Person/Human ID */
-  personId?: string
+  personId?: string;
 
   /** Full name */
-  name: string
+  name: string;
 
   /** Email */
-  email?: string
+  email?: string;
 
   /** Phone */
-  phone?: string
+  phone?: string;
 
   /** LinkedIn */
-  linkedIn?: string
+  linkedIn?: string;
 
   /** Advisor type */
-  type: AdvisorType
+  type: AdvisorType;
 
   /** Current status */
-  status: AdvisorStatus
+  status: AdvisorStatus;
 
   /** Title/role */
-  title?: string
+  title?: string;
 
   /** Company (current affiliation) */
-  company?: string
+  company?: string;
 
   /** Expertise areas */
-  expertise: string[]
+  expertise: string[];
 
   /** Engagement level */
-  engagementLevel: 'weekly' | 'bi_weekly' | 'monthly' | 'quarterly' | 'ad_hoc'
+  engagementLevel: 'weekly' | 'bi_weekly' | 'monthly' | 'quarterly' | 'ad_hoc';
 
   /** Start date */
-  startDate: Date
+  startDate: Date;
 
   /** End date (if completed) */
-  endDate?: Date
+  endDate?: Date;
 
   /** Agreement type */
-  agreementType?: 'informal' | 'formal' | 'equity' | 'paid'
+  agreementType?: 'informal' | 'formal' | 'equity' | 'paid';
 
   /** Equity compensation */
   equity?: {
-    grantId?: string
-    shares?: number
-    percentage?: number
-    vestingScheduleId?: string
-    vestingStartDate?: Date
-  }
+    grantId?: string;
+    shares?: number;
+    percentage?: number;
+    vestingScheduleId?: string;
+    vestingStartDate?: Date;
+  };
 
   /** Cash compensation */
   cashCompensation?: {
-    amount: number
-    frequency: 'hourly' | 'monthly' | 'per_engagement' | 'retainer'
-    currency: string
-  }
+    amount: number;
+    frequency: 'hourly' | 'monthly' | 'per_engagement' | 'retainer';
+    currency: string;
+  };
 
   /** Introductions made */
   introductionsMade?: Array<{
-    type: 'investor' | 'customer' | 'partner' | 'hire' | 'other'
-    name: string
-    date: Date
-    outcome?: string
-  }>
+    type: 'investor' | 'customer' | 'partner' | 'hire' | 'other';
+    name: string;
+    date: Date;
+    outcome?: string;
+  }>;
 
   /** Engagement log */
   engagements?: Array<{
-    date: Date
-    type: 'meeting' | 'call' | 'email' | 'introduction' | 'review'
-    topic: string
-    notes?: string
-    duration?: number
-  }>
+    date: Date;
+    type: 'meeting' | 'call' | 'email' | 'introduction' | 'review';
+    topic: string;
+    notes?: string;
+    duration?: number;
+  }>;
 
   /** Last engagement */
-  lastEngagementDate?: Date
+  lastEngagementDate?: Date;
 
   /** Portfolio (other companies advised) */
   portfolio?: Array<{
-    company: string
-    role?: string
-    since?: Date
-  }>
+    company: string;
+    role?: string;
+    since?: Date;
+  }>;
 
   /** Bio */
-  bio?: string
+  bio?: string;
 
   /** NDA signed */
-  ndaSigned?: boolean
+  ndaSigned?: boolean;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AdvisorInput = Input<Advisor>
-export type AdvisorOutput = Output<Advisor>
+export type AdvisorInput = Input<Advisor>;
+export type AdvisorOutput = Output<Advisor>;
 
 // =============================================================================
 // Founder - Founding Team Member
@@ -578,22 +553,12 @@ export type AdvisorOutput = Output<Advisor>
 /**
  * Founder role.
  */
-export type FounderRole =
-  | 'ceo'
-  | 'cto'
-  | 'coo'
-  | 'cfo'
-  | 'cpo'
-  | 'cmo'
-  | 'president'
-  | 'technical'
-  | 'business'
-  | 'other'
+export type FounderRole = 'ceo' | 'cto' | 'coo' | 'cfo' | 'cpo' | 'cmo' | 'president' | 'technical' | 'business' | 'other';
 
 /**
  * Founder status.
  */
-export type FounderStatus = 'active' | 'departed' | 'transitioned'
+export type FounderStatus = 'active' | 'departed' | 'transitioned';
 
 /**
  * Founder representing a founding team member.
@@ -619,117 +584,117 @@ export type FounderStatus = 'active' | 'departed' | 'transitioned'
  */
 export interface Founder {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Person/Human ID */
-  personId: string
+  personId: string;
 
   /** Full name */
-  name: string
+  name: string;
 
   /** Email */
-  email?: string
+  email?: string;
 
   /** Phone */
-  phone?: string
+  phone?: string;
 
   /** LinkedIn */
-  linkedIn?: string
+  linkedIn?: string;
 
   /** Current role */
-  role: FounderRole
+  role: FounderRole;
 
   /** Current title */
-  title?: string
+  title?: string;
 
   /** Current status */
-  status: FounderStatus
+  status: FounderStatus;
 
   /** Founding order (1 = first founder) */
-  foundingOrder: number
+  foundingOrder: number;
 
   /** Founding date */
-  foundingDate: Date
+  foundingDate: Date;
 
   /** Departure date (if departed) */
-  departedDate?: Date
+  departedDate?: Date;
 
   /** Departure reason */
-  departureReason?: string
+  departureReason?: string;
 
   /** Full-time commitment */
-  fullTimeCommitment: boolean
+  fullTimeCommitment: boolean;
 
   /** Co-founders */
-  coFounders?: string[]
+  coFounders?: string[];
 
   /** Equity */
   equity?: {
-    shareholderId?: string
-    shares?: number
-    percentage?: number
-    vestingScheduleId?: string
-    vestingStartDate?: Date
-    vestedPercentage?: number
-  }
+    shareholderId?: string;
+    shares?: number;
+    percentage?: number;
+    vestingScheduleId?: string;
+    vestingStartDate?: Date;
+    vestedPercentage?: number;
+  };
 
   /** Background */
   background?: {
     education?: Array<{
-      institution: string
-      degree?: string
-      field?: string
-      year?: number
-    }>
+      institution: string;
+      degree?: string;
+      field?: string;
+      year?: number;
+    }>;
     previousCompanies?: Array<{
-      company: string
-      role: string
-      years?: string
-    }>
+      company: string;
+      role: string;
+      years?: string;
+    }>;
     previousExits?: Array<{
-      company: string
-      role: string
-      outcome: string
-      year?: number
-    }>
-  }
+      company: string;
+      role: string;
+      outcome: string;
+      year?: number;
+    }>;
+  };
 
   /** Areas of responsibility */
-  responsibilities?: string[]
+  responsibilities?: string[];
 
   /** Skills/expertise */
-  expertise?: string[]
+  expertise?: string[];
 
   /** Personal website */
-  website?: string
+  website?: string;
 
   /** Twitter/X */
-  twitter?: string
+  twitter?: string;
 
   /** Bio */
-  bio?: string
+  bio?: string;
 
   /** Headshot URL */
-  headshotUrl?: string
+  headshotUrl?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FounderInput = Input<Founder>
-export type FounderOutput = Output<Founder>
+export type FounderInput = Input<Founder>;
+export type FounderOutput = Output<Founder>;
 
 // =============================================================================
 // Level - Career Level
@@ -738,7 +703,7 @@ export type FounderOutput = Output<Founder>
 /**
  * Level track.
  */
-export type LevelTrack = 'individual_contributor' | 'management' | 'executive' | 'specialist'
+export type LevelTrack = 'individual_contributor' | 'management' | 'executive' | 'specialist';
 
 /**
  * Level representing a career level in the organization.
@@ -767,96 +732,96 @@ export type LevelTrack = 'individual_contributor' | 'management' | 'executive' |
  */
 export interface Level {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Level name */
-  name: string
+  name: string;
 
   /** Level code (e.g., L1, L2, IC3, M1) */
-  code: string
+  code: string;
 
   /** Career track */
-  track: LevelTrack
+  track: LevelTrack;
 
   /** Numeric rank (for ordering) */
-  rank: number
+  rank: number;
 
   /** Department (if department-specific) */
-  department?: string
+  department?: string;
 
   /** Function (e.g., Engineering, Sales, Marketing) */
-  function?: string
+  function?: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Years of experience typically required */
   yearsExperience?: {
-    min: number
-    max?: number
-  }
+    min: number;
+    max?: number;
+  };
 
   /** Compensation band */
   compensation?: {
-    min: number
-    mid: number
-    max: number
-    currency: string
-  }
+    min: number;
+    mid: number;
+    max: number;
+    currency: string;
+  };
 
   /** Equity band (shares or percentage) */
   equity?: {
-    min: number
-    max: number
-    type: 'shares' | 'percentage'
-  }
+    min: number;
+    max: number;
+    type: 'shares' | 'percentage';
+  };
 
   /** Key responsibilities at this level */
-  responsibilities?: string[]
+  responsibilities?: string[];
 
   /** Required competencies */
   competencies?: Array<{
-    name: string
-    proficiencyLevel: 'basic' | 'intermediate' | 'advanced' | 'expert'
-  }>
+    name: string;
+    proficiencyLevel: 'basic' | 'intermediate' | 'advanced' | 'expert';
+  }>;
 
   /** Promotion criteria to next level */
-  promotionCriteria?: string[]
+  promotionCriteria?: string[];
 
   /** Next level ID */
-  nextLevelId?: string
+  nextLevelId?: string;
 
   /** Previous level ID */
-  previousLevelId?: string
+  previousLevelId?: string;
 
   /** Management scope */
   managementScope?: {
-    directReports?: { min: number; max: number }
-    teamSize?: { min: number; max: number }
-    budgetAuthority?: number
-  }
+    directReports?: { min: number; max: number };
+    teamSize?: { min: number; max: number };
+    budgetAuthority?: number;
+  };
 
   /** Decision-making authority */
-  decisionAuthority?: string[]
+  decisionAuthority?: string[];
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type LevelInput = Input<Level>
-export type LevelOutput = Output<Level>
+export type LevelInput = Input<Level>;
+export type LevelOutput = Output<Level>;
 
 // =============================================================================
 // Role - Job Role Definition
@@ -865,7 +830,7 @@ export type LevelOutput = Output<Level>
 /**
  * Role status.
  */
-export type RoleStatus = 'active' | 'deprecated' | 'draft'
+export type RoleStatus = 'active' | 'deprecated' | 'draft';
 
 /**
  * Role representing a job role in the organization.
@@ -889,107 +854,107 @@ export type RoleStatus = 'active' | 'deprecated' | 'draft'
  */
 export interface Role {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Role title */
-  title: string
+  title: string;
 
   /** Role code */
-  code?: string
+  code?: string;
 
   /** Department */
-  department: string
+  department: string;
 
   /** Function */
-  function?: string
+  function?: string;
 
   /** Current status */
-  status: RoleStatus
+  status: RoleStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Job family (e.g., Software Engineering) */
-  jobFamily?: string
+  jobFamily?: string;
 
   /** Applicable levels */
-  levels?: string[]
+  levels?: string[];
 
   /** Reports to (role ID) */
-  reportsTo?: string
+  reportsTo?: string;
 
   /** Direct reports (role IDs) */
-  directReports?: string[]
+  directReports?: string[];
 
   /** Key responsibilities */
-  responsibilities?: string[]
+  responsibilities?: string[];
 
   /** Required qualifications */
   qualifications?: {
-    required?: string[]
-    preferred?: string[]
-  }
+    required?: string[];
+    preferred?: string[];
+  };
 
   /** Required skills */
   skills?: Array<{
-    name: string
-    level: 'basic' | 'intermediate' | 'advanced' | 'expert'
-    required: boolean
-  }>
+    name: string;
+    level: 'basic' | 'intermediate' | 'advanced' | 'expert';
+    required: boolean;
+  }>;
 
   /** Required certifications */
   certifications?: Array<{
-    name: string
-    required: boolean
-  }>
+    name: string;
+    required: boolean;
+  }>;
 
   /** Work location options */
-  workLocation?: 'office' | 'remote' | 'hybrid'
+  workLocation?: 'office' | 'remote' | 'hybrid';
 
   /** Travel requirements */
-  travelRequired?: string
+  travelRequired?: string;
 
   /** Job description document */
-  jobDescriptionUrl?: string
+  jobDescriptionUrl?: string;
 
   /** Interview process */
   interviewProcess?: Array<{
-    stage: string
-    type: 'screening' | 'technical' | 'behavioral' | 'culture' | 'executive'
-    interviewers?: string[]
-    duration?: number
-  }>
+    stage: string;
+    type: 'screening' | 'technical' | 'behavioral' | 'culture' | 'executive';
+    interviewers?: string[];
+    duration?: number;
+  }>;
 
   /** Headcount in this role */
-  currentHeadcount?: number
+  currentHeadcount?: number;
 
   /** Approved headcount */
-  approvedHeadcount?: number
+  approvedHeadcount?: number;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type RoleInput = Input<Role>
-export type RoleOutput = Output<Role>
+export type RoleInput = Input<Role>;
+export type RoleOutput = Output<Role>;
 
 // =============================================================================
 // Actions
@@ -997,139 +962,109 @@ export type RoleOutput = Output<Role>
 
 export interface BoardActions extends CRUDResource<Board, BoardInput> {
   /** Get board by business */
-  getByBusiness: Action<{ businessId: string }, Board | null>
+  getByBusiness: Action<{ businessId: string }, Board | null>;
   /** Add committee */
-  addCommittee: Action<
-    { id: string; committee: NonNullable<Board['committees']>[0] },
-    Board
-  >
+  addCommittee: Action<{ id: string; committee: NonNullable<Board['committees']>[0] }, Board>;
   /** Remove committee */
-  removeCommittee: Action<{ id: string; committeeId: string }, Board>
+  removeCommittee: Action<{ id: string; committeeId: string }, Board>;
   /** Get members */
-  getMembers: Action<{ id: string } & ListParams, PaginatedResult<BoardMember>>
+  getMembers: Action<{ id: string } & ListParams, PaginatedResult<BoardMember>>;
   /** Get meetings */
-  getMeetings: Action<{ id: string } & ListParams, PaginatedResult<BoardMeeting>>
+  getMeetings: Action<{ id: string } & ListParams, PaginatedResult<BoardMeeting>>;
 }
 
 export interface BoardMemberActions extends CRUDResource<BoardMember, BoardMemberInput> {
   /** List by board */
-  listByBoard: Action<{ boardId: string } & ListParams, PaginatedResult<BoardMember>>
+  listByBoard: Action<{ boardId: string } & ListParams, PaginatedResult<BoardMember>>;
   /** Appoint member */
-  appoint: Action<BoardMemberInput, BoardMember>
+  appoint: Action<BoardMemberInput, BoardMember>;
   /** Remove member */
-  remove: Action<{ id: string; reason?: string }, BoardMember>
+  remove: Action<{ id: string; reason?: string }, BoardMember>;
   /** Resign */
-  resign: Action<{ id: string; reason?: string; effectiveDate?: Date }, BoardMember>
+  resign: Action<{ id: string; reason?: string; effectiveDate?: Date }, BoardMember>;
   /** Update role */
-  updateRole: Action<{ id: string; role: BoardMemberRole }, BoardMember>
+  updateRole: Action<{ id: string; role: BoardMemberRole }, BoardMember>;
   /** Assign to committee */
-  assignToCommittee: Action<{ id: string; committee: string }, BoardMember>
+  assignToCommittee: Action<{ id: string; committee: string }, BoardMember>;
   /** Remove from committee */
-  removeFromCommittee: Action<{ id: string; committee: string }, BoardMember>
+  removeFromCommittee: Action<{ id: string; committee: string }, BoardMember>;
 }
 
 export interface BoardMeetingActions extends CRUDResource<BoardMeeting, BoardMeetingInput> {
   /** List by board */
-  listByBoard: Action<{ boardId: string } & ListParams, PaginatedResult<BoardMeeting>>
+  listByBoard: Action<{ boardId: string } & ListParams, PaginatedResult<BoardMeeting>>;
   /** Schedule meeting */
-  schedule: Action<BoardMeetingInput, BoardMeeting>
+  schedule: Action<BoardMeetingInput, BoardMeeting>;
   /** Start meeting */
-  start: Action<{ id: string }, BoardMeeting>
+  start: Action<{ id: string }, BoardMeeting>;
   /** End meeting */
-  end: Action<{ id: string }, BoardMeeting>
+  end: Action<{ id: string }, BoardMeeting>;
   /** Cancel meeting */
-  cancel: Action<{ id: string; reason?: string }, BoardMeeting>
+  cancel: Action<{ id: string; reason?: string }, BoardMeeting>;
   /** Add agenda item */
-  addAgendaItem: Action<
-    { id: string; item: NonNullable<BoardMeeting['agenda']>[0] },
-    BoardMeeting
-  >
+  addAgendaItem: Action<{ id: string; item: NonNullable<BoardMeeting['agenda']>[0] }, BoardMeeting>;
   /** Record attendance */
-  recordAttendance: Action<
-    { id: string; memberId: string; status: 'attending' | 'absent' | 'proxy'; proxy?: string },
-    BoardMeeting
-  >
+  recordAttendance: Action<{ id: string; memberId: string; status: 'attending' | 'absent' | 'proxy'; proxy?: string }, BoardMeeting>;
   /** Add resolution */
-  addResolution: Action<
-    { id: string; title: string; description?: string },
-    BoardMeeting
-  >
+  addResolution: Action<{ id: string; title: string; description?: string }, BoardMeeting>;
   /** Vote on resolution */
-  vote: Action<
-    { id: string; resolutionId: string; vote: 'for' | 'against' | 'abstain'; memberId: string },
-    BoardMeeting
-  >
+  vote: Action<{ id: string; resolutionId: string; vote: 'for' | 'against' | 'abstain'; memberId: string }, BoardMeeting>;
   /** Approve minutes */
-  approveMinutes: Action<{ id: string }, BoardMeeting>
+  approveMinutes: Action<{ id: string }, BoardMeeting>;
 }
 
 export interface AdvisorActions extends CRUDResource<Advisor, AdvisorInput> {
   /** List by business */
-  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Advisor>>
+  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Advisor>>;
   /** List by type */
-  listByType: Action<{ businessId: string; type: AdvisorType } & ListParams, PaginatedResult<Advisor>>
+  listByType: Action<{ businessId: string; type: AdvisorType } & ListParams, PaginatedResult<Advisor>>;
   /** Log engagement */
-  logEngagement: Action<
-    { id: string; engagement: NonNullable<Advisor['engagements']>[0] },
-    Advisor
-  >
+  logEngagement: Action<{ id: string; engagement: NonNullable<Advisor['engagements']>[0] }, Advisor>;
   /** Record introduction */
-  recordIntroduction: Action<
-    { id: string; introduction: NonNullable<Advisor['introductionsMade']>[0] },
-    Advisor
-  >
+  recordIntroduction: Action<{ id: string; introduction: NonNullable<Advisor['introductionsMade']>[0] }, Advisor>;
   /** Grant equity */
-  grantEquity: Action<
-    { id: string; shares?: number; percentage?: number; vestingScheduleId?: string },
-    Advisor
-  >
+  grantEquity: Action<{ id: string; shares?: number; percentage?: number; vestingScheduleId?: string }, Advisor>;
   /** Complete engagement */
-  complete: Action<{ id: string; endDate?: Date }, Advisor>
+  complete: Action<{ id: string; endDate?: Date }, Advisor>;
 }
 
 export interface FounderActions extends CRUDResource<Founder, FounderInput> {
   /** List by business */
-  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Founder>>
+  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Founder>>;
   /** Get active founders */
-  getActive: Action<{ businessId: string }, Founder[]>
+  getActive: Action<{ businessId: string }, Founder[]>;
   /** Update role */
-  updateRole: Action<{ id: string; role: FounderRole; title?: string }, Founder>
+  updateRole: Action<{ id: string; role: FounderRole; title?: string }, Founder>;
   /** Record departure */
-  recordDeparture: Action<
-    { id: string; date: Date; reason?: string; status: 'departed' | 'transitioned' },
-    Founder
-  >
+  recordDeparture: Action<{ id: string; date: Date; reason?: string; status: 'departed' | 'transitioned' }, Founder>;
   /** Update equity */
-  updateEquity: Action<
-    { id: string; equity: Founder['equity'] },
-    Founder
-  >
+  updateEquity: Action<{ id: string; equity: Founder['equity'] }, Founder>;
 }
 
 export interface LevelActions extends CRUDResource<Level, LevelInput> {
   /** List by business */
-  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Level>>
+  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Level>>;
   /** List by track */
-  listByTrack: Action<{ businessId: string; track: LevelTrack } & ListParams, PaginatedResult<Level>>
+  listByTrack: Action<{ businessId: string; track: LevelTrack } & ListParams, PaginatedResult<Level>>;
   /** List by department */
-  listByDepartment: Action<{ businessId: string; department: string } & ListParams, PaginatedResult<Level>>
+  listByDepartment: Action<{ businessId: string; department: string } & ListParams, PaginatedResult<Level>>;
   /** Get progression path */
-  getProgressionPath: Action<{ id: string }, Level[]>
+  getProgressionPath: Action<{ id: string }, Level[]>;
   /** Update compensation */
-  updateCompensation: Action<{ id: string; compensation: Level['compensation'] }, Level>
+  updateCompensation: Action<{ id: string; compensation: Level['compensation'] }, Level>;
 }
 
 export interface RoleActions extends CRUDResource<Role, RoleInput> {
   /** List by business */
-  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Role>>
+  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Role>>;
   /** List by department */
-  listByDepartment: Action<{ businessId: string; department: string } & ListParams, PaginatedResult<Role>>
+  listByDepartment: Action<{ businessId: string; department: string } & ListParams, PaginatedResult<Role>>;
   /** Get reporting structure */
-  getReportingStructure: Action<{ id: string }, { role: Role; reportsTo?: Role; directReports: Role[] }>
+  getReportingStructure: Action<{ id: string }, { role: Role; reportsTo?: Role; directReports: Role[] }>;
   /** Update headcount */
-  updateHeadcount: Action<{ id: string; approved: number; current?: number }, Role>
+  updateHeadcount: Action<{ id: string; approved: number; current?: number }, Role>;
   /** Deprecate role */
-  deprecate: Action<{ id: string; replacedBy?: string }, Role>
+  deprecate: Action<{ id: string; replacedBy?: string }, Role>;
 }
 
 // =============================================================================
@@ -1137,55 +1072,55 @@ export interface RoleActions extends CRUDResource<Role, RoleInput> {
 // =============================================================================
 
 export interface BoardEvents {
-  created: BaseEvent<'board.created', Board>
-  updated: BaseEvent<'board.updated', { before: Board; after: Board }>
-  committee_added: BaseEvent<'board.committee_added', { board: Board; committee: NonNullable<Board['committees']>[0] }>
-  committee_removed: BaseEvent<'board.committee_removed', { boardId: string; committeeId: string }>
+  created: BaseEvent<'board.created', Board>;
+  updated: BaseEvent<'board.updated', { before: Board; after: Board }>;
+  committee_added: BaseEvent<'board.committee_added', { board: Board; committee: NonNullable<Board['committees']>[0] }>;
+  committee_removed: BaseEvent<'board.committee_removed', { boardId: string; committeeId: string }>;
 }
 
 export interface BoardMemberEvents {
-  appointed: BaseEvent<'board_member.appointed', BoardMember>
-  updated: BaseEvent<'board_member.updated', { before: BoardMember; after: BoardMember }>
-  resigned: BaseEvent<'board_member.resigned', BoardMember>
-  removed: BaseEvent<'board_member.removed', BoardMember>
-  role_changed: BaseEvent<'board_member.role_changed', { member: BoardMember; previousRole: BoardMemberRole }>
+  appointed: BaseEvent<'board_member.appointed', BoardMember>;
+  updated: BaseEvent<'board_member.updated', { before: BoardMember; after: BoardMember }>;
+  resigned: BaseEvent<'board_member.resigned', BoardMember>;
+  removed: BaseEvent<'board_member.removed', BoardMember>;
+  role_changed: BaseEvent<'board_member.role_changed', { member: BoardMember; previousRole: BoardMemberRole }>;
 }
 
 export interface BoardMeetingEvents {
-  scheduled: BaseEvent<'board_meeting.scheduled', BoardMeeting>
-  started: BaseEvent<'board_meeting.started', BoardMeeting>
-  ended: BaseEvent<'board_meeting.ended', BoardMeeting>
-  cancelled: BaseEvent<'board_meeting.cancelled', BoardMeeting>
-  resolution_passed: BaseEvent<'board_meeting.resolution_passed', { meeting: BoardMeeting; resolution: NonNullable<BoardMeeting['resolutions']>[0] }>
-  minutes_approved: BaseEvent<'board_meeting.minutes_approved', BoardMeeting>
+  scheduled: BaseEvent<'board_meeting.scheduled', BoardMeeting>;
+  started: BaseEvent<'board_meeting.started', BoardMeeting>;
+  ended: BaseEvent<'board_meeting.ended', BoardMeeting>;
+  cancelled: BaseEvent<'board_meeting.cancelled', BoardMeeting>;
+  resolution_passed: BaseEvent<'board_meeting.resolution_passed', { meeting: BoardMeeting; resolution: NonNullable<BoardMeeting['resolutions']>[0] }>;
+  minutes_approved: BaseEvent<'board_meeting.minutes_approved', BoardMeeting>;
 }
 
 export interface AdvisorEvents {
-  onboarded: BaseEvent<'advisor.onboarded', Advisor>
-  updated: BaseEvent<'advisor.updated', { before: Advisor; after: Advisor }>
-  engagement_logged: BaseEvent<'advisor.engagement_logged', { advisor: Advisor; engagement: NonNullable<Advisor['engagements']>[0] }>
-  equity_granted: BaseEvent<'advisor.equity_granted', { advisor: Advisor; equity: Advisor['equity'] }>
-  completed: BaseEvent<'advisor.completed', Advisor>
+  onboarded: BaseEvent<'advisor.onboarded', Advisor>;
+  updated: BaseEvent<'advisor.updated', { before: Advisor; after: Advisor }>;
+  engagement_logged: BaseEvent<'advisor.engagement_logged', { advisor: Advisor; engagement: NonNullable<Advisor['engagements']>[0] }>;
+  equity_granted: BaseEvent<'advisor.equity_granted', { advisor: Advisor; equity: Advisor['equity'] }>;
+  completed: BaseEvent<'advisor.completed', Advisor>;
 }
 
 export interface FounderEvents {
-  created: BaseEvent<'founder.created', Founder>
-  updated: BaseEvent<'founder.updated', { before: Founder; after: Founder }>
-  role_changed: BaseEvent<'founder.role_changed', { founder: Founder; previousRole: FounderRole }>
-  departed: BaseEvent<'founder.departed', Founder>
+  created: BaseEvent<'founder.created', Founder>;
+  updated: BaseEvent<'founder.updated', { before: Founder; after: Founder }>;
+  role_changed: BaseEvent<'founder.role_changed', { founder: Founder; previousRole: FounderRole }>;
+  departed: BaseEvent<'founder.departed', Founder>;
 }
 
 export interface LevelEvents {
-  created: BaseEvent<'level.created', Level>
-  updated: BaseEvent<'level.updated', { before: Level; after: Level }>
-  compensation_updated: BaseEvent<'level.compensation_updated', { level: Level; previousCompensation: Level['compensation'] }>
+  created: BaseEvent<'level.created', Level>;
+  updated: BaseEvent<'level.updated', { before: Level; after: Level }>;
+  compensation_updated: BaseEvent<'level.compensation_updated', { level: Level; previousCompensation: Level['compensation'] }>;
 }
 
 export interface RoleEvents {
-  created: BaseEvent<'role.created', Role>
-  updated: BaseEvent<'role.updated', { before: Role; after: Role }>
-  deprecated: BaseEvent<'role.deprecated', { role: Role; replacedBy?: string }>
-  headcount_updated: BaseEvent<'role.headcount_updated', { role: Role; previousHeadcount: number }>
+  created: BaseEvent<'role.created', Role>;
+  updated: BaseEvent<'role.updated', { before: Role; after: Role }>;
+  deprecated: BaseEvent<'role.deprecated', { role: Role; replacedBy?: string }>;
+  headcount_updated: BaseEvent<'role.headcount_updated', { role: Role; previousHeadcount: number }>;
 }
 
 // =============================================================================
@@ -1193,52 +1128,31 @@ export interface RoleEvents {
 // =============================================================================
 
 export interface BoardResource extends BoardActions {
-  on: <E extends keyof BoardEvents>(
-    event: E,
-    handler: EventHandler<BoardEvents[E]>
-  ) => () => void
+  on: <E extends keyof BoardEvents>(event: E, handler: EventHandler<BoardEvents[E]>) => () => void;
 }
 
 export interface BoardMemberResource extends BoardMemberActions {
-  on: <E extends keyof BoardMemberEvents>(
-    event: E,
-    handler: EventHandler<BoardMemberEvents[E]>
-  ) => () => void
+  on: <E extends keyof BoardMemberEvents>(event: E, handler: EventHandler<BoardMemberEvents[E]>) => () => void;
 }
 
 export interface BoardMeetingResource extends BoardMeetingActions {
-  on: <E extends keyof BoardMeetingEvents>(
-    event: E,
-    handler: EventHandler<BoardMeetingEvents[E]>
-  ) => () => void
+  on: <E extends keyof BoardMeetingEvents>(event: E, handler: EventHandler<BoardMeetingEvents[E]>) => () => void;
 }
 
 export interface AdvisorResource extends AdvisorActions {
-  on: <E extends keyof AdvisorEvents>(
-    event: E,
-    handler: EventHandler<AdvisorEvents[E]>
-  ) => () => void
+  on: <E extends keyof AdvisorEvents>(event: E, handler: EventHandler<AdvisorEvents[E]>) => () => void;
 }
 
 export interface FounderResource extends FounderActions {
-  on: <E extends keyof FounderEvents>(
-    event: E,
-    handler: EventHandler<FounderEvents[E]>
-  ) => () => void
+  on: <E extends keyof FounderEvents>(event: E, handler: EventHandler<FounderEvents[E]>) => () => void;
 }
 
 export interface LevelResource extends LevelActions {
-  on: <E extends keyof LevelEvents>(
-    event: E,
-    handler: EventHandler<LevelEvents[E]>
-  ) => () => void
+  on: <E extends keyof LevelEvents>(event: E, handler: EventHandler<LevelEvents[E]>) => () => void;
 }
 
 export interface RoleResource extends RoleActions {
-  on: <E extends keyof RoleEvents>(
-    event: E,
-    handler: EventHandler<RoleEvents[E]>
-  ) => () => void
+  on: <E extends keyof RoleEvents>(event: E, handler: EventHandler<RoleEvents[E]>) => () => void;
 }
 
 // =============================================================================
@@ -1249,11 +1163,11 @@ export interface RoleResource extends RoleActions {
  * Governance module proxy for RPC access.
  */
 export interface GovernanceProxy {
-  boards: BoardResource
-  boardMembers: BoardMemberResource
-  boardMeetings: BoardMeetingResource
-  advisors: AdvisorResource
-  founders: FounderResource
-  levels: LevelResource
-  roles: RoleResource
+  boards: BoardResource;
+  boardMembers: BoardMemberResource;
+  boardMeetings: BoardMeetingResource;
+  advisors: AdvisorResource;
+  founders: FounderResource;
+  levels: LevelResource;
+  roles: RoleResource;
 }

@@ -6,14 +6,9 @@
  * @packageDocumentation
  */
 
-import { generateObject, schema as createSchema, type SimpleSchema } from 'ai-functions'
-import type {
-  PropSchema,
-  GeneratePropsOptions,
-  GeneratePropsResult,
-  AIPropsConfig,
-} from './types.js'
-import { createCacheKey, getDefaultCache } from './cache.js'
+import { generateObject, schema as createSchema, type SimpleSchema } from 'ai-functions';
+import type { PropSchema, GeneratePropsOptions, GeneratePropsResult, AIPropsConfig } from './types.js';
+import { createCacheKey, getDefaultCache } from './cache.js';
 
 /**
  * Default configuration
@@ -22,32 +17,32 @@ const DEFAULT_CONFIG: AIPropsConfig = {
   model: 'sonnet',
   cache: true,
   cacheTTL: 5 * 60 * 1000, // 5 minutes
-}
+};
 
 /**
  * Global configuration
  */
-let globalConfig: AIPropsConfig = { ...DEFAULT_CONFIG }
+let globalConfig: AIPropsConfig = { ...DEFAULT_CONFIG };
 
 /**
  * Configure global AI props settings
  */
 export function configureAIProps(config: Partial<AIPropsConfig>): void {
-  globalConfig = { ...globalConfig, ...config }
+  globalConfig = { ...globalConfig, ...config };
 }
 
 /**
  * Get current configuration
  */
 export function getConfig(): AIPropsConfig {
-  return { ...globalConfig }
+  return { ...globalConfig };
 }
 
 /**
  * Reset configuration to defaults
  */
 export function resetConfig(): void {
-  globalConfig = { ...DEFAULT_CONFIG }
+  globalConfig = { ...DEFAULT_CONFIG };
 }
 
 /**
@@ -59,42 +54,38 @@ export function resetConfig(): void {
 function resolveSchema(schema: PropSchema): SimpleSchema {
   if (typeof schema === 'string') {
     // Named type or description string
-    return { value: schema }
+    return { value: schema };
   }
-  return schema as SimpleSchema
+  return schema as SimpleSchema;
 }
 
 /**
  * Build a prompt from context and schema
  */
-function buildPrompt(
-  schema: PropSchema,
-  context?: Record<string, unknown>,
-  additionalPrompt?: string
-): string {
-  const parts: string[] = []
+function buildPrompt(schema: PropSchema, context?: Record<string, unknown>, additionalPrompt?: string): string {
+  const parts: string[] = [];
 
   // Add context information
   if (context && Object.keys(context).length > 0) {
-    parts.push('Given the following context:')
-    parts.push(JSON.stringify(context, null, 2))
-    parts.push('')
+    parts.push('Given the following context:');
+    parts.push(JSON.stringify(context, null, 2));
+    parts.push('');
   }
 
   // Add schema information
   if (typeof schema === 'string') {
-    parts.push(`Generate a value for: ${schema}`)
+    parts.push(`Generate a value for: ${schema}`);
   } else {
-    parts.push('Generate props matching the schema.')
+    parts.push('Generate props matching the schema.');
   }
 
   // Add additional prompt
   if (additionalPrompt) {
-    parts.push('')
-    parts.push(additionalPrompt)
+    parts.push('');
+    parts.push(additionalPrompt);
   }
 
-  return parts.join('\n')
+  return parts.join('\n');
 }
 
 /**
@@ -115,18 +106,16 @@ function buildPrompt(
  * // { title: '...', description: '...', keywords: [...] }
  * ```
  */
-export async function generateProps<T = Record<string, unknown>>(
-  options: GeneratePropsOptions
-): Promise<GeneratePropsResult<T>> {
-  const { schema, context, prompt, model, system } = options
-  const config = getConfig()
-  const startTime = Date.now()
+export async function generateProps<T = Record<string, unknown>>(options: GeneratePropsOptions): Promise<GeneratePropsResult<T>> {
+  const { schema, context, prompt, model, system } = options;
+  const config = getConfig();
+  const startTime = Date.now();
 
   // Check cache
   if (config.cache) {
-    const cache = getDefaultCache()
-    const cacheKey = createCacheKey(schema, context)
-    const cached = cache.get<T>(cacheKey)
+    const cache = getDefaultCache();
+    const cacheKey = createCacheKey(schema, context);
+    const cached = cache.get<T>(cacheKey);
 
     if (cached) {
       return {
@@ -135,19 +124,19 @@ export async function generateProps<T = Record<string, unknown>>(
         metadata: {
           model: config.model || 'cached',
         },
-      }
+      };
     }
   }
 
   // Resolve schema
-  const resolvedSchema = resolveSchema(schema)
+  const resolvedSchema = resolveSchema(schema);
 
   // Build prompt
-  const fullPrompt = buildPrompt(schema, context, prompt)
+  const fullPrompt = buildPrompt(schema, context, prompt);
 
   // Use custom generator if provided
   if (config.generate) {
-    const props = await config.generate<T>(resolvedSchema, context || {})
+    const props = await config.generate<T>(resolvedSchema, context || {});
     return {
       props,
       cached: false,
@@ -155,7 +144,7 @@ export async function generateProps<T = Record<string, unknown>>(
         model: 'custom',
         duration: Date.now() - startTime,
       },
-    }
+    };
   }
 
   // Generate using AI
@@ -164,15 +153,15 @@ export async function generateProps<T = Record<string, unknown>>(
     schema: resolvedSchema,
     prompt: fullPrompt,
     system: system || config.system,
-  })
+  });
 
-  const props = result.object as T
+  const props = result.object as T;
 
   // Cache result
   if (config.cache) {
-    const cache = getDefaultCache()
-    const cacheKey = createCacheKey(schema, context)
-    cache.set(cacheKey, props)
+    const cache = getDefaultCache();
+    const cacheKey = createCacheKey(schema, context);
+    cache.set(cacheKey, props);
   }
 
   return {
@@ -182,7 +171,7 @@ export async function generateProps<T = Record<string, unknown>>(
       model: model || config.model || 'sonnet',
       duration: Date.now() - startTime,
     },
-  }
+  };
 }
 
 /**
@@ -191,21 +180,16 @@ export async function generateProps<T = Record<string, unknown>>(
  * Useful for SSR scenarios where async isn't available.
  * Throws if props aren't in cache.
  */
-export function getPropsSync<T = Record<string, unknown>>(
-  schema: PropSchema,
-  context?: Record<string, unknown>
-): T {
-  const cache = getDefaultCache()
-  const cacheKey = createCacheKey(schema, context)
-  const cached = cache.get<T>(cacheKey)
+export function getPropsSync<T = Record<string, unknown>>(schema: PropSchema, context?: Record<string, unknown>): T {
+  const cache = getDefaultCache();
+  const cacheKey = createCacheKey(schema, context);
+  const cached = cache.get<T>(cacheKey);
 
   if (!cached) {
-    throw new Error(
-      'Props not in cache. Use generateProps() first or ensure caching is enabled.'
-    )
+    throw new Error('Props not in cache. Use generateProps() first or ensure caching is enabled.');
   }
 
-  return cached.props
+  return cached.props;
 }
 
 /**
@@ -219,19 +203,15 @@ export function getPropsSync<T = Record<string, unknown>>(
  * ])
  * ```
  */
-export async function prefetchProps(
-  requests: GeneratePropsOptions[]
-): Promise<void> {
-  await Promise.all(requests.map(generateProps))
+export async function prefetchProps(requests: GeneratePropsOptions[]): Promise<void> {
+  await Promise.all(requests.map(generateProps));
 }
 
 /**
  * Generate multiple prop sets in parallel
  */
-export async function generatePropsMany<T = Record<string, unknown>>(
-  requests: GeneratePropsOptions[]
-): Promise<GeneratePropsResult<T>[]> {
-  return Promise.all(requests.map(req => generateProps<T>(req)))
+export async function generatePropsMany<T = Record<string, unknown>>(requests: GeneratePropsOptions[]): Promise<GeneratePropsResult<T>[]> {
+  return Promise.all(requests.map((req) => generateProps<T>(req)));
 }
 
 /**
@@ -245,20 +225,20 @@ export async function mergeWithGenerated<T extends Record<string, unknown>>(
   options?: Omit<GeneratePropsOptions, 'schema' | 'context'>
 ): Promise<T> {
   // Get list of missing keys
-  const schemaObj = typeof schema === 'string' ? { value: schema } : schema
-  const schemaKeys = Object.keys(schemaObj as Record<string, unknown>)
-  const providedKeys = Object.keys(partialProps)
-  const missingKeys = schemaKeys.filter(k => !providedKeys.includes(k))
+  const schemaObj = typeof schema === 'string' ? { value: schema } : schema;
+  const schemaKeys = Object.keys(schemaObj as Record<string, unknown>);
+  const providedKeys = Object.keys(partialProps);
+  const missingKeys = schemaKeys.filter((k) => !providedKeys.includes(k));
 
   // If all props are provided, return as-is
   if (missingKeys.length === 0) {
-    return partialProps as T
+    return partialProps as T;
   }
 
   // Build partial schema for missing props only
-  const partialSchema: Record<string, unknown> = {}
+  const partialSchema: Record<string, unknown> = {};
   for (const key of missingKeys) {
-    partialSchema[key] = (schemaObj as Record<string, unknown>)[key]
+    partialSchema[key] = (schemaObj as Record<string, unknown>)[key];
   }
 
   // Generate missing props
@@ -266,11 +246,11 @@ export async function mergeWithGenerated<T extends Record<string, unknown>>(
     schema: partialSchema as SimpleSchema,
     context: partialProps as Record<string, unknown>,
     ...options,
-  })
+  });
 
   // Merge
   return {
     ...result.props,
     ...partialProps,
-  } as T
+  } as T;
 }

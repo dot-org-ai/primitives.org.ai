@@ -14,27 +14,24 @@
  * @packageDocumentation
  */
 
-import { z, type ZodTypeAny } from 'zod'
+import { z, type ZodTypeAny } from 'zod';
 
 /**
  * Simplified schema types
  */
 export type SimpleSchema =
-  | string                           // z.string().describe(value)
-  | [string]                         // z.array(z.string()).describe(value)
-  | [number]                         // z.array(z.number()).describe(value)
-  | [SimpleSchema]                   // z.array(converted).describe(value)
-  | { [key: string]: SimpleSchema }  // z.object() recursively
-  | ZodTypeAny                       // Pass-through for actual Zod schemas
+  | string // z.string().describe(value)
+  | [string] // z.array(z.string()).describe(value)
+  | [number] // z.array(z.number()).describe(value)
+  | [SimpleSchema] // z.array(converted).describe(value)
+  | { [key: string]: SimpleSchema } // z.object() recursively
+  | ZodTypeAny; // Pass-through for actual Zod schemas
 
 /**
  * Check if value is a Zod schema
  */
 function isZodSchema(value: unknown): value is ZodTypeAny {
-  return value !== null &&
-    typeof value === 'object' &&
-    '_def' in value &&
-    'parse' in value
+  return value !== null && typeof value === 'object' && '_def' in value && 'parse' in value;
 }
 
 /**
@@ -60,77 +57,77 @@ function isZodSchema(value: unknown): value is ZodTypeAny {
  * ```
  */
 export function schema<T extends SimpleSchema>(input: T): ZodTypeAny {
-  return convertToZod(input)
+  return convertToZod(input);
 }
 
 function convertToZod(input: SimpleSchema): ZodTypeAny {
   // Already a Zod schema - pass through
   if (isZodSchema(input)) {
-    return input
+    return input;
   }
 
   // String handling
   if (typeof input === 'string') {
     // Enum syntax: 'option1 | option2 | option3'
     if (input.includes(' | ')) {
-      const options = input.split(' | ').map(s => s.trim())
-      return z.enum(options as [string, ...string[]])
+      const options = input.split(' | ').map((s) => s.trim());
+      return z.enum(options as [string, ...string[]]);
     }
 
     // Type hint syntax: 'description (type)'
-    const typeMatch = input.match(/^(.+?)\s*\((number|boolean|integer|date)\)$/i)
+    const typeMatch = input.match(/^(.+?)\s*\((number|boolean|integer|date)\)$/i);
     if (typeMatch) {
-      const [, description, type] = typeMatch
-      const desc = description!.trim()
+      const [, description, type] = typeMatch;
+      const desc = description!.trim();
       switch (type!.toLowerCase()) {
         case 'number':
-          return z.number().describe(desc)
+          return z.number().describe(desc);
         case 'integer':
-          return z.number().int().describe(desc)
+          return z.number().int().describe(desc);
         case 'boolean':
-          return z.boolean().describe(desc)
+          return z.boolean().describe(desc);
         case 'date':
-          return z.string().datetime().describe(desc)
+          return z.string().datetime().describe(desc);
         default:
-          return z.string().describe(desc)
+          return z.string().describe(desc);
       }
     }
 
     // Regular string description → z.string().describe()
-    return z.string().describe(input)
+    return z.string().describe(input);
   }
 
   // Array with single element → z.array().describe()
   if (Array.isArray(input) && input.length === 1) {
-    const [desc] = input
+    const [desc] = input;
 
     // [string] → z.array(z.string()).describe(string)
     if (typeof desc === 'string') {
-      return z.array(z.string()).describe(desc)
+      return z.array(z.string()).describe(desc);
     }
 
     // [number] → z.array(z.number()) - number as type indicator
     if (typeof desc === 'number') {
-      return z.array(z.number())
+      return z.array(z.number());
     }
 
     // [SimpleSchema] → z.array(converted)
-    return z.array(convertToZod(desc as SimpleSchema))
+    return z.array(convertToZod(desc as SimpleSchema));
   }
 
   // Object → z.object() with recursive conversion
   if (typeof input === 'object' && input !== null) {
-    const shape: Record<string, ZodTypeAny> = {}
+    const shape: Record<string, ZodTypeAny> = {};
 
     for (const [key, value] of Object.entries(input)) {
-      shape[key] = convertToZod(value as SimpleSchema)
+      shape[key] = convertToZod(value as SimpleSchema);
     }
 
-    return z.object(shape)
+    return z.object(shape);
   }
 
   // Fallback - shouldn't reach here
-  return z.unknown()
+  return z.unknown();
 }
 
 /**
@@ -139,9 +136,9 @@ function convertToZod(input: SimpleSchema): ZodTypeAny {
 export type InferSimpleSchema<T> = T extends string
   ? string
   : T extends [string]
-  ? string[]
-  : T extends [number]
-  ? number[]
-  : T extends { [K in keyof T]: SimpleSchema }
-  ? { [K in keyof T]: InferSimpleSchema<T[K]> }
-  : unknown
+    ? string[]
+    : T extends [number]
+      ? number[]
+      : T extends { [K in keyof T]: SimpleSchema }
+        ? { [K in keyof T]: InferSimpleSchema<T[K]> }
+        : unknown;

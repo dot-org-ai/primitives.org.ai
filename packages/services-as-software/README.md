@@ -11,7 +11,7 @@ pnpm add services-as-software
 ## Quick Start
 
 ```typescript
-import { Service, POST, GET } from 'services-as-software'
+import { Service, POST, GET } from 'services-as-software';
 
 // Define a service
 const translationService = Service({
@@ -35,17 +35,17 @@ const translationService = Service({
         return {
           translatedText: `Translated: ${input.text}`,
           confidence: 0.95,
-        }
+        };
       },
     }),
   ],
-})
+});
 
 // Use the service
 const result = await translationService.call('translate', {
   text: 'Hello, world!',
   to: 'es',
-})
+});
 ```
 
 ## Core Primitives
@@ -91,7 +91,7 @@ const result = await translationService.call('translate', {
 ### Creating a Service
 
 ```typescript
-import { Service, Endpoint, POST } from 'services-as-software'
+import { Service, Endpoint, POST } from 'services-as-software';
 
 const service = Service({
   name: 'my-service',
@@ -111,7 +111,7 @@ const service = Service({
       name: 'process',
       handler: async (input, context) => {
         // Your logic here
-        return { processed: true }
+        return { processed: true };
       },
     }),
   ],
@@ -136,13 +136,13 @@ const service = Service({
       target: 1500,
     },
   ],
-})
+});
 ```
 
 ### Using a Client
 
 ```typescript
-import { Client } from 'services-as-software'
+import { Client } from 'services-as-software';
 
 const client = Client({
   url: 'https://api.example.com/service',
@@ -150,24 +150,24 @@ const client = Client({
     type: 'api-key',
     credentials: { apiKey: 'your-key' },
   },
-})
+});
 
-const result = await client.do('translate', { text: 'Hello', to: 'es' })
+const result = await client.do('translate', { text: 'Hello', to: 'es' });
 ```
 
 ### Using Providers
 
 ```typescript
-import { providers } from 'services-as-software'
+import { providers } from 'services-as-software';
 
 const aws = providers.aws({
   accessKeyId: 'key',
   secretAccessKey: 'secret',
   region: 'us-east-1',
-})
+});
 
-const translate = aws.service('translate')
-const result = await translate.do('translate', { text: 'Hello', to: 'es' })
+const translate = aws.service('translate');
+const result = await translate.do('translate', { text: 'Hello', to: 'es' });
 ```
 
 ## Features
@@ -189,33 +189,27 @@ This package provides comprehensive entity definitions for AI-delivered producti
 
 ### Entity Categories
 
-| Category | Entities |
-|----------|----------|
-| **Services** | ProductizedService, ServiceOffering, ServicePlan, ServiceInstance, ServiceExecution |
-| **Delivery** | AgentDelivery, AutonomyLevel, EscalationRule, ConfidenceThreshold, HumanHandoff, QualityGate |
-| **Billing** | ServiceQuote, ServiceOrder, ServiceSubscription, Usage, Invoice, Payment |
-| **Operations** | SLA, SLO, ServiceIncident, SupportTicket, ServiceFeedback, ServiceMetric |
-| **Customers** | ServiceCustomer, ServiceEntitlement, CustomerUsage, CustomerSegment |
-| **Orchestration** | ServiceWorkflow, WorkflowStep, ServiceTask, ServiceQueue, ServiceWorker |
+| Category          | Entities                                                                                     |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| **Services**      | ProductizedService, ServiceOffering, ServicePlan, ServiceInstance, ServiceExecution          |
+| **Delivery**      | AgentDelivery, AutonomyLevel, EscalationRule, ConfidenceThreshold, HumanHandoff, QualityGate |
+| **Billing**       | ServiceQuote, ServiceOrder, ServiceSubscription, Usage, Invoice, Payment                     |
+| **Operations**    | SLA, SLO, ServiceIncident, SupportTicket, ServiceFeedback, ServiceMetric                     |
+| **Customers**     | ServiceCustomer, ServiceEntitlement, CustomerUsage, CustomerSegment                          |
+| **Orchestration** | ServiceWorkflow, WorkflowStep, ServiceTask, ServiceQueue, ServiceWorker                      |
 
 ### Using Entity Definitions
 
 ```typescript
-import {
-  ProductizedService,
-  AgentDelivery,
-  EscalationRule,
-  ServiceEntities,
-  DeliveryEntities,
-} from 'services-as-software'
+import { ProductizedService, AgentDelivery, EscalationRule, ServiceEntities, DeliveryEntities } from 'services-as-software';
 
 // Access individual entities
-console.log(ProductizedService.singular)  // 'productized-service'
-console.log(ProductizedService.actions)   // ['create', 'update', 'publish', 'execute', ...]
+console.log(ProductizedService.singular); // 'productized-service'
+console.log(ProductizedService.actions); // ['create', 'update', 'publish', 'execute', ...]
 
 // Access entity collections
-const allServices = ServiceEntities
-const allDelivery = DeliveryEntities
+const allServices = ServiceEntities;
+const allDelivery = DeliveryEntities;
 ```
 
 ### AI Delivery Entities
@@ -233,16 +227,16 @@ const AgentDelivery: Noun = {
     model: { type: 'string', description: 'AI model identifier' },
     autonomyLevel: {
       type: 'string',
-      examples: ['full', 'supervised', 'assisted', 'advisory']
+      examples: ['full', 'supervised', 'assisted', 'advisory'],
     },
     confidenceThreshold: {
       type: 'number',
-      description: 'Min confidence for autonomous action (0-1)'
+      description: 'Min confidence for autonomous action (0-1)',
     },
     escalationTriggers: {
       type: 'string',
       array: true,
-      description: 'Conditions that trigger escalation'
+      description: 'Conditions that trigger escalation',
     },
     // ... more properties
   },
@@ -255,7 +249,7 @@ const AgentDelivery: Noun = {
 
   actions: ['create', 'update', 'activate', 'pause', 'train', 'evaluate', 'escalate'],
   events: ['created', 'updated', 'activated', 'paused', 'trained', 'evaluated', 'escalated'],
-}
+};
 ```
 
 ### Productized Service Entity
@@ -270,16 +264,16 @@ const ProductizedService: Noun = {
     name: { type: 'string', description: 'Service name' },
     deliveryModel: {
       type: 'string',
-      examples: ['autonomous', 'assisted', 'supervised', 'manual']
+      examples: ['autonomous', 'assisted', 'supervised', 'manual'],
     },
     autonomyLevel: { type: 'number', description: 'AI autonomy level (1-5)' },
     confidenceThreshold: {
       type: 'number',
-      description: 'Min confidence for auto-completion'
+      description: 'Min confidence for auto-completion',
     },
     escalationPolicy: {
       type: 'string',
-      examples: ['immediate', 'queue', 'scheduled', 'manual']
+      examples: ['immediate', 'queue', 'scheduled', 'manual'],
     },
     // ... more properties
   },
@@ -293,7 +287,7 @@ const ProductizedService: Noun = {
 
   actions: ['create', 'update', 'publish', 'execute', 'escalate', 'complete'],
   events: ['created', 'updated', 'published', 'executed', 'escalated', 'completed'],
-}
+};
 ```
 
 ## Architecture

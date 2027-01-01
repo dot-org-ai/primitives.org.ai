@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // ServiceQuote
@@ -155,28 +155,10 @@ export const ServiceQuote: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'send',
-    'resend',
-    'accept',
-    'reject',
-    'expire',
-    'supersede',
-  ],
+  actions: ['create', 'update', 'send', 'resend', 'accept', 'reject', 'expire', 'supersede'],
 
-  events: [
-    'created',
-    'updated',
-    'sent',
-    'viewed',
-    'accepted',
-    'rejected',
-    'expired',
-    'superseded',
-  ],
-}
+  events: ['created', 'updated', 'sent', 'viewed', 'accepted', 'rejected', 'expired', 'superseded'],
+};
 
 // =============================================================================
 // ServiceOrder
@@ -345,28 +327,10 @@ export const ServiceOrder: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'confirm',
-    'process',
-    'start',
-    'complete',
-    'deliver',
-    'cancel',
-    'refund',
-  ],
+  actions: ['create', 'confirm', 'process', 'start', 'complete', 'deliver', 'cancel', 'refund'],
 
-  events: [
-    'created',
-    'confirmed',
-    'processing',
-    'started',
-    'completed',
-    'delivered',
-    'cancelled',
-    'refunded',
-  ],
-}
+  events: ['created', 'confirmed', 'processing', 'started', 'completed', 'delivered', 'cancelled', 'refunded'],
+};
 
 // =============================================================================
 // ServiceSubscription
@@ -519,29 +483,10 @@ export const ServiceSubscription: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'activate',
-    'pause',
-    'resume',
-    'upgrade',
-    'downgrade',
-    'cancel',
-    'renew',
-  ],
+  actions: ['create', 'activate', 'pause', 'resume', 'upgrade', 'downgrade', 'cancel', 'renew'],
 
-  events: [
-    'created',
-    'activated',
-    'paused',
-    'resumed',
-    'upgraded',
-    'downgraded',
-    'cancelled',
-    'renewed',
-    'trialEnded',
-  ],
-}
+  events: ['created', 'activated', 'paused', 'resumed', 'upgraded', 'downgraded', 'cancelled', 'renewed', 'trialEnded'],
+};
 
 // =============================================================================
 // Usage
@@ -670,22 +615,10 @@ export const Usage: Noun = {
     },
   },
 
-  actions: [
-    'record',
-    'aggregate',
-    'bill',
-    'dispute',
-    'adjust',
-  ],
+  actions: ['record', 'aggregate', 'bill', 'dispute', 'adjust'],
 
-  events: [
-    'recorded',
-    'aggregated',
-    'billed',
-    'disputed',
-    'adjusted',
-  ],
-}
+  events: ['recorded', 'aggregated', 'billed', 'disputed', 'adjusted'],
+};
 
 // =============================================================================
 // Invoice
@@ -838,26 +771,10 @@ export const Invoice: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'finalize',
-    'send',
-    'pay',
-    'void',
-    'markUncollectible',
-    'refund',
-  ],
+  actions: ['create', 'finalize', 'send', 'pay', 'void', 'markUncollectible', 'refund'],
 
-  events: [
-    'created',
-    'finalized',
-    'sent',
-    'paid',
-    'voided',
-    'markedUncollectible',
-    'refunded',
-  ],
-}
+  events: ['created', 'finalized', 'sent', 'paid', 'voided', 'markedUncollectible', 'refunded'],
+};
 
 // =============================================================================
 // Payment
@@ -997,23 +914,10 @@ export const Payment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'process',
-    'capture',
-    'refund',
-    'dispute',
-  ],
+  actions: ['create', 'process', 'capture', 'refund', 'dispute'],
 
-  events: [
-    'created',
-    'processing',
-    'succeeded',
-    'failed',
-    'refunded',
-    'disputed',
-  ],
-}
+  events: ['created', 'processing', 'succeeded', 'failed', 'refunded', 'disputed'],
+};
 
 // =============================================================================
 // Exports
@@ -1026,7 +930,7 @@ export const BillingEntities = {
   Usage,
   Invoice,
   Payment,
-}
+};
 
 export const BillingCategories = {
   quotes: ['ServiceQuote'],
@@ -1034,4 +938,4 @@ export const BillingCategories = {
   subscriptions: ['ServiceSubscription'],
   usage: ['Usage'],
   invoicing: ['Invoice', 'Payment'],
-} as const
+} as const;

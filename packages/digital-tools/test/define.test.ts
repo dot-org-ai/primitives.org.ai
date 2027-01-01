@@ -4,14 +4,8 @@
  * Covers defineTool, defineAndRegister, createToolExecutor, and toolBuilder.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import {
-  defineTool,
-  defineAndRegister,
-  createToolExecutor,
-  toolBuilder,
-  registry,
-} from '../src/index.js'
+import { describe, it, expect, beforeEach } from 'vitest';
+import { defineTool, defineAndRegister, createToolExecutor, toolBuilder, registry } from '../src/index.js';
 
 describe('defineTool', () => {
   it('creates a tool with basic config', () => {
@@ -28,13 +22,13 @@ describe('defineTool', () => {
         required: ['value'],
       },
       handler: async (input) => ({ result: input }),
-    })
+    });
 
-    expect(tool.id).toBe('basic.tool')
-    expect(tool.name).toBe('Basic Tool')
-    expect(tool.description).toBe('A basic tool')
-    expect(tool.category).toBe('data')
-  })
+    expect(tool.id).toBe('basic.tool');
+    expect(tool.name).toBe('Basic Tool');
+    expect(tool.description).toBe('A basic tool');
+    expect(tool.category).toBe('data');
+  });
 
   it('converts input schema to parameters', () => {
     const tool = defineTool({
@@ -51,14 +45,14 @@ describe('defineTool', () => {
         required: ['name'],
       },
       handler: async (input) => input,
-    })
+    });
 
-    expect(tool.parameters).toHaveLength(2)
-    expect(tool.parameters[0].name).toBe('name')
-    expect(tool.parameters[0].required).toBe(true)
-    expect(tool.parameters[1].name).toBe('age')
-    expect(tool.parameters[1].required).toBe(false)
-  })
+    expect(tool.parameters).toHaveLength(2);
+    expect(tool.parameters[0].name).toBe('name');
+    expect(tool.parameters[0].required).toBe(true);
+    expect(tool.parameters[1].name).toBe('age');
+    expect(tool.parameters[1].required).toBe(false);
+  });
 
   it('sets subcategory', () => {
     const tool = defineTool({
@@ -69,10 +63,10 @@ describe('defineTool', () => {
       subcategory: 'transform',
       input: { type: 'object', properties: {} },
       handler: async () => ({}),
-    })
+    });
 
-    expect(tool.subcategory).toBe('transform')
-  })
+    expect(tool.subcategory).toBe('transform');
+  });
 
   it('sets output schema', () => {
     const tool = defineTool({
@@ -88,11 +82,11 @@ describe('defineTool', () => {
         },
       },
       handler: async () => ({ result: 'done' }),
-    })
+    });
 
-    expect(tool.output).toBeDefined()
-    expect(tool.output?.schema).toHaveProperty('properties')
-  })
+    expect(tool.output).toBeDefined();
+    expect(tool.output?.schema).toHaveProperty('properties');
+  });
 
   it('applies options', () => {
     const tool = defineTool({
@@ -107,12 +101,12 @@ describe('defineTool', () => {
         tags: ['test', 'example'],
         idempotent: true,
       },
-    })
+    });
 
-    expect(tool.audience).toBe('agent')
-    expect(tool.tags).toContain('test')
-    expect(tool.idempotent).toBe(true)
-  })
+    expect(tool.audience).toBe('agent');
+    expect(tool.tags).toContain('test');
+    expect(tool.idempotent).toBe(true);
+  });
 
   it('handler is callable', async () => {
     const tool = defineTool({
@@ -126,18 +120,18 @@ describe('defineTool', () => {
         required: ['x'],
       },
       handler: async (input: { x: number }) => ({ doubled: input.x * 2 }),
-    })
+    });
 
-    const result = await tool.handler({ x: 5 })
+    const result = await tool.handler({ x: 5 });
 
-    expect(result).toEqual({ doubled: 10 })
-  })
-})
+    expect(result).toEqual({ doubled: 10 });
+  });
+});
 
 describe('defineAndRegister', () => {
   beforeEach(() => {
-    registry.clear()
-  })
+    registry.clear();
+  });
 
   it('creates and registers a tool', () => {
     const tool = defineAndRegister({
@@ -147,132 +141,135 @@ describe('defineAndRegister', () => {
       category: 'data',
       input: { type: 'object', properties: {} },
       handler: async () => ({}),
-    })
+    });
 
-    expect(tool.id).toBe('register.tool')
-    expect(registry.has('register.tool')).toBe(true)
-  })
-})
+    expect(tool.id).toBe('register.tool');
+    expect(registry.has('register.tool')).toBe(true);
+  });
+});
 
 describe('createToolExecutor', () => {
   beforeEach(() => {
-    registry.clear()
+    registry.clear();
 
-    registry.register(defineTool({
-      id: 'exec.test',
-      name: 'Exec Test',
-      description: 'Test execution',
-      category: 'data',
-      input: {
-        type: 'object',
-        properties: { value: { type: 'string' } },
-        required: ['value'],
-      },
-      handler: async (input: { value: string }) => ({
-        upper: input.value.toUpperCase(),
-      }),
-    }))
+    registry.register(
+      defineTool({
+        id: 'exec.test',
+        name: 'Exec Test',
+        description: 'Test execution',
+        category: 'data',
+        input: {
+          type: 'object',
+          properties: { value: { type: 'string' } },
+          required: ['value'],
+        },
+        handler: async (input: { value: string }) => ({
+          upper: input.value.toUpperCase(),
+        }),
+      })
+    );
 
-    registry.register(defineTool({
-      id: 'exec.agent-only',
-      name: 'Agent Only',
-      description: 'Agent only tool',
-      category: 'data',
-      input: { type: 'object', properties: {} },
-      handler: async () => ({ result: 'agent' }),
-      options: { audience: 'agent' },
-    }))
+    registry.register(
+      defineTool({
+        id: 'exec.agent-only',
+        name: 'Agent Only',
+        description: 'Agent only tool',
+        category: 'data',
+        input: { type: 'object', properties: {} },
+        handler: async () => ({ result: 'agent' }),
+        options: { audience: 'agent' },
+      })
+    );
 
-    registry.register(defineTool({
-      id: 'exec.error',
-      name: 'Error Tool',
-      description: 'Tool that throws',
-      category: 'data',
-      input: { type: 'object', properties: {} },
-      handler: async () => {
-        throw new Error('Tool error')
-      },
-    }))
-  })
+    registry.register(
+      defineTool({
+        id: 'exec.error',
+        name: 'Error Tool',
+        description: 'Tool that throws',
+        category: 'data',
+        input: { type: 'object', properties: {} },
+        handler: async () => {
+          throw new Error('Tool error');
+        },
+      })
+    );
+  });
 
   it('executes a tool with context', async () => {
     const executor = createToolExecutor({
       executor: { type: 'agent', id: 'agent_1', name: 'Test Agent' },
       environment: 'test',
-    })
+    });
 
-    const result = await executor.execute<{ value: string }, { upper: string }>(
-      'exec.test',
-      { value: 'hello' }
-    )
+    const result = await executor.execute<{ value: string }, { upper: string }>('exec.test', { value: 'hello' });
 
-    expect(result.success).toBe(true)
-    expect(result.data?.upper).toBe('HELLO')
-  })
+    expect(result.success).toBe(true);
+    expect(result.data?.upper).toBe('HELLO');
+  });
 
   it('returns error for non-existent tool', async () => {
     const executor = createToolExecutor({
       executor: { type: 'agent', id: 'agent_1', name: 'Test Agent' },
-    })
+    });
 
-    const result = await executor.execute('non.existent', {})
+    const result = await executor.execute('non.existent', {});
 
-    expect(result.success).toBe(false)
-    expect(result.error?.code).toBe('TOOL_NOT_FOUND')
-  })
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe('TOOL_NOT_FOUND');
+  });
 
   it('checks audience restrictions', async () => {
     const executor = createToolExecutor({
       executor: { type: 'human', id: 'user_1', name: 'Test User' },
-    })
+    });
 
-    const result = await executor.execute('exec.agent-only', {})
+    const result = await executor.execute('exec.agent-only', {});
 
-    expect(result.success).toBe(false)
-    expect(result.error?.code).toBe('ACCESS_DENIED')
-  })
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe('ACCESS_DENIED');
+  });
 
   it('handles execution errors', async () => {
     const executor = createToolExecutor({
       executor: { type: 'agent', id: 'agent_1', name: 'Test Agent' },
-    })
+    });
 
-    const result = await executor.execute('exec.error', {})
+    const result = await executor.execute('exec.error', {});
 
-    expect(result.success).toBe(false)
-    expect(result.error?.code).toBe('EXECUTION_ERROR')
-    expect(result.error?.message).toBe('Tool error')
-  })
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe('EXECUTION_ERROR');
+    expect(result.error?.message).toBe('Tool error');
+  });
 
   it('tracks execution metadata', async () => {
     const executor = createToolExecutor({
       executor: { type: 'agent', id: 'agent_1', name: 'Test Agent' },
       requestId: 'req_123',
-    })
+    });
 
-    const result = await executor.execute('exec.test', { value: 'test' })
+    const result = await executor.execute('exec.test', { value: 'test' });
 
-    expect(result.metadata?.duration).toBeGreaterThanOrEqual(0)
-    expect(result.metadata?.requestId).toBe('req_123')
-  })
+    expect(result.metadata?.duration).toBeGreaterThanOrEqual(0);
+    expect(result.metadata?.requestId).toBe('req_123');
+  });
 
   it('lists available tools', () => {
     const executor = createToolExecutor({
       executor: { type: 'human', id: 'user_1', name: 'Test User' },
-    })
+    });
 
-    const available = executor.listAvailable()
+    const available = executor.listAvailable();
 
     // Should not include agent-only tool
-    expect(available.some(t => t.id === 'exec.test')).toBe(true)
-    expect(available.some(t => t.id === 'exec.agent-only')).toBe(false)
-  })
-})
+    expect(available.some((t) => t.id === 'exec.test')).toBe(true);
+    expect(available.some((t) => t.id === 'exec.agent-only')).toBe(false);
+  });
+});
 
 describe('toolBuilder', () => {
   beforeEach(() => {
-    registry.clear()
-  })
+    registry.clear();
+  });
 
   it('builds a tool with fluent API', () => {
     const tool = toolBuilder('builder.test')
@@ -288,13 +285,13 @@ describe('toolBuilder', () => {
         required: ['value'],
       })
       .handler(async (input: { value: string }) => ({ result: input.value }))
-      .build()
+      .build();
 
-    expect(tool.id).toBe('builder.test')
-    expect(tool.name).toBe('Builder Test')
-    expect(tool.category).toBe('data')
-    expect(tool.subcategory).toBe('transform')
-  })
+    expect(tool.id).toBe('builder.test');
+    expect(tool.name).toBe('Builder Test');
+    expect(tool.category).toBe('data');
+    expect(tool.subcategory).toBe('transform');
+  });
 
   it('sets output schema', () => {
     const tool = toolBuilder('output.test')
@@ -304,10 +301,10 @@ describe('toolBuilder', () => {
       .input({ type: 'object', properties: {} })
       .output({ type: 'object', properties: { result: { type: 'string' } } })
       .handler(async () => ({ result: 'done' }))
-      .build()
+      .build();
 
-    expect(tool.output).toBeDefined()
-  })
+    expect(tool.output).toBeDefined();
+  });
 
   it('sets options', () => {
     const tool = toolBuilder('options.test')
@@ -320,11 +317,11 @@ describe('toolBuilder', () => {
         tags: ['builder'],
       })
       .handler(async () => ({}))
-      .build()
+      .build();
 
-    expect(tool.audience).toBe('both')
-    expect(tool.tags).toContain('builder')
-  })
+    expect(tool.audience).toBe('both');
+    expect(tool.tags).toContain('builder');
+  });
 
   it('registers tool with register()', () => {
     const tool = toolBuilder('register.test')
@@ -333,19 +330,19 @@ describe('toolBuilder', () => {
       .category('data')
       .input({ type: 'object', properties: {} })
       .handler(async () => ({}))
-      .register()
+      .register();
 
-    expect(registry.has('register.test')).toBe(true)
-  })
+    expect(registry.has('register.test')).toBe(true);
+  });
 
   it('throws if required fields are missing', () => {
     expect(() => {
       toolBuilder('incomplete.test')
         .name('Incomplete')
         // Missing description, category, input, handler
-        .build()
-    }).toThrow()
-  })
+        .build();
+    }).toThrow();
+  });
 
   it('handler is callable after build', async () => {
     const tool = toolBuilder('callable.test')
@@ -358,10 +355,10 @@ describe('toolBuilder', () => {
         required: ['n'],
       })
       .handler(async (input: { n: number }) => ({ squared: input.n * input.n }))
-      .build()
+      .build();
 
-    const result = await tool.handler({ n: 4 })
+    const result = await tool.handler({ n: 4 });
 
-    expect(result).toEqual({ squared: 16 })
-  })
-})
+    expect(result).toEqual({ squared: 16 });
+  });
+});

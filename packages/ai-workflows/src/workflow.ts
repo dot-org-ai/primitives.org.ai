@@ -29,7 +29,7 @@ import type {
   EveryProxy,
   ParsedEvent,
   DatabaseContext,
-} from './types.js'
+} from './types.js';
 
 /**
  * Well-known cron patterns for common schedules
@@ -53,7 +53,7 @@ const KNOWN_PATTERNS: Record<string, string> = {
   weekend: '0 0 * * 0,6',
   midnight: '0 0 * * *',
   noon: '0 12 * * *',
-}
+};
 
 /**
  * Time suffixes for day-based schedules
@@ -77,31 +77,31 @@ const TIME_PATTERNS: Record<string, { hour: number; minute: number }> = {
   at8pm: { hour: 20, minute: 0 },
   at9pm: { hour: 21, minute: 0 },
   atmidnight: { hour: 0, minute: 0 },
-}
+};
 
 /**
  * Combine a day pattern with a time pattern
  */
 function combineWithTime(baseCron: string, time: { hour: number; minute: number }): string {
-  const parts = baseCron.split(' ')
-  parts[0] = String(time.minute)
-  parts[1] = String(time.hour)
-  return parts.join(' ')
+  const parts = baseCron.split(' ');
+  parts[0] = String(time.minute);
+  parts[1] = String(time.hour);
+  return parts.join(' ');
 }
 
 /**
  * Parse event string into noun and event
  */
 export function parseEvent(event: string): ParsedEvent | null {
-  const parts = event.split('.')
+  const parts = event.split('.');
   if (parts.length !== 2) {
-    return null
+    return null;
   }
-  const [noun, eventName] = parts
+  const [noun, eventName] = parts;
   if (!noun || !eventName) {
-    return null
+    return null;
   }
-  return { noun, event: eventName }
+  return { noun, event: eventName };
 }
 
 /**
@@ -109,17 +109,17 @@ export function parseEvent(event: string): ParsedEvent | null {
  */
 export interface WorkflowInstance {
   /** Workflow definition with captured handlers */
-  definition: WorkflowDefinition
+  definition: WorkflowDefinition;
   /** Current state */
-  state: WorkflowState
+  state: WorkflowState;
   /** The $ context */
-  $: WorkflowContext
+  $: WorkflowContext;
   /** Send an event */
-  send: <T = unknown>(event: string, data: T) => Promise<void>
+  send: <T = unknown>(event: string, data: T) => Promise<void>;
   /** Start the workflow (begin processing schedules) */
-  start: () => Promise<void>
+  start: () => Promise<void>;
   /** Stop the workflow */
-  stop: () => Promise<void>
+  stop: () => Promise<void>;
 }
 
 /**
@@ -150,22 +150,19 @@ export interface WorkflowInstance {
  * await workflow.send('Customer.created', { name: 'John', email: 'john@example.com' })
  * ```
  */
-export function Workflow(
-  setup: ($: WorkflowContext) => void,
-  options: WorkflowOptions = {}
-): WorkflowInstance {
+export function Workflow(setup: ($: WorkflowContext) => void, options: WorkflowOptions = {}): WorkflowInstance {
   // Registries for handlers captured during setup
-  const eventRegistry: EventRegistration[] = []
-  const scheduleRegistry: ScheduleRegistration[] = []
+  const eventRegistry: EventRegistration[] = [];
+  const scheduleRegistry: ScheduleRegistration[] = [];
 
   // State
   const state: WorkflowState = {
     context: { ...options.context },
     history: [],
-  }
+  };
 
   // Schedule timers
-  let scheduleTimers: NodeJS.Timeout[] = []
+  let scheduleTimers: NodeJS.Timeout[] = [];
 
   /**
    * Add to history
@@ -174,8 +171,8 @@ export function Workflow(
     state.history.push({
       ...entry,
       timestamp: Date.now(),
-    })
-  }
+    });
+  };
 
   /**
    * Register an event handler
@@ -186,8 +183,8 @@ export function Workflow(
       event,
       handler,
       source: handler.toString(),
-    })
-  }
+    });
+  };
 
   /**
    * Register a schedule handler
@@ -197,8 +194,8 @@ export function Workflow(
       interval,
       handler,
       source: handler.toString(),
-    })
-  }
+    });
+  };
 
   /**
    * Create the $.on proxy
@@ -206,16 +203,19 @@ export function Workflow(
   const createOnProxy = (): OnProxy => {
     return new Proxy({} as OnProxy, {
       get(_target, noun: string) {
-        return new Proxy({}, {
-          get(_eventTarget, event: string) {
-            return (handler: EventHandler) => {
-              registerEventHandler(noun, event, handler)
-            }
+        return new Proxy(
+          {},
+          {
+            get(_eventTarget, event: string) {
+              return (handler: EventHandler) => {
+                registerEventHandler(noun, event, handler);
+              };
+            },
           }
-        })
-      }
-    })
-  }
+        );
+      },
+    });
+  };
 
   /**
    * Create the $.every proxy
@@ -223,26 +223,26 @@ export function Workflow(
   const createEveryProxy = (): EveryProxy => {
     const handler = {
       get(_target: unknown, prop: string) {
-        const pattern = KNOWN_PATTERNS[prop]
+        const pattern = KNOWN_PATTERNS[prop];
         if (pattern) {
           const result = (handlerFn: ScheduleHandler) => {
-            registerScheduleHandler({ type: 'cron', expression: pattern, natural: prop }, handlerFn)
-          }
+            registerScheduleHandler({ type: 'cron', expression: pattern, natural: prop }, handlerFn);
+          };
           return new Proxy(result, {
             get(_t, timeKey: string) {
-              const time = TIME_PATTERNS[timeKey]
+              const time = TIME_PATTERNS[timeKey];
               if (time) {
-                const cron = combineWithTime(pattern, time)
+                const cron = combineWithTime(pattern, time);
                 return (handlerFn: ScheduleHandler) => {
-                  registerScheduleHandler({ type: 'cron', expression: cron, natural: `${prop}.${timeKey}` }, handlerFn)
-                }
+                  registerScheduleHandler({ type: 'cron', expression: cron, natural: `${prop}.${timeKey}` }, handlerFn);
+                };
               }
-              return undefined
+              return undefined;
             },
             apply(_t, _thisArg, args) {
-              registerScheduleHandler({ type: 'cron', expression: pattern, natural: prop }, args[0])
-            }
-          })
+              registerScheduleHandler({ type: 'cron', expression: pattern, natural: prop }, args[0]);
+            },
+          });
         }
 
         // Plural units (seconds, minutes, hours, days, weeks)
@@ -252,82 +252,71 @@ export function Workflow(
           hours: 'hour',
           days: 'day',
           weeks: 'week',
-        }
+        };
         if (pluralUnits[prop]) {
           return (value: number) => (handlerFn: ScheduleHandler) => {
-            registerScheduleHandler(
-              { type: pluralUnits[prop] as any, value, natural: `${value} ${prop}` },
-              handlerFn
-            )
-          }
+            registerScheduleHandler({ type: pluralUnits[prop] as any, value, natural: `${value} ${prop}` }, handlerFn);
+          };
         }
 
-        return undefined
+        return undefined;
       },
 
       apply(_target: unknown, _thisArg: unknown, args: unknown[]) {
-        const [description, handler] = args as [string, ScheduleHandler]
+        const [description, handler] = args as [string, ScheduleHandler];
         if (typeof description === 'string' && typeof handler === 'function') {
-          registerScheduleHandler({ type: 'natural', description }, handler)
+          registerScheduleHandler({ type: 'natural', description }, handler);
         }
-      }
-    }
+      },
+    };
 
-    return new Proxy(function() {} as any, handler)
-  }
+    return new Proxy(function () {} as any, handler);
+  };
 
   /**
    * Deliver an event to matching handlers (fire and forget)
    */
   const deliverEvent = async (event: string, data: unknown): Promise<void> => {
-    const parsed = parseEvent(event)
+    const parsed = parseEvent(event);
     if (!parsed) {
-      console.warn(`Invalid event format: ${event}. Expected Noun.event`)
-      return
+      console.warn(`Invalid event format: ${event}. Expected Noun.event`);
+      return;
     }
 
-    const matching = eventRegistry.filter(
-      h => h.noun === parsed.noun && h.event === parsed.event
-    )
+    const matching = eventRegistry.filter((h) => h.noun === parsed.noun && h.event === parsed.event);
 
     if (matching.length === 0) {
-      return
+      return;
     }
 
     await Promise.all(
       matching.map(async ({ handler }) => {
         try {
-          await handler(data, $)
+          await handler(data, $);
         } catch (error) {
-          console.error(`Error in handler for ${event}:`, error)
+          console.error(`Error in handler for ${event}:`, error);
         }
       })
-    )
-  }
+    );
+  };
 
   /**
    * Execute an event and wait for result from first matching handler
    */
-  const executeEvent = async <TResult = unknown>(
-    event: string,
-    data: unknown,
-    durable: boolean
-  ): Promise<TResult> => {
-    const parsed = parseEvent(event)
+  const executeEvent = async <TResult = unknown>(event: string, data: unknown, durable: boolean): Promise<TResult> => {
+    const parsed = parseEvent(event);
     if (!parsed) {
-      throw new Error(`Invalid event format: ${event}. Expected Noun.event`)
+      throw new Error(`Invalid event format: ${event}. Expected Noun.event`);
     }
 
-    const matching = eventRegistry.filter(
-      h => h.noun === parsed.noun && h.event === parsed.event
-    )
+    const matching = eventRegistry.filter((h) => h.noun === parsed.noun && h.event === parsed.event);
 
     if (matching.length === 0) {
-      throw new Error(`No handler registered for ${event}`)
+      throw new Error(`No handler registered for ${event}`);
     }
 
     // Use first matching handler for result
-    const { handler } = matching[0]!
+    const { handler } = matching[0]!;
 
     if (durable && options.db) {
       // Create action for durability tracking
@@ -336,52 +325,52 @@ export function Workflow(
         object: event,
         action: 'execute',
         metadata: { data },
-      })
+      });
     }
 
     try {
-      const result = await handler(data, $)
-      return result as TResult
+      const result = await handler(data, $);
+      return result as TResult;
     } catch (error) {
       if (durable) {
         // Could implement retry logic here
-        console.error(`[workflow] Durable action failed for ${event}:`, error)
+        console.error(`[workflow] Durable action failed for ${event}:`, error);
       }
-      throw error
+      throw error;
     }
-  }
+  };
 
   /**
    * Create the $ context
    */
   const $: WorkflowContext = {
     async send<T = unknown>(event: string, data: T): Promise<void> {
-      addHistory({ type: 'event', name: event, data })
+      addHistory({ type: 'event', name: event, data });
 
       // Record to database if connected (durable)
       if (options.db) {
-        await options.db.recordEvent(event, data)
+        await options.db.recordEvent(event, data);
       }
 
-      await deliverEvent(event, data)
+      await deliverEvent(event, data);
     },
 
     async do<TData = unknown, TResult = unknown>(event: string, data: TData): Promise<TResult> {
-      addHistory({ type: 'action', name: `do:${event}`, data })
+      addHistory({ type: 'action', name: `do:${event}`, data });
 
       // Record to database (durable)
       if (options.db) {
-        await options.db.recordEvent(event, data)
+        await options.db.recordEvent(event, data);
       }
 
-      return executeEvent<TResult>(event, data, true)
+      return executeEvent<TResult>(event, data, true);
     },
 
     async try<TData = unknown, TResult = unknown>(event: string, data: TData): Promise<TResult> {
-      addHistory({ type: 'action', name: `try:${event}`, data })
+      addHistory({ type: 'action', name: `try:${event}`, data });
 
       // Non-durable - no database recording
-      return executeEvent<TResult>(event, data, false)
+      return executeEvent<TResult>(event, data, false);
     },
 
     on: createOnProxy(),
@@ -396,72 +385,74 @@ export function Workflow(
         current: state.current,
         context: { ...state.context },
         history: [...state.history],
-      }
+      };
     },
 
     set<T = unknown>(key: string, value: T): void {
-      state.context[key] = value
+      state.context[key] = value;
     },
 
     get<T = unknown>(key: string): T | undefined {
-      return state.context[key] as T | undefined
+      return state.context[key] as T | undefined;
     },
 
     log(message: string, data?: unknown): void {
-      addHistory({ type: 'action', name: 'log', data: { message, data } })
-      console.log(`[workflow] ${message}`, data ?? '')
+      addHistory({ type: 'action', name: 'log', data: { message, data } });
+      console.log(`[workflow] ${message}`, data ?? '');
     },
 
     db: options.db,
-  }
+  };
 
   // Run setup to capture handlers
-  setup($)
+  setup($);
 
   /**
    * Start schedule handlers
    */
   const startSchedules = async (): Promise<void> => {
     for (const schedule of scheduleRegistry) {
-      const { interval, handler } = schedule
+      const { interval, handler } = schedule;
 
-      let ms = 0
+      let ms = 0;
       switch (interval.type) {
         case 'second':
-          ms = (interval.value ?? 1) * 1000
-          break
+          ms = (interval.value ?? 1) * 1000;
+          break;
         case 'minute':
-          ms = (interval.value ?? 1) * 60 * 1000
-          break
+          ms = (interval.value ?? 1) * 60 * 1000;
+          break;
         case 'hour':
-          ms = (interval.value ?? 1) * 60 * 60 * 1000
-          break
+          ms = (interval.value ?? 1) * 60 * 60 * 1000;
+          break;
         case 'day':
-          ms = (interval.value ?? 1) * 24 * 60 * 60 * 1000
-          break
+          ms = (interval.value ?? 1) * 24 * 60 * 60 * 1000;
+          break;
         case 'week':
-          ms = (interval.value ?? 1) * 7 * 24 * 60 * 60 * 1000
-          break
+          ms = (interval.value ?? 1) * 7 * 24 * 60 * 60 * 1000;
+          break;
         case 'cron':
         case 'natural':
           // Cron/natural need special handling
-          console.log(`[workflow] Cron/natural scheduling not yet implemented: ${interval.type === 'cron' ? interval.expression : interval.description}`)
-          continue
+          console.log(
+            `[workflow] Cron/natural scheduling not yet implemented: ${interval.type === 'cron' ? interval.expression : interval.description}`
+          );
+          continue;
       }
 
       if (ms > 0) {
         const timer = setInterval(async () => {
           try {
-            addHistory({ type: 'schedule', name: interval.natural ?? interval.type })
-            await handler($)
+            addHistory({ type: 'schedule', name: interval.natural ?? interval.type });
+            await handler($);
           } catch (error) {
-            console.error('[workflow] Schedule handler error:', error)
+            console.error('[workflow] Schedule handler error:', error);
           }
-        }, ms)
-        scheduleTimers.push(timer)
+        }, ms);
+        scheduleTimers.push(timer);
       }
     }
-  }
+  };
 
   const instance: WorkflowInstance = {
     definition: {
@@ -472,70 +463,73 @@ export function Workflow(
     },
 
     get state() {
-      return state
+      return state;
     },
 
     $,
 
     async send<T = unknown>(event: string, data: T): Promise<void> {
-      await $.send(event, data)
+      await $.send(event, data);
     },
 
     async start(): Promise<void> {
-      console.log(`[workflow] Starting with ${eventRegistry.length} event handlers and ${scheduleRegistry.length} schedules`)
-      await startSchedules()
+      console.log(`[workflow] Starting with ${eventRegistry.length} event handlers and ${scheduleRegistry.length} schedules`);
+      await startSchedules();
     },
 
     async stop(): Promise<void> {
-      console.log('[workflow] Stopping')
+      console.log('[workflow] Stopping');
       for (const timer of scheduleTimers) {
-        clearInterval(timer)
+        clearInterval(timer);
       }
-      scheduleTimers = []
+      scheduleTimers = [];
     },
-  }
+  };
 
-  return instance
+  return instance;
 }
 
 /**
  * Create an isolated $ context for testing
  */
 export function createTestContext(): WorkflowContext & { emittedEvents: Array<{ event: string; data: unknown }> } {
-  const emittedEvents: Array<{ event: string; data: unknown }> = []
-  const stateContext: Record<string, unknown> = {}
-  const history: WorkflowHistoryEntry[] = []
+  const emittedEvents: Array<{ event: string; data: unknown }> = [];
+  const stateContext: Record<string, unknown> = {};
+  const history: WorkflowHistoryEntry[] = [];
 
   const $: WorkflowContext & { emittedEvents: Array<{ event: string; data: unknown }> } = {
     emittedEvents,
 
     async send<T = unknown>(event: string, data: T): Promise<void> {
-      emittedEvents.push({ event, data })
+      emittedEvents.push({ event, data });
     },
 
     async do<TData = unknown, TResult = unknown>(_event: string, _data: TData): Promise<TResult> {
-      throw new Error('$.do not implemented in test context - register handlers via Workflow()')
+      throw new Error('$.do not implemented in test context - register handlers via Workflow()');
     },
 
     async try<TData = unknown, TResult = unknown>(_event: string, _data: TData): Promise<TResult> {
-      throw new Error('$.try not implemented in test context - register handlers via Workflow()')
+      throw new Error('$.try not implemented in test context - register handlers via Workflow()');
     },
 
     on: new Proxy({} as OnProxy, {
       get() {
-        return new Proxy({}, {
-          get() {
-            return () => {} // No-op for testing
+        return new Proxy(
+          {},
+          {
+            get() {
+              return () => {}; // No-op for testing
+            },
           }
-        })
-      }
+        );
+      },
     }),
 
-    every: new Proxy(function() {} as any, {
+    every: new Proxy(function () {} as any, {
       get() {
-        return () => () => {} // No-op for testing
+        return () => () => {}; // No-op for testing
       },
-      apply() {}
+      apply() {},
     }),
 
     state: stateContext,
@@ -544,26 +538,35 @@ export function createTestContext(): WorkflowContext & { emittedEvents: Array<{ 
       return {
         context: { ...stateContext },
         history: [...history],
-      }
+      };
     },
 
     set<T = unknown>(key: string, value: T): void {
-      stateContext[key] = value
+      stateContext[key] = value;
     },
 
     get<T = unknown>(key: string): T | undefined {
-      return stateContext[key] as T | undefined
+      return stateContext[key] as T | undefined;
     },
 
     log(message: string, data?: unknown) {
-      console.log(`[test] ${message}`, data ?? '')
+      console.log(`[test] ${message}`, data ?? '');
     },
-  }
+  };
 
-  return $
+  return $;
 }
 
 // Also export standalone on/every for import { on, every } usage
-export { on, registerEventHandler, getEventHandlers, clearEventHandlers } from './on.js'
-export { every, registerScheduleHandler, getScheduleHandlers, clearScheduleHandlers, toCron, intervalToMs, formatInterval, setCronConverter } from './every.js'
-export { send } from './send.js'
+export { on, registerEventHandler, getEventHandlers, clearEventHandlers } from './on.js';
+export {
+  every,
+  registerScheduleHandler,
+  getScheduleHandlers,
+  clearScheduleHandlers,
+  toCron,
+  intervalToMs,
+  formatInterval,
+  setCronConverter,
+} from './every.js';
+export { send } from './send.js';

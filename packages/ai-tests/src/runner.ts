@@ -4,36 +4,36 @@
  * Provides vitest-compatible test runner API via RPC.
  */
 
-import { RpcTarget } from 'cloudflare:workers'
-import type { TestResult, TestResults, TestFn, HookFn, RegisteredTest } from './types.js'
+import { RpcTarget } from 'cloudflare:workers';
+import type { TestResult, TestResults, TestFn, HookFn, RegisteredTest } from './types.js';
 
 /**
  * Test runner that collects and runs tests
  */
 export class TestRunner extends RpcTarget {
-  private tests: RegisteredTest[] = []
-  private currentSuite: string = ''
-  private beforeEachHooks: HookFn[] = []
-  private afterEachHooks: HookFn[] = []
-  private beforeAllHooks: HookFn[] = []
-  private afterAllHooks: HookFn[] = []
+  private tests: RegisteredTest[] = [];
+  private currentSuite: string = '';
+  private beforeEachHooks: HookFn[] = [];
+  private afterEachHooks: HookFn[] = [];
+  private beforeAllHooks: HookFn[] = [];
+  private afterAllHooks: HookFn[] = [];
 
   /**
    * Define a test suite
    */
   describe(name: string, fn: () => void): void {
-    const prevSuite = this.currentSuite
-    const prevBeforeEach = [...this.beforeEachHooks]
-    const prevAfterEach = [...this.afterEachHooks]
+    const prevSuite = this.currentSuite;
+    const prevBeforeEach = [...this.beforeEachHooks];
+    const prevAfterEach = [...this.afterEachHooks];
 
-    this.currentSuite = this.currentSuite ? `${this.currentSuite} > ${name}` : name
+    this.currentSuite = this.currentSuite ? `${this.currentSuite} > ${name}` : name;
 
     try {
-      fn()
+      fn();
     } finally {
-      this.currentSuite = prevSuite
-      this.beforeEachHooks = prevBeforeEach
-      this.afterEachHooks = prevAfterEach
+      this.currentSuite = prevSuite;
+      this.beforeEachHooks = prevBeforeEach;
+      this.afterEachHooks = prevAfterEach;
     }
   }
 
@@ -41,110 +41,108 @@ export class TestRunner extends RpcTarget {
    * Define a test
    */
   it(name: string, fn: TestFn): void {
-    const fullName = this.currentSuite ? `${this.currentSuite} > ${name}` : name
+    const fullName = this.currentSuite ? `${this.currentSuite} > ${name}` : name;
     this.tests.push({
       name: fullName,
       fn,
       hooks: {
         before: [...this.beforeEachHooks],
-        after: [...this.afterEachHooks]
-      }
-    })
+        after: [...this.afterEachHooks],
+      },
+    });
   }
 
   /**
    * Alias for it
    */
   test(name: string, fn: TestFn): void {
-    this.it(name, fn)
+    this.it(name, fn);
   }
 
   /**
    * Skip a test
    */
   skip(name: string, _fn?: TestFn): void {
-    const fullName = this.currentSuite ? `${this.currentSuite} > ${name}` : name
+    const fullName = this.currentSuite ? `${this.currentSuite} > ${name}` : name;
     this.tests.push({
       name: fullName,
       fn: null,
       hooks: { before: [], after: [] },
-      skip: true
-    })
+      skip: true,
+    });
   }
 
   /**
    * Run only this test
    */
   only(name: string, fn: TestFn): void {
-    const fullName = this.currentSuite ? `${this.currentSuite} > ${name}` : name
+    const fullName = this.currentSuite ? `${this.currentSuite} > ${name}` : name;
     this.tests.push({
       name: fullName,
       fn,
       hooks: {
         before: [...this.beforeEachHooks],
-        after: [...this.afterEachHooks]
+        after: [...this.afterEachHooks],
       },
-      only: true
-    })
+      only: true,
+    });
   }
 
   /**
    * Register a beforeEach hook
    */
   beforeEach(fn: HookFn): void {
-    this.beforeEachHooks.push(fn)
+    this.beforeEachHooks.push(fn);
   }
 
   /**
    * Register an afterEach hook
    */
   afterEach(fn: HookFn): void {
-    this.afterEachHooks.push(fn)
+    this.afterEachHooks.push(fn);
   }
 
   /**
    * Register a beforeAll hook
    */
   beforeAll(fn: HookFn): void {
-    this.beforeAllHooks.push(fn)
+    this.beforeAllHooks.push(fn);
   }
 
   /**
    * Register an afterAll hook
    */
   afterAll(fn: HookFn): void {
-    this.afterAllHooks.push(fn)
+    this.afterAllHooks.push(fn);
   }
 
   /**
    * Run all registered tests and return results
    */
   async run(): Promise<TestResults> {
-    const startTime = Date.now()
-    const results: TestResult[] = []
+    const startTime = Date.now();
+    const results: TestResult[] = [];
 
     // Check for .only tests
-    const hasOnly = this.tests.some(t => t.only)
-    const testsToRun = hasOnly
-      ? this.tests.filter(t => t.only || t.skip)
-      : this.tests
+    const hasOnly = this.tests.some((t) => t.only);
+    const testsToRun = hasOnly ? this.tests.filter((t) => t.only || t.skip) : this.tests;
 
     // Run beforeAll hooks
     for (const hook of this.beforeAllHooks) {
       try {
-        await hook()
+        await hook();
       } catch (e) {
         // If beforeAll fails, fail all tests
-        const error = e instanceof Error ? e.message : String(e)
+        const error = e instanceof Error ? e.message : String(e);
         for (const test of testsToRun) {
           results.push({
             name: test.name,
             passed: false,
             error: `beforeAll hook failed: ${error}`,
-            duration: 0
-          })
+            duration: 0,
+          });
         }
-        return this.buildResults(results, startTime)
+        return this.buildResults(results, startTime);
       }
     }
 
@@ -155,78 +153,78 @@ export class TestRunner extends RpcTarget {
           name: test.name,
           passed: true,
           skipped: true,
-          duration: 0
-        })
-        continue
+          duration: 0,
+        });
+        continue;
       }
 
-      const testStart = Date.now()
+      const testStart = Date.now();
 
       try {
         // Run beforeEach hooks
         for (const hook of test.hooks.before) {
-          await hook()
+          await hook();
         }
 
         // Run the test
         if (test.fn) {
-          await test.fn()
+          await test.fn();
         }
 
         // Run afterEach hooks
         for (const hook of test.hooks.after) {
-          await hook()
+          await hook();
         }
 
         results.push({
           name: test.name,
           passed: true,
-          duration: Date.now() - testStart
-        })
+          duration: Date.now() - testStart,
+        });
       } catch (e) {
         results.push({
           name: test.name,
           passed: false,
           error: e instanceof Error ? e.message : String(e),
-          duration: Date.now() - testStart
-        })
+          duration: Date.now() - testStart,
+        });
       }
     }
 
     // Run afterAll hooks
     for (const hook of this.afterAllHooks) {
       try {
-        await hook()
+        await hook();
       } catch (e) {
         // Log but don't fail tests
-        console.error('afterAll hook failed:', e)
+        console.error('afterAll hook failed:', e);
       }
     }
 
-    return this.buildResults(results, startTime)
+    return this.buildResults(results, startTime);
   }
 
   /**
    * Clear all registered tests and hooks
    */
   reset(): void {
-    this.tests = []
-    this.currentSuite = ''
-    this.beforeEachHooks = []
-    this.afterEachHooks = []
-    this.beforeAllHooks = []
-    this.afterAllHooks = []
+    this.tests = [];
+    this.currentSuite = '';
+    this.beforeEachHooks = [];
+    this.afterEachHooks = [];
+    this.beforeAllHooks = [];
+    this.afterAllHooks = [];
   }
 
   private buildResults(results: TestResult[], startTime: number): TestResults {
     return {
       total: results.length,
-      passed: results.filter(r => r.passed && !r.skipped).length,
-      failed: results.filter(r => !r.passed).length,
-      skipped: results.filter(r => r.skipped).length,
+      passed: results.filter((r) => r.passed && !r.skipped).length,
+      failed: results.filter((r) => !r.passed).length,
+      skipped: results.filter((r) => r.skipped).length,
       tests: results,
-      duration: Date.now() - startTime
-    }
+      duration: Date.now() - startTime,
+    };
   }
 }
 
@@ -234,5 +232,5 @@ export class TestRunner extends RpcTarget {
  * Create a new test runner instance
  */
 export function createRunner(): TestRunner {
-  return new TestRunner()
+  return new TestRunner();
 }

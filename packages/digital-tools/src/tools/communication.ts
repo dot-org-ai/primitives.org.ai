@@ -8,33 +8,30 @@
  * @packageDocumentation
  */
 
-import { defineTool } from '../define.js'
-import type { AnyTool } from '../types.js'
+import { defineTool } from '../define.js';
+import type { AnyTool } from '../types.js';
 
 /**
  * Email input type
  */
 interface EmailInput {
-  to: string[]
-  cc?: string[]
-  bcc?: string[]
-  subject: string
-  body: string
-  html?: string
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  body: string;
+  html?: string;
   attachments?: Array<{
-    filename: string
-    content: string
-    contentType?: string
-  }>
+    filename: string;
+    content: string;
+    contentType?: string;
+  }>;
 }
 
 /**
  * Send an email
  */
-export const sendEmail = defineTool<
-  EmailInput,
-  { success: boolean; messageId?: string; error?: string }
->({
+export const sendEmail = defineTool<EmailInput, { success: boolean; messageId?: string; error?: string }>({
   id: 'communication.email.send',
   name: 'Send Email',
   description: 'Send an email to one or more recipients',
@@ -67,14 +64,14 @@ export const sendEmail = defineTool<
   handler: async (input) => {
     // In production, this would integrate with an email service
     // (SendGrid, SES, Postmark, etc.)
-    console.log('[Email] Sending to:', input.to.join(', '))
-    console.log('[Email] Subject:', input.subject)
+    console.log('[Email] Sending to:', input.to.join(', '));
+    console.log('[Email] Subject:', input.subject);
 
     // Simulate sending
     return {
       success: true,
       messageId: `msg_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-    }
+    };
   },
   options: {
     audience: 'both',
@@ -82,26 +79,23 @@ export const sendEmail = defineTool<
     requiresConfirmation: true,
     permissions: [{ type: 'execute', resource: 'email' }],
   },
-})
+});
 
 /**
  * Slack message input
  */
 interface SlackMessageInput {
-  channel: string
-  text: string
-  blocks?: unknown[]
-  threadTs?: string
-  unfurlLinks?: boolean
+  channel: string;
+  text: string;
+  blocks?: unknown[];
+  threadTs?: string;
+  unfurlLinks?: boolean;
 }
 
 /**
  * Send a Slack message
  */
-export const sendSlackMessage = defineTool<
-  SlackMessageInput,
-  { success: boolean; ts?: string; channel?: string; error?: string }
->({
+export const sendSlackMessage = defineTool<SlackMessageInput, { success: boolean; ts?: string; channel?: string; error?: string }>({
   id: 'communication.slack.send',
   name: 'Send Slack Message',
   description: 'Send a message to a Slack channel or thread',
@@ -120,41 +114,38 @@ export const sendSlackMessage = defineTool<
   },
   handler: async (input) => {
     // In production, this would integrate with Slack API
-    console.log('[Slack] Sending to:', input.channel)
-    console.log('[Slack] Message:', input.text)
+    console.log('[Slack] Sending to:', input.channel);
+    console.log('[Slack] Message:', input.text);
 
     return {
       success: true,
       ts: `${Date.now()}.000001`,
       channel: input.channel,
-    }
+    };
   },
   options: {
     audience: 'both',
     tags: ['slack', 'message', 'chat'],
     permissions: [{ type: 'execute', resource: 'slack' }],
   },
-})
+});
 
 /**
  * Notification input
  */
 interface NotificationInput {
-  channel: 'email' | 'slack' | 'sms' | 'push' | 'webhook'
-  recipients: string[]
-  title: string
-  message: string
-  priority?: 'low' | 'normal' | 'high' | 'urgent'
-  data?: Record<string, unknown>
+  channel: 'email' | 'slack' | 'sms' | 'push' | 'webhook';
+  recipients: string[];
+  title: string;
+  message: string;
+  priority?: 'low' | 'normal' | 'high' | 'urgent';
+  data?: Record<string, unknown>;
 }
 
 /**
  * Send a notification
  */
-export const sendNotification = defineTool<
-  NotificationInput,
-  { success: boolean; notificationId: string; delivered: string[] }
->({
+export const sendNotification = defineTool<NotificationInput, { success: boolean; notificationId: string; delivered: string[] }>({
   id: 'communication.notify',
   name: 'Send Notification',
   description: 'Send a notification through various channels',
@@ -181,38 +172,35 @@ export const sendNotification = defineTool<
     required: ['channel', 'recipients', 'title', 'message'],
   },
   handler: async (input) => {
-    console.log(`[Notification] [${input.channel}] ${input.title}`)
-    console.log(`[Notification] Recipients:`, input.recipients)
-    console.log(`[Notification] Priority:`, input.priority || 'normal')
+    console.log(`[Notification] [${input.channel}] ${input.title}`);
+    console.log(`[Notification] Recipients:`, input.recipients);
+    console.log(`[Notification] Priority:`, input.priority || 'normal');
 
     return {
       success: true,
       notificationId: `notif_${Date.now()}`,
       delivered: input.recipients,
-    }
+    };
   },
   options: {
     audience: 'both',
     tags: ['notify', 'alert', 'message'],
   },
-})
+});
 
 /**
  * SMS input
  */
 interface SmsInput {
-  to: string
-  message: string
-  from?: string
+  to: string;
+  message: string;
+  from?: string;
 }
 
 /**
  * Send an SMS
  */
-export const sendSms = defineTool<
-  SmsInput,
-  { success: boolean; messageId?: string; error?: string }
->({
+export const sendSms = defineTool<SmsInput, { success: boolean; messageId?: string; error?: string }>({
   id: 'communication.sms.send',
   name: 'Send SMS',
   description: 'Send an SMS text message',
@@ -229,13 +217,13 @@ export const sendSms = defineTool<
   },
   handler: async (input) => {
     // In production, this would integrate with Twilio, etc.
-    console.log('[SMS] Sending to:', input.to)
-    console.log('[SMS] Message:', input.message.slice(0, 160))
+    console.log('[SMS] Sending to:', input.to);
+    console.log('[SMS] Message:', input.message.slice(0, 160));
 
     return {
       success: true,
       messageId: `sms_${Date.now()}`,
-    }
+    };
   },
   options: {
     audience: 'both',
@@ -243,14 +231,9 @@ export const sendSms = defineTool<
     requiresConfirmation: true,
     permissions: [{ type: 'execute', resource: 'sms' }],
   },
-})
+});
 
 /**
  * All communication tools
  */
-export const communicationTools: AnyTool[] = [
-  sendEmail,
-  sendSlackMessage,
-  sendNotification,
-  sendSms,
-]
+export const communicationTools: AnyTool[] = [sendEmail, sendSlackMessage, sendNotification, sendSms];

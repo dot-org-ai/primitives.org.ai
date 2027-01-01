@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Business
@@ -193,30 +193,10 @@ export const Business: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'launch',
-    'pivot',
-    'scale',
-    'acquire',
-    'merge',
-    'close',
-    'archive',
-  ],
+  actions: ['create', 'update', 'launch', 'pivot', 'scale', 'acquire', 'merge', 'close', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'launched',
-    'pivoted',
-    'scaled',
-    'acquired',
-    'merged',
-    'closed',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'launched', 'pivoted', 'scaled', 'acquired', 'merged', 'closed', 'archived'],
+};
 
 // =============================================================================
 // Vision
@@ -289,26 +269,10 @@ export const Vision: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'revise',
-    'achieve',
-    'abandon',
-    'archive',
-  ],
+  actions: ['create', 'update', 'activate', 'revise', 'achieve', 'abandon', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'revised',
-    'achieved',
-    'abandoned',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'revised', 'achieved', 'abandoned', 'archived'],
+};
 
 // =============================================================================
 // Value
@@ -373,22 +337,10 @@ export const Value: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'prioritize',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'prioritize', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'prioritized',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'prioritized', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -398,9 +350,9 @@ export const BusinessEntities = {
   Business,
   Vision,
   Value,
-}
+};
 
 export const BusinessCategories = {
   core: ['Business'],
   purpose: ['Vision', 'Value'],
-} as const
+} as const;

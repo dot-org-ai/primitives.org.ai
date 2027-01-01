@@ -7,14 +7,7 @@
  * @module app
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource } from '@/core/rpc';
 
 // =============================================================================
 // Common Types
@@ -23,12 +16,12 @@ import type {
 /**
  * Development lifecycle status.
  */
-export type LifecycleStatus = 'development' | 'alpha' | 'beta' | 'stable' | 'deprecated' | 'sunset'
+export type LifecycleStatus = 'development' | 'alpha' | 'beta' | 'stable' | 'deprecated' | 'sunset';
 
 /**
  * Platform target.
  */
-export type Platform = 'web' | 'ios' | 'android' | 'macos' | 'windows' | 'linux' | 'cross-platform'
+export type Platform = 'web' | 'ios' | 'android' | 'macos' | 'windows' | 'linux' | 'cross-platform';
 
 // =============================================================================
 // App - User Application
@@ -37,7 +30,7 @@ export type Platform = 'web' | 'ios' | 'android' | 'macos' | 'windows' | 'linux'
 /**
  * Application type.
  */
-export type AppType = 'web' | 'mobile' | 'desktop' | 'native' | 'hybrid' | 'pwa'
+export type AppType = 'web' | 'mobile' | 'desktop' | 'native' | 'hybrid' | 'pwa';
 
 /**
  * Application that users interact with.
@@ -64,75 +57,75 @@ export type AppType = 'web' | 'mobile' | 'desktop' | 'native' | 'hybrid' | 'pwa'
  */
 export interface App {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Application name */
-  name: string
+  name: string;
 
   /** Application type */
-  type: AppType
+  type: AppType;
 
   /** Lifecycle status */
-  status: LifecycleStatus
+  status: LifecycleStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Primary URL */
-  url?: string
+  url?: string;
 
   /** Current version */
-  version?: string
+  version?: string;
 
   /** Supported platforms */
-  platforms?: Platform[]
+  platforms?: Platform[];
 
   /** Feature list */
-  features?: string[]
+  features?: string[];
 
   /** Icon URL */
-  iconUrl?: string
+  iconUrl?: string;
 
   /** Screenshots */
-  screenshots?: string[]
+  screenshots?: string[];
 
   /** App store links */
   storeLinks?: {
-    ios?: string
-    android?: string
-    web?: string
-  }
+    ios?: string;
+    android?: string;
+    web?: string;
+  };
 
   /** Authentication methods */
   auth?: {
-    methods: Array<'email' | 'oauth' | 'sso' | 'api_key' | 'magic_link'>
-    providers?: string[]
-  }
+    methods: Array<'email' | 'oauth' | 'sso' | 'api_key' | 'magic_link'>;
+    providers?: string[];
+  };
 
   /** Related API ID */
-  apiId?: string
+  apiId?: string;
 
   /** Product ID this app belongs to */
-  productId?: string
+  productId?: string;
 
   /** Owner/team ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Analytics configuration */
   analytics?: {
-    enabled: boolean
-    provider?: string
-  }
+    enabled: boolean;
+    provider?: string;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AppInput = Input<App>
-export type AppOutput = Output<App>
+export type AppInput = Input<App>;
+export type AppOutput = Output<App>;
 
 // =============================================================================
 // API - Programmatic Interface
@@ -141,12 +134,12 @@ export type AppOutput = Output<App>
 /**
  * API type.
  */
-export type APIType = 'rest' | 'graphql' | 'grpc' | 'websocket' | 'trpc' | 'rpc'
+export type APIType = 'rest' | 'graphql' | 'grpc' | 'websocket' | 'trpc' | 'rpc';
 
 /**
  * API authentication method.
  */
-export type APIAuthMethod = 'api_key' | 'bearer' | 'basic' | 'oauth2' | 'jwt' | 'none'
+export type APIAuthMethod = 'api_key' | 'bearer' | 'basic' | 'oauth2' | 'jwt' | 'none';
 
 /**
  * Interface for programmatic access.
@@ -179,75 +172,75 @@ export type APIAuthMethod = 'api_key' | 'bearer' | 'basic' | 'oauth2' | 'jwt' | 
  */
 export interface API {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** API name */
-  name: string
+  name: string;
 
   /** API type/protocol */
-  type: APIType
+  type: APIType;
 
   /** Lifecycle status */
-  status: LifecycleStatus
+  status: LifecycleStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Current version */
-  version?: string
+  version?: string;
 
   /** Base URL */
-  baseUrl?: string
+  baseUrl?: string;
 
   /** Documentation URL */
-  docsUrl?: string
+  docsUrl?: string;
 
   /** OpenAPI/Swagger spec URL */
-  specUrl?: string
+  specUrl?: string;
 
   /** Authentication configuration */
   auth?: {
-    methods: APIAuthMethod[]
-    scopes?: string[]
-    tokenUrl?: string
-    authorizeUrl?: string
-  }
+    methods: APIAuthMethod[];
+    scopes?: string[];
+    tokenUrl?: string;
+    authorizeUrl?: string;
+  };
 
   /** Rate limiting */
   rateLimit?: {
-    requests: number
-    window: string
-    strategy?: 'sliding' | 'fixed'
-  }
+    requests: number;
+    window: string;
+    strategy?: 'sliding' | 'fixed';
+  };
 
   /** CORS configuration */
   cors?: {
-    origins: string[]
-    methods?: string[]
-    headers?: string[]
-  }
+    origins: string[];
+    methods?: string[];
+    headers?: string[];
+  };
 
   /** Endpoint categories */
-  categories?: string[]
+  categories?: string[];
 
   /** Health check endpoint */
-  healthEndpoint?: string
+  healthEndpoint?: string;
 
   /** Product ID */
-  productId?: string
+  productId?: string;
 
   /** Owner/team ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type APIInput = Input<API>
-export type APIOutput = Output<API>
+export type APIInput = Input<API>;
+export type APIOutput = Output<API>;
 
 // =============================================================================
 // CLI - Command Line Interface
@@ -256,7 +249,7 @@ export type APIOutput = Output<API>
 /**
  * CLI installation method.
  */
-export type CLIInstallMethod = 'npm' | 'brew' | 'curl' | 'binary' | 'docker'
+export type CLIInstallMethod = 'npm' | 'brew' | 'curl' | 'binary' | 'docker';
 
 /**
  * Command-line interface for developers.
@@ -286,79 +279,79 @@ export type CLIInstallMethod = 'npm' | 'brew' | 'curl' | 'binary' | 'docker'
  */
 export interface CLI {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** CLI command name */
-  name: string
+  name: string;
 
   /** Lifecycle status */
-  status: LifecycleStatus
+  status: LifecycleStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Current version */
-  version?: string
+  version?: string;
 
   /** npm/package name */
-  packageName?: string
+  packageName?: string;
 
   /** Installation methods */
-  installMethods?: CLIInstallMethod[]
+  installMethods?: CLIInstallMethod[];
 
   /** Binary name */
-  binaryName?: string
+  binaryName?: string;
 
   /** Available commands */
   commands?: Array<{
-    name: string
-    description?: string
-    aliases?: string[]
+    name: string;
+    description?: string;
+    aliases?: string[];
     args?: Array<{
-      name: string
-      required?: boolean
-      description?: string
-    }>
+      name: string;
+      required?: boolean;
+      description?: string;
+    }>;
     flags?: Array<{
-      name: string
-      short?: string
-      description?: string
-      type?: 'boolean' | 'string' | 'number'
-      default?: unknown
-    }>
-  }>
+      name: string;
+      short?: string;
+      description?: string;
+      type?: 'boolean' | 'string' | 'number';
+      default?: unknown;
+    }>;
+  }>;
 
   /** Global flags */
   globalFlags?: Array<{
-    name: string
-    short?: string
-    description?: string
-  }>
+    name: string;
+    short?: string;
+    description?: string;
+  }>;
 
   /** Shell completions */
-  completions?: Array<'bash' | 'zsh' | 'fish' | 'powershell'>
+  completions?: Array<'bash' | 'zsh' | 'fish' | 'powershell'>;
 
   /** Configuration file name */
-  configFile?: string
+  configFile?: string;
 
   /** Related API ID */
-  apiId?: string
+  apiId?: string;
 
   /** Product ID */
-  productId?: string
+  productId?: string;
 
   /** Owner/team ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CLIInput = Input<CLI>
-export type CLIOutput = Output<CLI>
+export type CLIInput = Input<CLI>;
+export type CLIOutput = Output<CLI>;
 
 // =============================================================================
 // Dashboard - Visual Interface
@@ -367,25 +360,25 @@ export type CLIOutput = Output<CLI>
 /**
  * Dashboard type.
  */
-export type DashboardType = 'analytics' | 'operations' | 'admin' | 'monitoring' | 'custom'
+export type DashboardType = 'analytics' | 'operations' | 'admin' | 'monitoring' | 'custom';
 
 /**
  * Widget type.
  */
-export type WidgetType = 'chart' | 'metric' | 'table' | 'list' | 'map' | 'timeline' | 'custom'
+export type WidgetType = 'chart' | 'metric' | 'table' | 'list' | 'map' | 'timeline' | 'custom';
 
 /**
  * Dashboard widget definition.
  */
 export interface DashboardWidget {
-  id?: string
-  type: WidgetType
-  name: string
-  chartType?: 'line' | 'bar' | 'pie' | 'funnel' | 'scatter' | 'area'
-  dataSource?: string
-  query?: string
-  config?: Record<string, unknown>
-  position?: { x: number; y: number; w: number; h: number }
+  id?: string;
+  type: WidgetType;
+  name: string;
+  chartType?: 'line' | 'bar' | 'pie' | 'funnel' | 'scatter' | 'area';
+  dataSource?: string;
+  query?: string;
+  config?: Record<string, unknown>;
+  position?: { x: number; y: number; w: number; h: number };
 }
 
 /**
@@ -415,66 +408,66 @@ export interface DashboardWidget {
  */
 export interface Dashboard {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Dashboard name */
-  name: string
+  name: string;
 
   /** Dashboard type */
-  type: DashboardType
+  type: DashboardType;
 
   /** Lifecycle status */
-  status: LifecycleStatus
+  status: LifecycleStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Dashboard URL/path */
-  url?: string
+  url?: string;
 
   /** Widgets/components */
-  widgets?: DashboardWidget[]
+  widgets?: DashboardWidget[];
 
   /** Available filters */
   filters?: Array<{
-    name: string
-    type: 'date_range' | 'select' | 'multi_select' | 'search'
-    options?: string[]
-    default?: unknown
-  }>
+    name: string;
+    type: 'date_range' | 'select' | 'multi_select' | 'search';
+    options?: string[];
+    default?: unknown;
+  }>;
 
   /** Auto-refresh interval (ms) */
-  refreshInterval?: number
+  refreshInterval?: number;
 
   /** Layout configuration */
   layout?: {
-    columns?: number
-    gap?: number
-    responsive?: boolean
-  }
+    columns?: number;
+    gap?: number;
+    responsive?: boolean;
+  };
 
   /** Access permissions */
   permissions?: {
-    public?: boolean
-    roles?: string[]
-    users?: string[]
-  }
+    public?: boolean;
+    roles?: string[];
+    users?: string[];
+  };
 
   /** Owner/team ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Related app ID */
-  appId?: string
+  appId?: string;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DashboardInput = Input<Dashboard>
-export type DashboardOutput = Output<Dashboard>
+export type DashboardInput = Input<Dashboard>;
+export type DashboardOutput = Output<Dashboard>;
 
 // =============================================================================
 // SDK - Software Development Kit
@@ -483,7 +476,7 @@ export type DashboardOutput = Output<Dashboard>
 /**
  * Programming language.
  */
-export type SDKLanguage = 'typescript' | 'javascript' | 'python' | 'go' | 'rust' | 'java' | 'ruby' | 'csharp' | 'swift' | 'kotlin' | 'php'
+export type SDKLanguage = 'typescript' | 'javascript' | 'python' | 'go' | 'rust' | 'java' | 'ruby' | 'csharp' | 'swift' | 'kotlin' | 'php';
 
 /**
  * Developer kit for building integrations.
@@ -509,77 +502,77 @@ export type SDKLanguage = 'typescript' | 'javascript' | 'python' | 'go' | 'rust'
  */
 export interface SDK {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** SDK name */
-  name: string
+  name: string;
 
   /** Programming language */
-  language: SDKLanguage
+  language: SDKLanguage;
 
   /** Lifecycle status */
-  status: LifecycleStatus
+  status: LifecycleStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Current version */
-  version?: string
+  version?: string;
 
   /** Package name (npm, pip, etc.) */
-  packageName?: string
+  packageName?: string;
 
   /** Package registry */
-  registry?: 'npm' | 'pypi' | 'crates' | 'maven' | 'nuget' | 'rubygems' | 'packagist'
+  registry?: 'npm' | 'pypi' | 'crates' | 'maven' | 'nuget' | 'rubygems' | 'packagist';
 
   /** Source repository URL */
-  repository?: string
+  repository?: string;
 
   /** Documentation URL */
-  docsUrl?: string
+  docsUrl?: string;
 
   /** API reference URL */
-  apiReferenceUrl?: string
+  apiReferenceUrl?: string;
 
   /** Feature highlights */
-  features?: string[]
+  features?: string[];
 
   /** Supported API version */
-  apiVersion?: string
+  apiVersion?: string;
 
   /** Runtime requirements */
   requirements?: {
-    runtime?: string
-    minVersion?: string
-    dependencies?: string[]
-  }
+    runtime?: string;
+    minVersion?: string;
+    dependencies?: string[];
+  };
 
   /** Code examples */
   examples?: Array<{
-    name: string
-    description?: string
-    code: string
-    language?: string
-  }>
+    name: string;
+    description?: string;
+    code: string;
+    language?: string;
+  }>;
 
   /** Related API ID */
-  apiId?: string
+  apiId?: string;
 
   /** Product ID */
-  productId?: string
+  productId?: string;
 
   /** Owner/team ID */
-  ownerId?: string
+  ownerId?: string;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SDKInput = Input<SDK>
-export type SDKOutput = Output<SDK>
+export type SDKInput = Input<SDK>;
+export type SDKOutput = Output<SDK>;
 
 // =============================================================================
 // Actions Interfaces
@@ -587,78 +580,78 @@ export type SDKOutput = Output<SDK>
 
 export interface AppActions extends CRUDResource<App, AppInput> {
   /** Deploy app to environment */
-  deploy: Action<{ id: string; environment: string; version?: string }, { deploymentId: string; url?: string }>
+  deploy: Action<{ id: string; environment: string; version?: string }, { deploymentId: string; url?: string }>;
 
   /** Publish app to store */
-  publish: Action<{ id: string; store: 'ios' | 'android' | 'web' }, { published: boolean; url?: string }>
+  publish: Action<{ id: string; store: 'ios' | 'android' | 'web' }, { published: boolean; url?: string }>;
 
   /** Get app analytics */
-  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, AppAnalytics>
+  getAnalytics: Action<{ id: string; from?: Date; to?: Date }, AppAnalytics>;
 
   /** Deprecate app */
-  deprecate: Action<{ id: string; sunsetDate?: Date; message?: string }, App>
+  deprecate: Action<{ id: string; sunsetDate?: Date; message?: string }, App>;
 }
 
 export interface APIActions extends CRUDResource<API, APIInput> {
   /** Create API key */
-  createKey: Action<{ id: string; name: string; scopes?: string[]; expiresAt?: Date }, APIKey>
+  createKey: Action<{ id: string; name: string; scopes?: string[]; expiresAt?: Date }, APIKey>;
 
   /** Revoke API key */
-  revokeKey: Action<{ id: string; keyId: string }, void>
+  revokeKey: Action<{ id: string; keyId: string }, void>;
 
   /** List API keys */
-  listKeys: Action<{ id: string }, APIKey[]>
+  listKeys: Action<{ id: string }, APIKey[]>;
 
   /** Get API usage stats */
-  getUsage: Action<{ id: string; from?: Date; to?: Date }, APIUsage>
+  getUsage: Action<{ id: string; from?: Date; to?: Date }, APIUsage>;
 
   /** Deprecate API version */
-  deprecate: Action<{ id: string; version: string; sunsetDate: Date }, API>
+  deprecate: Action<{ id: string; version: string; sunsetDate: Date }, API>;
 }
 
 export interface CLIActions extends CRUDResource<CLI, CLIInput> {
   /** Publish CLI version */
-  publish: Action<{ id: string; version: string; changelog?: string }, { published: boolean }>
+  publish: Action<{ id: string; version: string; changelog?: string }, { published: boolean }>;
 
   /** Generate completions */
-  generateCompletions: Action<{ id: string; shell: string }, string>
+  generateCompletions: Action<{ id: string; shell: string }, string>;
 
   /** Get download stats */
-  getDownloads: Action<{ id: string; from?: Date; to?: Date }, { total: number; byVersion: Record<string, number> }>
+  getDownloads: Action<{ id: string; from?: Date; to?: Date }, { total: number; byVersion: Record<string, number> }>;
 }
 
 export interface DashboardActions extends CRUDResource<Dashboard, DashboardInput> {
   /** Clone dashboard */
-  clone: Action<{ id: string; name: string }, Dashboard>
+  clone: Action<{ id: string; name: string }, Dashboard>;
 
   /** Add widget */
-  addWidget: Action<{ id: string; widget: DashboardWidget }, Dashboard>
+  addWidget: Action<{ id: string; widget: DashboardWidget }, Dashboard>;
 
   /** Remove widget */
-  removeWidget: Action<{ id: string; widgetId: string }, Dashboard>
+  removeWidget: Action<{ id: string; widgetId: string }, Dashboard>;
 
   /** Update widget */
-  updateWidget: Action<{ id: string; widgetId: string; widget: Partial<DashboardWidget> }, Dashboard>
+  updateWidget: Action<{ id: string; widgetId: string; widget: Partial<DashboardWidget> }, Dashboard>;
 
   /** Share dashboard */
-  share: Action<{ id: string; userIds?: string[]; roles?: string[]; public?: boolean }, Dashboard>
+  share: Action<{ id: string; userIds?: string[]; roles?: string[]; public?: boolean }, Dashboard>;
 
   /** Export dashboard */
-  export: Action<{ id: string; format: 'json' | 'pdf' | 'png' }, { url: string }>
+  export: Action<{ id: string; format: 'json' | 'pdf' | 'png' }, { url: string }>;
 }
 
 export interface SDKActions extends CRUDResource<SDK, SDKInput> {
   /** Publish SDK version */
-  publish: Action<{ id: string; version: string; changelog?: string }, { published: boolean; url?: string }>
+  publish: Action<{ id: string; version: string; changelog?: string }, { published: boolean; url?: string }>;
 
   /** Generate SDK from API spec */
-  generate: Action<{ apiId: string; language: SDKLanguage; options?: Record<string, unknown> }, SDK>
+  generate: Action<{ apiId: string; language: SDKLanguage; options?: Record<string, unknown> }, SDK>;
 
   /** Get download stats */
-  getDownloads: Action<{ id: string; from?: Date; to?: Date }, { total: number; byVersion: Record<string, number> }>
+  getDownloads: Action<{ id: string; from?: Date; to?: Date }, { total: number; byVersion: Record<string, number> }>;
 
   /** Deprecate SDK */
-  deprecate: Action<{ id: string; message?: string }, SDK>
+  deprecate: Action<{ id: string; message?: string }, SDK>;
 }
 
 // =============================================================================
@@ -666,47 +659,47 @@ export interface SDKActions extends CRUDResource<SDK, SDKInput> {
 // =============================================================================
 
 export interface AppAnalytics {
-  appId: string
-  period: { from: Date; to: Date }
+  appId: string;
+  period: { from: Date; to: Date };
   users: {
-    total: number
-    active: number
-    new: number
-  }
+    total: number;
+    active: number;
+    new: number;
+  };
   sessions: {
-    total: number
-    avgDuration: number
-  }
-  events: Record<string, number>
-  platforms: Record<string, number>
+    total: number;
+    avgDuration: number;
+  };
+  events: Record<string, number>;
+  platforms: Record<string, number>;
 }
 
 export interface APIKey {
-  id: string
-  name: string
-  key: string
-  scopes: string[]
-  createdAt: Date
-  expiresAt?: Date
-  lastUsedAt?: Date
+  id: string;
+  name: string;
+  key: string;
+  scopes: string[];
+  createdAt: Date;
+  expiresAt?: Date;
+  lastUsedAt?: Date;
 }
 
 export interface APIUsage {
-  apiId: string
-  period: { from: Date; to: Date }
+  apiId: string;
+  period: { from: Date; to: Date };
   requests: {
-    total: number
-    successful: number
-    failed: number
-  }
+    total: number;
+    successful: number;
+    failed: number;
+  };
   latency: {
-    avg: number
-    p50: number
-    p95: number
-    p99: number
-  }
-  byEndpoint: Record<string, { count: number; latency: number }>
-  byStatusCode: Record<string, number>
+    avg: number;
+    p50: number;
+    p95: number;
+    p99: number;
+  };
+  byEndpoint: Record<string, { count: number; latency: number }>;
+  byStatusCode: Record<string, number>;
 }
 
 // =============================================================================
@@ -714,50 +707,50 @@ export interface APIUsage {
 // =============================================================================
 
 export interface AppEvents {
-  created: BaseEvent<'app.created', App>
-  updated: BaseEvent<'app.updated', App>
-  deleted: BaseEvent<'app.deleted', { id: string }>
-  deployed: BaseEvent<'app.deployed', { appId: string; environment: string; version: string; url?: string }>
-  published: BaseEvent<'app.published', { appId: string; store: string; url?: string }>
-  deprecated: BaseEvent<'app.deprecated', { appId: string; sunsetDate?: Date }>
+  created: BaseEvent<'app.created', App>;
+  updated: BaseEvent<'app.updated', App>;
+  deleted: BaseEvent<'app.deleted', { id: string }>;
+  deployed: BaseEvent<'app.deployed', { appId: string; environment: string; version: string; url?: string }>;
+  published: BaseEvent<'app.published', { appId: string; store: string; url?: string }>;
+  deprecated: BaseEvent<'app.deprecated', { appId: string; sunsetDate?: Date }>;
 }
 
 export interface APIEvents {
-  created: BaseEvent<'api.created', API>
-  updated: BaseEvent<'api.updated', API>
-  deleted: BaseEvent<'api.deleted', { id: string }>
-  key_created: BaseEvent<'api.key_created', { apiId: string; keyId: string; name: string }>
-  key_revoked: BaseEvent<'api.key_revoked', { apiId: string; keyId: string }>
-  rate_limited: BaseEvent<'api.rate_limited', { apiId: string; keyId?: string; requests: number }>
-  deprecated: BaseEvent<'api.deprecated', { apiId: string; version: string; sunsetDate: Date }>
+  created: BaseEvent<'api.created', API>;
+  updated: BaseEvent<'api.updated', API>;
+  deleted: BaseEvent<'api.deleted', { id: string }>;
+  key_created: BaseEvent<'api.key_created', { apiId: string; keyId: string; name: string }>;
+  key_revoked: BaseEvent<'api.key_revoked', { apiId: string; keyId: string }>;
+  rate_limited: BaseEvent<'api.rate_limited', { apiId: string; keyId?: string; requests: number }>;
+  deprecated: BaseEvent<'api.deprecated', { apiId: string; version: string; sunsetDate: Date }>;
 }
 
 export interface CLIEvents {
-  created: BaseEvent<'cli.created', CLI>
-  updated: BaseEvent<'cli.updated', CLI>
-  deleted: BaseEvent<'cli.deleted', { id: string }>
-  published: BaseEvent<'cli.published', { cliId: string; version: string }>
-  installed: BaseEvent<'cli.installed', { cliId: string; method: string }>
+  created: BaseEvent<'cli.created', CLI>;
+  updated: BaseEvent<'cli.updated', CLI>;
+  deleted: BaseEvent<'cli.deleted', { id: string }>;
+  published: BaseEvent<'cli.published', { cliId: string; version: string }>;
+  installed: BaseEvent<'cli.installed', { cliId: string; method: string }>;
 }
 
 export interface DashboardEvents {
-  created: BaseEvent<'dashboard.created', Dashboard>
-  updated: BaseEvent<'dashboard.updated', Dashboard>
-  deleted: BaseEvent<'dashboard.deleted', { id: string }>
-  cloned: BaseEvent<'dashboard.cloned', { sourceId: string; newId: string }>
-  shared: BaseEvent<'dashboard.shared', { dashboardId: string; userIds?: string[]; public?: boolean }>
-  exported: BaseEvent<'dashboard.exported', { dashboardId: string; format: string; url: string }>
-  widget_added: BaseEvent<'dashboard.widget_added', { dashboardId: string; widget: DashboardWidget }>
-  widget_removed: BaseEvent<'dashboard.widget_removed', { dashboardId: string; widgetId: string }>
+  created: BaseEvent<'dashboard.created', Dashboard>;
+  updated: BaseEvent<'dashboard.updated', Dashboard>;
+  deleted: BaseEvent<'dashboard.deleted', { id: string }>;
+  cloned: BaseEvent<'dashboard.cloned', { sourceId: string; newId: string }>;
+  shared: BaseEvent<'dashboard.shared', { dashboardId: string; userIds?: string[]; public?: boolean }>;
+  exported: BaseEvent<'dashboard.exported', { dashboardId: string; format: string; url: string }>;
+  widget_added: BaseEvent<'dashboard.widget_added', { dashboardId: string; widget: DashboardWidget }>;
+  widget_removed: BaseEvent<'dashboard.widget_removed', { dashboardId: string; widgetId: string }>;
 }
 
 export interface SDKEvents {
-  created: BaseEvent<'sdk.created', SDK>
-  updated: BaseEvent<'sdk.updated', SDK>
-  deleted: BaseEvent<'sdk.deleted', { id: string }>
-  published: BaseEvent<'sdk.published', { sdkId: string; version: string; url?: string }>
-  generated: BaseEvent<'sdk.generated', { apiId: string; sdkId: string; language: string }>
-  deprecated: BaseEvent<'sdk.deprecated', { sdkId: string; message?: string }>
+  created: BaseEvent<'sdk.created', SDK>;
+  updated: BaseEvent<'sdk.updated', SDK>;
+  deleted: BaseEvent<'sdk.deleted', { id: string }>;
+  published: BaseEvent<'sdk.published', { sdkId: string; version: string; url?: string }>;
+  generated: BaseEvent<'sdk.generated', { apiId: string; sdkId: string; language: string }>;
+  deprecated: BaseEvent<'sdk.deprecated', { sdkId: string; message?: string }>;
 }
 
 // =============================================================================
@@ -765,36 +758,21 @@ export interface SDKEvents {
 // =============================================================================
 
 export interface AppResource extends AppActions {
-  on: <K extends keyof AppEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AppEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AppEvents, TProxy = unknown>(event: K, handler: EventHandler<AppEvents[K], TProxy>) => () => void;
 }
 
 export interface APIResource extends APIActions {
-  on: <K extends keyof APIEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<APIEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof APIEvents, TProxy = unknown>(event: K, handler: EventHandler<APIEvents[K], TProxy>) => () => void;
 }
 
 export interface CLIResource extends CLIActions {
-  on: <K extends keyof CLIEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<CLIEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof CLIEvents, TProxy = unknown>(event: K, handler: EventHandler<CLIEvents[K], TProxy>) => () => void;
 }
 
 export interface DashboardResource extends DashboardActions {
-  on: <K extends keyof DashboardEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<DashboardEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof DashboardEvents, TProxy = unknown>(event: K, handler: EventHandler<DashboardEvents[K], TProxy>) => () => void;
 }
 
 export interface SDKResource extends SDKActions {
-  on: <K extends keyof SDKEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SDKEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SDKEvents, TProxy = unknown>(event: K, handler: EventHandler<SDKEvents[K], TProxy>) => () => void;
 }

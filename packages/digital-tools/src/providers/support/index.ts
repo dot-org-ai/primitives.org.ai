@@ -4,18 +4,18 @@
  * @packageDocumentation
  */
 
-export { zendeskInfo, zendeskProvider, createZendeskProvider } from './zendesk.js'
+export { zendeskInfo, zendeskProvider, createZendeskProvider } from './zendesk.js';
 
-import { zendeskProvider } from './zendesk.js'
+import { zendeskProvider } from './zendesk.js';
 
 /**
  * Register all support providers
  */
 export function registerSupportProviders(): void {
-  zendeskProvider.register()
+  zendeskProvider.register();
 }
 
 /**
  * All support providers
  */
-export const supportProviders = [zendeskProvider]
+export const supportProviders = [zendeskProvider];

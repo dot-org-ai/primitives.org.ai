@@ -16,6 +16,6 @@ export {
   type ModelInfo,
   type ProviderEndpoint,
   type ResolvedModel,
-  type DirectProvider
-} from './models.js'
-export { ALIASES } from './aliases.js'
+  type DirectProvider,
+} from './models.js';
+export { ALIASES } from './aliases.js';

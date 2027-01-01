@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Organization
@@ -109,24 +109,10 @@ export const Organization: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'restructure',
-    'merge',
-    'split',
-    'archive',
-  ],
+  actions: ['create', 'update', 'restructure', 'merge', 'split', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'restructured',
-    'merged',
-    'split',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'restructured', 'merged', 'split', 'archived'],
+};
 
 // =============================================================================
 // Department
@@ -246,34 +232,10 @@ export const Department: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'rename',
-    'setBudget',
-    'addTeam',
-    'removeTeam',
-    'setHead',
-    'merge',
-    'split',
-    'dissolve',
-    'archive',
-  ],
+  actions: ['create', 'update', 'rename', 'setBudget', 'addTeam', 'removeTeam', 'setHead', 'merge', 'split', 'dissolve', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'renamed',
-    'budgetSet',
-    'teamAdded',
-    'teamRemoved',
-    'headChanged',
-    'merged',
-    'split',
-    'dissolved',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'renamed', 'budgetSet', 'teamAdded', 'teamRemoved', 'headChanged', 'merged', 'split', 'dissolved', 'archived'],
+};
 
 // =============================================================================
 // Team
@@ -377,18 +339,7 @@ export const Team: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'rename',
-    'setLead',
-    'addMember',
-    'removeMember',
-    'setCapacity',
-    'assignProject',
-    'unassignProject',
-    'archive',
-  ],
+  actions: ['create', 'update', 'rename', 'setLead', 'addMember', 'removeMember', 'setCapacity', 'assignProject', 'unassignProject', 'archive'],
 
   events: [
     'created',
@@ -402,7 +353,7 @@ export const Team: Noun = {
     'projectUnassigned',
     'archived',
   ],
-}
+};
 
 // =============================================================================
 // Position
@@ -550,32 +501,10 @@ export const Position: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'open',
-    'fill',
-    'freeze',
-    'eliminate',
-    'transfer',
-    'promote',
-    'setCompensation',
-    'archive',
-  ],
+  actions: ['create', 'update', 'open', 'fill', 'freeze', 'eliminate', 'transfer', 'promote', 'setCompensation', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'opened',
-    'filled',
-    'frozen',
-    'eliminated',
-    'transferred',
-    'promoted',
-    'compensationChanged',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'opened', 'filled', 'frozen', 'eliminated', 'transferred', 'promoted', 'compensationChanged', 'archived'],
+};
 
 // =============================================================================
 // Role
@@ -678,26 +607,10 @@ export const Role: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'grantPermission',
-    'revokePermission',
-    'setApprovalLimit',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'grantPermission', 'revokePermission', 'setApprovalLimit', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'permissionGranted',
-    'permissionRevoked',
-    'approvalLimitChanged',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'permissionGranted', 'permissionRevoked', 'approvalLimitChanged', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // Worker
@@ -830,32 +743,10 @@ export const Worker: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'onboard',
-    'assign',
-    'reassign',
-    'setAvailability',
-    'promote',
-    'transfer',
-    'offboard',
-    'archive',
-  ],
+  actions: ['create', 'update', 'onboard', 'assign', 'reassign', 'setAvailability', 'promote', 'transfer', 'offboard', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'onboarded',
-    'assigned',
-    'reassigned',
-    'availabilityChanged',
-    'promoted',
-    'transferred',
-    'offboarded',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'onboarded', 'assigned', 'reassigned', 'availabilityChanged', 'promoted', 'transferred', 'offboarded', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -868,9 +759,9 @@ export const OrganizationEntities = {
   Position,
   Role,
   Worker,
-}
+};
 
 export const OrganizationCategories = {
   structure: ['Organization', 'Department', 'Team'],
   people: ['Position', 'Role', 'Worker'],
-} as const
+} as const;

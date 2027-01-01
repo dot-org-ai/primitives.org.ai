@@ -3,6 +3,7 @@
 ## Core Features
 
 ### Natural Language Queries
+
 - [x] Define `NLQueryResult`, `NLQueryFn`, `NLQueryContext`, `NLQueryPlan` types
 - [x] Implement `setNLQueryGenerator()` for custom AI integration
 - [x] Implement `buildNLQueryContext()` to extract schema metadata
@@ -14,6 +15,7 @@
 - [ ] Add query history/suggestions
 
 ### Self-Describing Schema
+
 - [x] Define `ThingSchema`, `NounSchema`, `VerbSchema`, `EdgeSchema`
 - [x] Define `SystemSchema` combining all system types
 - [ ] Auto-populate Noun records when DB() is called
@@ -24,6 +26,7 @@
 - [ ] Implement `Noun.things` -> all instances backref
 
 ### Noun & Verb Types
+
 - [x] Define `Noun`, `NounProperty`, `NounRelationship` interfaces
 - [x] Define `Verb` interface with all conjugation forms
 - [x] Implement `defineNoun()` and `defineVerb()` helpers
@@ -31,6 +34,7 @@
 - [x] Define standard `Verbs` constant (create, update, delete, publish, archive)
 
 ### AI-Powered Linguistic Inference
+
 - [x] Basic `conjugate()`, `pluralize()`, `singularize()` with common rules
 - [x] Basic `inferNoun()` from type name
 - [ ] **Use AI for unknown nouns/verbs** - if not in Things table, ask AI once and cache
@@ -39,6 +43,7 @@
 - [ ] Add confidence scores to AI-generated linguistic forms
 
 ### TypeMeta
+
 - [x] Define `TypeMeta` interface
 - [x] Implement `Type()` accessor function
 - [x] Include slug/slugPlural for URL generation
@@ -48,6 +53,7 @@
 ## Provider Implementation
 
 ### MemoryProvider
+
 - [x] Implement `Semaphore` for concurrency control
 - [x] Implement Event storage and emission
 - [x] Implement Action lifecycle management
@@ -61,6 +67,7 @@
 ## Query Capabilities
 
 ### Filtering
+
 - [x] Document SQL-style operators ($gt, $lt, $in, etc.)
 - [x] Document Document-style nested queries
 - [x] Document Graph-style relationship traversal
@@ -69,6 +76,7 @@
 - [ ] Add query optimization hints
 
 ### Search
+
 - [x] Define SearchOptions interface
 - [ ] Implement hybrid search (vector + BM25)
 - [ ] Add embedding generation
@@ -78,6 +86,7 @@
 ## Testing
 
 ### Unit Tests
+
 - [x] Schema parsing tests
 - [x] Noun/Verb type tests
 - [x] Basic conjugate/pluralize/singularize tests
@@ -92,6 +101,7 @@
 - [ ] AI linguistic inference tests
 
 ### Integration Tests
+
 - [ ] Full CRUD workflow
 - [ ] Relationship traversal
 - [ ] Event-driven workflows

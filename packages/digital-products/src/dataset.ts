@@ -2,8 +2,8 @@
  * Dataset() - Define a dataset
  */
 
-import type { DatasetDefinition } from './types.js'
-import { registerProduct } from './product.js'
+import type { DatasetDefinition } from './types.js';
+import { registerProduct } from './product.js';
 
 /**
  * Create a dataset definition
@@ -47,7 +47,7 @@ export function Dataset(config: Omit<DatasetDefinition, 'type'>): DatasetDefinit
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return registerProduct(dataset)
+  return registerProduct(dataset);
 }

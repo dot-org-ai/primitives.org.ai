@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Employee
@@ -158,28 +158,10 @@ export const Employee: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'onboard',
-    'offboard',
-    'terminate',
-    'promote',
-    'transfer',
-    'updateCompensation',
-  ],
+  actions: ['create', 'update', 'onboard', 'offboard', 'terminate', 'promote', 'transfer', 'updateCompensation'],
 
-  events: [
-    'created',
-    'updated',
-    'onboarded',
-    'offboarded',
-    'terminated',
-    'promoted',
-    'transferred',
-    'compensationUpdated',
-  ],
-}
+  events: ['created', 'updated', 'onboarded', 'offboarded', 'terminated', 'promoted', 'transferred', 'compensationUpdated'],
+};
 
 // =============================================================================
 // Team
@@ -259,24 +241,10 @@ export const Team: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'archive',
-    'addMember',
-    'removeMember',
-    'setLead',
-  ],
+  actions: ['create', 'update', 'archive', 'addMember', 'removeMember', 'setLead'],
 
-  events: [
-    'created',
-    'updated',
-    'archived',
-    'memberAdded',
-    'memberRemoved',
-    'leadChanged',
-  ],
-}
+  events: ['created', 'updated', 'archived', 'memberAdded', 'memberRemoved', 'leadChanged'],
+};
 
 // =============================================================================
 // TimeOff
@@ -363,22 +331,10 @@ export const TimeOff: Noun = {
     },
   },
 
-  actions: [
-    'request',
-    'approve',
-    'deny',
-    'cancel',
-    'modify',
-  ],
+  actions: ['request', 'approve', 'deny', 'cancel', 'modify'],
 
-  events: [
-    'requested',
-    'approved',
-    'denied',
-    'cancelled',
-    'modified',
-  ],
-}
+  events: ['requested', 'approved', 'denied', 'cancelled', 'modified'],
+};
 
 // =============================================================================
 // PerformanceReview
@@ -491,24 +447,10 @@ export const PerformanceReview: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'submitSelfAssessment',
-    'submitManagerReview',
-    'complete',
-    'acknowledge',
-    'reopen',
-  ],
+  actions: ['create', 'submitSelfAssessment', 'submitManagerReview', 'complete', 'acknowledge', 'reopen'],
 
-  events: [
-    'created',
-    'selfAssessmentSubmitted',
-    'managerReviewSubmitted',
-    'completed',
-    'acknowledged',
-    'reopened',
-  ],
-}
+  events: ['created', 'selfAssessmentSubmitted', 'managerReviewSubmitted', 'completed', 'acknowledged', 'reopened'],
+};
 
 // =============================================================================
 // Benefit
@@ -588,21 +530,10 @@ export const Benefit: Noun = {
     },
   },
 
-  actions: [
-    'enroll',
-    'update',
-    'cancel',
-    'renew',
-  ],
+  actions: ['enroll', 'update', 'cancel', 'renew'],
 
-  events: [
-    'enrolled',
-    'updated',
-    'cancelled',
-    'renewed',
-    'expired',
-  ],
-}
+  events: ['enrolled', 'updated', 'cancelled', 'renewed', 'expired'],
+};
 
 // =============================================================================
 // Payroll
@@ -686,21 +617,10 @@ export const Payroll: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'process',
-    'approve',
-    'cancel',
-  ],
+  actions: ['create', 'process', 'approve', 'cancel'],
 
-  events: [
-    'created',
-    'processed',
-    'approved',
-    'paid',
-    'cancelled',
-  ],
-}
+  events: ['created', 'processed', 'approved', 'paid', 'cancelled'],
+};
 
 // =============================================================================
 // Exports
@@ -713,7 +633,7 @@ export const HREntities = {
   PerformanceReview,
   Benefit,
   Payroll,
-}
+};
 
 export const HRCategories = {
   employees: ['Employee'],
@@ -722,4 +642,4 @@ export const HRCategories = {
   performance: ['PerformanceReview'],
   benefits: ['Benefit'],
   payroll: ['Payroll'],
-} as const
+} as const;

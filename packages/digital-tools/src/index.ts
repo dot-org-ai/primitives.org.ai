@@ -13,10 +13,10 @@
  */
 
 // Export all types
-export type * from './types.js'
+export type * from './types.js';
 
 // Re-export AnyTool as a convenience value export
-export type { AnyTool, Tool, ToolCategory, ToolSubcategory, ToolRegistry } from './types.js'
+export type { AnyTool, Tool, ToolCategory, ToolSubcategory, ToolRegistry } from './types.js';
 
 // Export entity type definitions (Nouns for digital tools)
 export {
@@ -58,26 +58,13 @@ export {
   // Collections
   DigitalToolEntities,
   DigitalToolCategories,
-} from './entities.js'
+} from './entities.js';
 
 // Export registry
-export {
-  registry,
-  createRegistry,
-  registerTool,
-  getTool,
-  executeTool,
-  toMCP,
-  listMCPTools,
-} from './registry.js'
+export { registry, createRegistry, registerTool, getTool, executeTool, toMCP, listMCPTools } from './registry.js';
 
 // Export tool definition helpers
-export {
-  defineTool,
-  defineAndRegister,
-  createToolExecutor,
-  toolBuilder,
-} from './define.js'
+export { defineTool, defineAndRegister, createToolExecutor, toolBuilder } from './define.js';
 
 // Export pre-built tools
 export {
@@ -101,7 +88,7 @@ export {
   sendNotification,
   sendSms,
   communicationTools,
-} from './tools/index.js'
+} from './tools/index.js';
 
 // Export providers (concrete implementations using third-party APIs)
 export {
@@ -151,20 +138,20 @@ export {
   registerMessagingProviders,
   registerSpreadsheetProviders,
   allProviders,
-} from './providers/index.js'
+} from './providers/index.js';
 
 // Convenience function to register all built-in tools
-import { registry } from './registry.js'
-import { webTools } from './tools/web.js'
-import { dataTools } from './tools/data.js'
-import { communicationTools } from './tools/communication.js'
+import { registry } from './registry.js';
+import { webTools } from './tools/web.js';
+import { dataTools } from './tools/data.js';
+import { communicationTools } from './tools/communication.js';
 
 /**
  * Register all built-in tools in the global registry
  */
 export function registerBuiltinTools(): void {
   for (const tool of [...webTools, ...dataTools, ...communicationTools]) {
-    registry.register(tool)
+    registry.register(tool);
   }
 }
 
@@ -172,5 +159,5 @@ export function registerBuiltinTools(): void {
  * Get all built-in tools
  */
 export function getBuiltinTools() {
-  return [...webTools, ...dataTools, ...communicationTools]
+  return [...webTools, ...dataTools, ...communicationTools];
 }

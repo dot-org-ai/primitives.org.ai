@@ -2,7 +2,7 @@
  * Role definition for digital workers
  */
 
-import type { WorkerRole } from './types.js'
+import type { WorkerRole } from './types.js';
 
 /**
  * Define a worker role
@@ -48,7 +48,7 @@ export function Role(definition: Omit<WorkerRole, 'type'> & { type?: WorkerRole[
   return {
     type: 'hybrid', // Default to hybrid (can be AI or human)
     ...definition,
-  }
+  };
 }
 
 /**
@@ -70,7 +70,7 @@ export function Role(definition: Omit<WorkerRole, 'type'> & { type?: WorkerRole[
 Role.ai = (definition: Omit<WorkerRole, 'type'>): WorkerRole => ({
   ...definition,
   type: 'ai',
-})
+});
 
 /**
  * Create a human-specific role
@@ -92,7 +92,7 @@ Role.ai = (definition: Omit<WorkerRole, 'type'>): WorkerRole => ({
 Role.human = (definition: Omit<WorkerRole, 'type'>): WorkerRole => ({
   ...definition,
   type: 'human',
-})
+});
 
 /**
  * Create a hybrid role (can be AI or human)
@@ -113,4 +113,4 @@ Role.human = (definition: Omit<WorkerRole, 'type'>): WorkerRole => ({
 Role.hybrid = (definition: Omit<WorkerRole, 'type'>): WorkerRole => ({
   ...definition,
   type: 'hybrid',
-})
+});

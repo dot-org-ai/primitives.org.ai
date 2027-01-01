@@ -7,16 +7,7 @@
  * @module tool/legal
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Contract
@@ -25,29 +16,12 @@ import type {
 /**
  * Contract status.
  */
-export type ContractStatus =
-  | 'draft'
-  | 'pending_review'
-  | 'pending_signatures'
-  | 'active'
-  | 'expired'
-  | 'terminated'
-  | 'renewed'
+export type ContractStatus = 'draft' | 'pending_review' | 'pending_signatures' | 'active' | 'expired' | 'terminated' | 'renewed';
 
 /**
  * Contract type.
  */
-export type ContractType =
-  | 'service_agreement'
-  | 'employment'
-  | 'vendor'
-  | 'customer'
-  | 'partnership'
-  | 'lease'
-  | 'license'
-  | 'msa'
-  | 'sow'
-  | 'other'
+export type ContractType = 'service_agreement' | 'employment' | 'vendor' | 'customer' | 'partnership' | 'lease' | 'license' | 'msa' | 'sow' | 'other';
 
 /**
  * Legal contract between parties.
@@ -73,115 +47,115 @@ export type ContractType =
  */
 export interface Contract {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Contract title */
-  title: string
+  title: string;
 
   /** Contract type */
-  type: ContractType
+  type: ContractType;
 
   /** Contract status */
-  status: ContractStatus
+  status: ContractStatus;
 
   /** Contract number/reference */
-  contractNumber?: string
+  contractNumber?: string;
 
   /** Parties involved */
   parties: Array<{
-    name: string
-    role: string
-    email?: string
-    address?: string
-    signatory?: string
-    entityId?: string
-  }>
+    name: string;
+    role: string;
+    email?: string;
+    address?: string;
+    signatory?: string;
+    entityId?: string;
+  }>;
 
   /** Contract value */
   value?: {
-    amount: number
-    currency: string
-  }
+    amount: number;
+    currency: string;
+  };
 
   /** Effective/start date */
-  effectiveDate?: Date
+  effectiveDate?: Date;
 
   /** Expiration/end date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Termination date (if terminated early) */
-  terminationDate?: Date
+  terminationDate?: Date;
 
   /** Auto-renewal terms */
   autoRenewal?: {
-    enabled: boolean
-    term: string
-    noticePeriodDays?: number
-  }
+    enabled: boolean;
+    term: string;
+    noticePeriodDays?: number;
+  };
 
   /** Related template ID */
-  templateId?: string
+  templateId?: string;
 
   /** Contract terms summary */
-  terms?: string
+  terms?: string;
 
   /** Payment terms */
-  paymentTerms?: string
+  paymentTerms?: string;
 
   /** Governing law */
-  governingLaw?: string
+  governingLaw?: string;
 
   /** Jurisdiction */
-  jurisdiction?: string
+  jurisdiction?: string;
 
   /** Clauses */
-  clauseIds?: string[]
+  clauseIds?: string[];
 
   /** Amendments */
-  amendmentIds?: string[]
+  amendmentIds?: string[];
 
   /** Signature requests */
-  signatureRequestIds?: string[]
+  signatureRequestIds?: string[];
 
   /** Document URLs */
-  documentUrls?: string[]
+  documentUrls?: string[];
 
   /** Primary document version */
-  currentVersion?: number
+  currentVersion?: number;
 
   /** Owner/responsible person */
-  ownerId?: string
+  ownerId?: string;
 
   /** Related customer ID */
-  customerId?: string
+  customerId?: string;
 
   /** Related vendor ID */
-  vendorId?: string
+  vendorId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    docusign?: string
-    ironclad?: string
-    adobesign?: string
-    pandadoc?: string
-    [key: string]: string | undefined
-  }
+    docusign?: string;
+    ironclad?: string;
+    adobesign?: string;
+    pandadoc?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ContractInput = Input<Contract>
-export type ContractOutput = Output<Contract>
+export type ContractInput = Input<Contract>;
+export type ContractOutput = Output<Contract>;
 
 // =============================================================================
 // ContractTemplate
@@ -209,67 +183,67 @@ export type ContractOutput = Output<Contract>
  */
 export interface ContractTemplate {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Template name */
-  name: string
+  name: string;
 
   /** Template description */
-  description?: string
+  description?: string;
 
   /** Template category */
-  category: string
+  category: string;
 
   /** Template version */
-  version?: string
+  version?: string;
 
   /** Template content/body */
-  content: string
+  content: string;
 
   /** Template variables/fields */
   variables?: Array<{
-    name: string
-    type: 'text' | 'date' | 'number' | 'boolean' | 'select'
-    label?: string
-    required?: boolean
-    defaultValue?: unknown
-    options?: string[]
-  }>
+    name: string;
+    type: 'text' | 'date' | 'number' | 'boolean' | 'select';
+    label?: string;
+    required?: boolean;
+    defaultValue?: unknown;
+    options?: string[];
+  }>;
 
   /** Required clauses */
-  requiredClauses?: string[]
+  requiredClauses?: string[];
 
   /** Default terms */
-  defaultTerms?: Record<string, unknown>
+  defaultTerms?: Record<string, unknown>;
 
   /** Is active/published */
-  isActive?: boolean
+  isActive?: boolean;
 
   /** Owner/author */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    docusign?: string
-    ironclad?: string
-    [key: string]: string | undefined
-  }
+    docusign?: string;
+    ironclad?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ContractTemplateInput = Input<ContractTemplate>
-export type ContractTemplateOutput = Output<ContractTemplate>
+export type ContractTemplateInput = Input<ContractTemplate>;
+export type ContractTemplateOutput = Output<ContractTemplate>;
 
 // =============================================================================
 // ContractClause
@@ -293,49 +267,49 @@ export type ContractTemplateOutput = Output<ContractTemplate>
  */
 export interface ContractClause {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Clause title */
-  title: string
+  title: string;
 
   /** Clause category */
-  category: string
+  category: string;
 
   /** Clause content */
-  content: string
+  content: string;
 
   /** Clause summary */
-  summary?: string
+  summary?: string;
 
   /** Version */
-  version?: string
+  version?: string;
 
   /** Is mandatory */
-  isMandatory?: boolean
+  isMandatory?: boolean;
 
   /** Applicable contract types */
-  applicableTypes?: ContractType[]
+  applicableTypes?: ContractType[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ContractClauseInput = Input<ContractClause>
-export type ContractClauseOutput = Output<ContractClause>
+export type ContractClauseInput = Input<ContractClause>;
+export type ContractClauseOutput = Output<ContractClause>;
 
 // =============================================================================
 // Amendment
@@ -344,7 +318,7 @@ export type ContractClauseOutput = Output<ContractClause>
 /**
  * Contract amendment status.
  */
-export type AmendmentStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'executed'
+export type AmendmentStatus = 'draft' | 'pending_approval' | 'approved' | 'rejected' | 'executed';
 
 /**
  * Contract amendment/modification.
@@ -365,60 +339,60 @@ export type AmendmentStatus = 'draft' | 'pending_approval' | 'approved' | 'rejec
  */
 export interface Amendment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Related contract ID */
-  contractId: string
+  contractId: string;
 
   /** Amendment title */
-  title: string
+  title: string;
 
   /** Amendment status */
-  status: AmendmentStatus
+  status: AmendmentStatus;
 
   /** Amendment number */
-  amendmentNumber?: string
+  amendmentNumber?: string;
 
   /** Description of changes */
-  description?: string
+  description?: string;
 
   /** Detailed changes */
   changes?: Array<{
-    field: string
-    oldValue?: unknown
-    newValue?: unknown
-    description?: string
-  }>
+    field: string;
+    oldValue?: unknown;
+    newValue?: unknown;
+    description?: string;
+  }>;
 
   /** Effective date */
-  effectiveDate?: Date
+  effectiveDate?: Date;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Approved by */
-  approvedBy?: string
+  approvedBy?: string;
 
   /** Approval date */
-  approvedAt?: Date
+  approvedAt?: Date;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AmendmentInput = Input<Amendment>
-export type AmendmentOutput = Output<Amendment>
+export type AmendmentInput = Input<Amendment>;
+export type AmendmentOutput = Output<Amendment>;
 
 // =============================================================================
 // Signature
@@ -427,7 +401,7 @@ export type AmendmentOutput = Output<Amendment>
 /**
  * Signature status.
  */
-export type SignatureStatus = 'pending' | 'signed' | 'declined' | 'expired'
+export type SignatureStatus = 'pending' | 'signed' | 'declined' | 'expired';
 
 /**
  * Electronic signature on a document.
@@ -449,71 +423,71 @@ export type SignatureStatus = 'pending' | 'signed' | 'declined' | 'expired'
  */
 export interface Signature {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Related signature request ID */
-  signatureRequestId: string
+  signatureRequestId: string;
 
   /** Signer name */
-  signerName: string
+  signerName: string;
 
   /** Signer email */
-  signerEmail: string
+  signerEmail: string;
 
   /** Signer role */
-  signerRole?: string
+  signerRole?: string;
 
   /** Signature status */
-  status: SignatureStatus
+  status: SignatureStatus;
 
   /** Signature method */
-  signatureMethod?: 'typed' | 'drawn' | 'uploaded' | 'click_to_sign'
+  signatureMethod?: 'typed' | 'drawn' | 'uploaded' | 'click_to_sign';
 
   /** Signature data/image */
-  signatureData?: string
+  signatureData?: string;
 
   /** Signed timestamp */
-  signedAt?: Date
+  signedAt?: Date;
 
   /** Declined reason */
-  declinedReason?: string
+  declinedReason?: string;
 
   /** IP address */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent */
-  userAgent?: string
+  userAgent?: string;
 
   /** Geolocation */
   location?: {
-    latitude?: number
-    longitude?: number
-    city?: string
-    country?: string
-  }
+    latitude?: number;
+    longitude?: number;
+    city?: string;
+    country?: string;
+  };
 
   /** Authentication method */
-  authenticationMethod?: string
+  authenticationMethod?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    docusign?: string
-    hellosign?: string
-    [key: string]: string | undefined
-  }
+    docusign?: string;
+    hellosign?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SignatureInput = Input<Signature>
-export type SignatureOutput = Output<Signature>
+export type SignatureInput = Input<Signature>;
+export type SignatureOutput = Output<Signature>;
 
 // =============================================================================
 // SignatureRequest
@@ -522,14 +496,7 @@ export type SignatureOutput = Output<Signature>
 /**
  * Signature request status.
  */
-export type SignatureRequestStatus =
-  | 'draft'
-  | 'sent'
-  | 'in_progress'
-  | 'completed'
-  | 'declined'
-  | 'expired'
-  | 'cancelled'
+export type SignatureRequestStatus = 'draft' | 'sent' | 'in_progress' | 'completed' | 'declined' | 'expired' | 'cancelled';
 
 /**
  * Request for signatures on a document.
@@ -553,83 +520,83 @@ export type SignatureRequestStatus =
  */
 export interface SignatureRequest {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Request title */
-  title: string
+  title: string;
 
   /** Related document/contract ID */
-  documentId?: string
+  documentId?: string;
 
   /** Related contract ID */
-  contractId?: string
+  contractId?: string;
 
   /** Request status */
-  status: SignatureRequestStatus
+  status: SignatureRequestStatus;
 
   /** Signers */
   signers: Array<{
-    email: string
-    name: string
-    role?: string
-    order?: number
-    signatureId?: string
-  }>
+    email: string;
+    name: string;
+    role?: string;
+    order?: number;
+    signatureId?: string;
+  }>;
 
   /** Message to signers */
-  message?: string
+  message?: string;
 
   /** Subject line */
-  subject?: string
+  subject?: string;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Sent timestamp */
-  sentAt?: Date
+  sentAt?: Date;
 
   /** Expiration date */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Completed timestamp */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Reminder settings */
   reminders?: {
-    enabled: boolean
-    frequency?: number
-    lastSent?: Date
-  }
+    enabled: boolean;
+    frequency?: number;
+    lastSent?: Date;
+  };
 
   /** Require all signers */
-  requireAllSigners?: boolean
+  requireAllSigners?: boolean;
 
   /** Allow comments */
-  allowComments?: boolean
+  allowComments?: boolean;
 
   /** CC email addresses */
-  ccEmails?: string[]
+  ccEmails?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    docusign?: string
-    hellosign?: string
-    adobesign?: string
-    [key: string]: string | undefined
-  }
+    docusign?: string;
+    hellosign?: string;
+    adobesign?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SignatureRequestInput = Input<SignatureRequest>
-export type SignatureRequestOutput = Output<SignatureRequest>
+export type SignatureRequestInput = Input<SignatureRequest>;
+export type SignatureRequestOutput = Output<SignatureRequest>;
 
 // =============================================================================
 // Agreement
@@ -654,55 +621,55 @@ export type SignatureRequestOutput = Output<SignatureRequest>
  */
 export interface Agreement {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Agreement title */
-  title: string
+  title: string;
 
   /** Agreement type */
-  type: string
+  type: string;
 
   /** Agreement status */
-  status: 'draft' | 'active' | 'expired' | 'terminated'
+  status: 'draft' | 'active' | 'expired' | 'terminated';
 
   /** Parties involved */
-  parties: string[]
+  parties: string[];
 
   /** Agreement terms */
-  terms?: string
+  terms?: string;
 
   /** Effective date */
-  effectiveDate?: Date
+  effectiveDate?: Date;
 
   /** Expiration date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Related contract ID */
-  contractId?: string
+  contractId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AgreementInput = Input<Agreement>
-export type AgreementOutput = Output<Agreement>
+export type AgreementInput = Input<Agreement>;
+export type AgreementOutput = Output<Agreement>;
 
 // =============================================================================
 // NDA (Non-Disclosure Agreement)
@@ -711,7 +678,7 @@ export type AgreementOutput = Output<Agreement>
 /**
  * NDA type.
  */
-export type NDAType = 'unilateral' | 'mutual' | 'multilateral'
+export type NDAType = 'unilateral' | 'mutual' | 'multilateral';
 
 /**
  * Non-disclosure agreement.
@@ -733,77 +700,77 @@ export type NDAType = 'unilateral' | 'mutual' | 'multilateral'
  */
 export interface NDA {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** NDA type */
-  type: NDAType
+  type: NDAType;
 
   /** NDA status */
-  status: 'draft' | 'active' | 'expired' | 'terminated'
+  status: 'draft' | 'active' | 'expired' | 'terminated';
 
   /** Parties involved */
-  parties: string[]
+  parties: string[];
 
   /** Disclosing party (for unilateral) */
-  disclosingParty?: string
+  disclosingParty?: string;
 
   /** Receiving party (for unilateral) */
-  receivingParty?: string
+  receivingParty?: string;
 
   /** Purpose of disclosure */
-  purpose?: string
+  purpose?: string;
 
   /** Effective date */
-  effectiveDate?: Date
+  effectiveDate?: Date;
 
   /** Expiration date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Confidentiality period */
   confidentialityPeriod?: {
-    years?: number
-    months?: number
-    perpetual?: boolean
-  }
+    years?: number;
+    months?: number;
+    perpetual?: boolean;
+  };
 
   /** Scope of confidential information */
-  scope?: string
+  scope?: string;
 
   /** Permitted disclosures */
-  permittedDisclosures?: string[]
+  permittedDisclosures?: string[];
 
   /** Return/destruction obligations */
-  returnObligations?: string
+  returnObligations?: string;
 
   /** Governing law */
-  governingLaw?: string
+  governingLaw?: string;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Related contract ID */
-  contractId?: string
+  contractId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type NDAInput = Input<NDA>
-export type NDAOutput = Output<NDA>
+export type NDAInput = Input<NDA>;
+export type NDAOutput = Output<NDA>;
 
 // =============================================================================
 // TermsOfService
@@ -827,61 +794,61 @@ export type NDAOutput = Output<NDA>
  */
 export interface TermsOfService {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Version number */
-  version: string
+  version: string;
 
   /** Title */
-  title?: string
+  title?: string;
 
   /** Effective date */
-  effectiveDate: Date
+  effectiveDate: Date;
 
   /** Previous version ID */
-  previousVersionId?: string
+  previousVersionId?: string;
 
   /** Content/body */
-  content: string
+  content: string;
 
   /** Summary of changes */
-  changesSummary?: string
+  changesSummary?: string;
 
   /** Is currently published */
-  isPublished: boolean
+  isPublished: boolean;
 
   /** Published timestamp */
-  publishedAt?: Date
+  publishedAt?: Date;
 
   /** Product/service name */
-  serviceName?: string
+  serviceName?: string;
 
   /** Acceptance required */
-  requiresAcceptance?: boolean
+  requiresAcceptance?: boolean;
 
   /** User acceptance count */
-  acceptanceCount?: number
+  acceptanceCount?: number;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TermsOfServiceInput = Input<TermsOfService>
-export type TermsOfServiceOutput = Output<TermsOfService>
+export type TermsOfServiceInput = Input<TermsOfService>;
+export type TermsOfServiceOutput = Output<TermsOfService>;
 
 // =============================================================================
 // PrivacyPolicy
@@ -906,73 +873,73 @@ export type TermsOfServiceOutput = Output<TermsOfService>
  */
 export interface PrivacyPolicy {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Version number */
-  version: string
+  version: string;
 
   /** Title */
-  title?: string
+  title?: string;
 
   /** Effective date */
-  effectiveDate: Date
+  effectiveDate: Date;
 
   /** Previous version ID */
-  previousVersionId?: string
+  previousVersionId?: string;
 
   /** Content/body */
-  content: string
+  content: string;
 
   /** Summary of changes */
-  changesSummary?: string
+  changesSummary?: string;
 
   /** Is currently published */
-  isPublished: boolean
+  isPublished: boolean;
 
   /** Published timestamp */
-  publishedAt?: Date
+  publishedAt?: Date;
 
   /** Applicable regulations */
-  applicableRegulations?: string[]
+  applicableRegulations?: string[];
 
   /** Data collection types */
-  dataCollectionTypes?: string[]
+  dataCollectionTypes?: string[];
 
   /** Data usage purposes */
-  dataUsagePurposes?: string[]
+  dataUsagePurposes?: string[];
 
   /** Third-party sharing */
-  thirdPartySharing?: boolean
+  thirdPartySharing?: boolean;
 
   /** Third-party services */
-  thirdPartyServices?: string[]
+  thirdPartyServices?: string[];
 
   /** User rights described */
-  userRights?: string[]
+  userRights?: string[];
 
   /** Cookie policy included */
-  includesCookiePolicy?: boolean
+  includesCookiePolicy?: boolean;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PrivacyPolicyInput = Input<PrivacyPolicy>
-export type PrivacyPolicyOutput = Output<PrivacyPolicy>
+export type PrivacyPolicyInput = Input<PrivacyPolicy>;
+export type PrivacyPolicyOutput = Output<PrivacyPolicy>;
 
 // =============================================================================
 // Compliance
@@ -981,7 +948,7 @@ export type PrivacyPolicyOutput = Output<PrivacyPolicy>
 /**
  * Compliance status.
  */
-export type ComplianceStatus = 'compliant' | 'non_compliant' | 'in_progress' | 'not_applicable'
+export type ComplianceStatus = 'compliant' | 'non_compliant' | 'in_progress' | 'not_applicable';
 
 /**
  * Compliance record.
@@ -1002,71 +969,71 @@ export type ComplianceStatus = 'compliant' | 'non_compliant' | 'in_progress' | '
  */
 export interface Compliance {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Related framework ID */
-  frameworkId: string
+  frameworkId: string;
 
   /** Compliance status */
-  status: ComplianceStatus
+  status: ComplianceStatus;
 
   /** Assessment date */
-  assessmentDate?: Date
+  assessmentDate?: Date;
 
   /** Next review date */
-  nextReviewDate?: Date
+  nextReviewDate?: Date;
 
   /** Compliance score (0-100) */
-  score?: number
+  score?: number;
 
   /** Findings summary */
-  findingsSummary?: string
+  findingsSummary?: string;
 
   /** Control status counts */
   controlStats?: {
-    total: number
-    compliant: number
-    nonCompliant: number
-    inProgress: number
-  }
+    total: number;
+    compliant: number;
+    nonCompliant: number;
+    inProgress: number;
+  };
 
   /** Responsible person */
-  ownerId?: string
+  ownerId?: string;
 
   /** Assessor */
-  assessorId?: string
+  assessorId?: string;
 
   /** Related audit IDs */
-  auditIds?: string[]
+  auditIds?: string[];
 
   /** Evidence documents */
-  evidenceUrls?: string[]
+  evidenceUrls?: string[];
 
   /** Remediation plan */
-  remediationPlan?: string
+  remediationPlan?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    vanta?: string
-    drata?: string
-    [key: string]: string | undefined
-  }
+    vanta?: string;
+    drata?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ComplianceInput = Input<Compliance>
-export type ComplianceOutput = Output<Compliance>
+export type ComplianceInput = Input<Compliance>;
+export type ComplianceOutput = Output<Compliance>;
 
 // =============================================================================
 // ComplianceFramework
@@ -1075,16 +1042,7 @@ export type ComplianceOutput = Output<Compliance>
 /**
  * Compliance framework type.
  */
-export type FrameworkType =
-  | 'SOC2'
-  | 'ISO27001'
-  | 'GDPR'
-  | 'HIPAA'
-  | 'PCI_DSS'
-  | 'CCPA'
-  | 'NIST'
-  | 'FedRAMP'
-  | 'Custom'
+export type FrameworkType = 'SOC2' | 'ISO27001' | 'GDPR' | 'HIPAA' | 'PCI_DSS' | 'CCPA' | 'NIST' | 'FedRAMP' | 'Custom';
 
 /**
  * Compliance framework definition.
@@ -1106,63 +1064,63 @@ export type FrameworkType =
  */
 export interface ComplianceFramework {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Framework name */
-  name: string
+  name: string;
 
   /** Framework type */
-  type: FrameworkType
+  type: FrameworkType;
 
   /** Framework version */
-  version?: string
+  version?: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Number of controls */
-  controlCount?: number
+  controlCount?: number;
 
   /** Control IDs */
-  controlIds?: string[]
+  controlIds?: string[];
 
   /** Requirements */
   requirements?: Array<{
-    id: string
-    title: string
-    description?: string
-    category?: string
-  }>
+    id: string;
+    title: string;
+    description?: string;
+    category?: string;
+  }>;
 
   /** Certification body */
-  certificationBody?: string
+  certificationBody?: string;
 
   /** Audit frequency */
-  auditFrequency?: string
+  auditFrequency?: string;
 
   /** Is active */
-  isActive?: boolean
+  isActive?: boolean;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ComplianceFrameworkInput = Input<ComplianceFramework>
-export type ComplianceFrameworkOutput = Output<ComplianceFramework>
+export type ComplianceFrameworkInput = Input<ComplianceFramework>;
+export type ComplianceFrameworkOutput = Output<ComplianceFramework>;
 
 // =============================================================================
 // ComplianceControl
@@ -1171,7 +1129,7 @@ export type ComplianceFrameworkOutput = Output<ComplianceFramework>
 /**
  * Control status.
  */
-export type ControlStatus = 'implemented' | 'partially_implemented' | 'not_implemented' | 'not_applicable'
+export type ControlStatus = 'implemented' | 'partially_implemented' | 'not_implemented' | 'not_applicable';
 
 /**
  * Individual compliance control.
@@ -1192,87 +1150,87 @@ export type ControlStatus = 'implemented' | 'partially_implemented' | 'not_imple
  */
 export interface ComplianceControl {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Related framework ID */
-  frameworkId: string
+  frameworkId: string;
 
   /** Control identifier within framework */
-  controlId: string
+  controlId: string;
 
   /** Control title */
-  title: string
+  title: string;
 
   /** Control description */
-  description?: string
+  description?: string;
 
   /** Control category */
-  category?: string
+  category?: string;
 
   /** Control status */
-  status: ControlStatus
+  status: ControlStatus;
 
   /** Implementation date */
-  implementationDate?: Date
+  implementationDate?: Date;
 
   /** Last tested date */
-  lastTestedAt?: Date
+  lastTestedAt?: Date;
 
   /** Test frequency */
-  testFrequency?: string
+  testFrequency?: string;
 
   /** Next test date */
-  nextTestDate?: Date
+  nextTestDate?: Date;
 
   /** Owner */
-  ownerId?: string
+  ownerId?: string;
 
   /** Implementation details */
-  implementation?: string
+  implementation?: string;
 
   /** Evidence of compliance */
-  evidenceUrls?: string[]
+  evidenceUrls?: string[];
 
   /** Test results */
   testResults?: Array<{
-    date: Date
-    result: 'passed' | 'failed' | 'partial'
-    notes?: string
-    testerId?: string
-  }>
+    date: Date;
+    result: 'passed' | 'failed' | 'partial';
+    notes?: string;
+    testerId?: string;
+  }>;
 
   /** Related policies */
-  policyIds?: string[]
+  policyIds?: string[];
 
   /** Related procedures */
-  procedureIds?: string[]
+  procedureIds?: string[];
 
   /** Gaps/issues */
-  gaps?: string[]
+  gaps?: string[];
 
   /** Remediation plan */
-  remediationPlan?: string
+  remediationPlan?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ComplianceControlInput = Input<ComplianceControl>
-export type ComplianceControlOutput = Output<ComplianceControl>
+export type ComplianceControlInput = Input<ComplianceControl>;
+export type ComplianceControlOutput = Output<ComplianceControl>;
 
 // =============================================================================
 // Audit
@@ -1281,18 +1239,12 @@ export type ComplianceControlOutput = Output<ComplianceControl>
 /**
  * Audit status.
  */
-export type AuditStatus =
-  | 'planned'
-  | 'in_progress'
-  | 'fieldwork'
-  | 'reporting'
-  | 'completed'
-  | 'cancelled'
+export type AuditStatus = 'planned' | 'in_progress' | 'fieldwork' | 'reporting' | 'completed' | 'cancelled';
 
 /**
  * Audit type.
  */
-export type AuditType = 'internal' | 'external' | 'regulatory' | 'vendor' | 'financial' | 'security'
+export type AuditType = 'internal' | 'external' | 'regulatory' | 'vendor' | 'financial' | 'security';
 
 /**
  * Audit record.
@@ -1315,88 +1267,88 @@ export type AuditType = 'internal' | 'external' | 'regulatory' | 'vendor' | 'fin
  */
 export interface Audit {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Audit title */
-  title: string
+  title: string;
 
   /** Audit type */
-  type: AuditType
+  type: AuditType;
 
   /** Audit status */
-  status: AuditStatus
+  status: AuditStatus;
 
   /** Related framework ID */
-  frameworkId?: string
+  frameworkId?: string;
 
   /** Auditor name/firm */
-  auditor?: string
+  auditor?: string;
 
   /** Lead auditor */
-  leadAuditorId?: string
+  leadAuditorId?: string;
 
   /** Audit scope */
-  scope?: string
+  scope?: string;
 
   /** Start date */
-  startDate?: Date
+  startDate?: Date;
 
   /** End date */
-  endDate?: Date
+  endDate?: Date;
 
   /** Reporting date */
-  reportingDate?: Date
+  reportingDate?: Date;
 
   /** Audit period start */
-  periodStart?: Date
+  periodStart?: Date;
 
   /** Audit period end */
-  periodEnd?: Date
+  periodEnd?: Date;
 
   /** Audit objectives */
-  objectives?: string[]
+  objectives?: string[];
 
   /** Areas covered */
-  areasCovered?: string[]
+  areasCovered?: string[];
 
   /** Finding IDs */
-  findingIds?: string[]
+  findingIds?: string[];
 
   /** Overall conclusion */
-  conclusion?: string
+  conclusion?: string;
 
   /** Opinion */
-  opinion?: 'unqualified' | 'qualified' | 'adverse' | 'disclaimer'
+  opinion?: 'unqualified' | 'qualified' | 'adverse' | 'disclaimer';
 
   /** Report URL */
-  reportUrl?: string
+  reportUrl?: string;
 
   /** Evidence collected */
-  evidenceUrls?: string[]
+  evidenceUrls?: string[];
 
   /** Responsible person */
-  ownerId?: string
+  ownerId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AuditInput = Input<Audit>
-export type AuditOutput = Output<Audit>
+export type AuditInput = Input<Audit>;
+export type AuditOutput = Output<Audit>;
 
 // =============================================================================
 // AuditFinding
@@ -1405,12 +1357,12 @@ export type AuditOutput = Output<Audit>
 /**
  * Finding severity.
  */
-export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'informational'
+export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'informational';
 
 /**
  * Finding status.
  */
-export type FindingStatus = 'open' | 'in_remediation' | 'resolved' | 'accepted' | 'closed'
+export type FindingStatus = 'open' | 'in_remediation' | 'resolved' | 'accepted' | 'closed';
 
 /**
  * Audit finding.
@@ -1433,79 +1385,79 @@ export type FindingStatus = 'open' | 'in_remediation' | 'resolved' | 'accepted' 
  */
 export interface AuditFinding {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Related audit ID */
-  auditId: string
+  auditId: string;
 
   /** Finding title */
-  title: string
+  title: string;
 
   /** Finding severity */
-  severity: FindingSeverity
+  severity: FindingSeverity;
 
   /** Finding status */
-  status: FindingStatus
+  status: FindingStatus;
 
   /** Finding description */
-  description: string
+  description: string;
 
   /** Recommendation */
-  recommendation?: string
+  recommendation?: string;
 
   /** Affected control IDs */
-  controlIds?: string[]
+  controlIds?: string[];
 
   /** Affected areas */
-  affectedAreas?: string[]
+  affectedAreas?: string[];
 
   /** Root cause */
-  rootCause?: string
+  rootCause?: string;
 
   /** Impact assessment */
-  impact?: string
+  impact?: string;
 
   /** Remediation plan */
-  remediationPlan?: string
+  remediationPlan?: string;
 
   /** Responsible for remediation */
-  remediationOwnerId?: string
+  remediationOwnerId?: string;
 
   /** Due date for remediation */
-  dueDate?: Date
+  dueDate?: Date;
 
   /** Resolved date */
-  resolvedAt?: Date
+  resolvedAt?: Date;
 
   /** Evidence of issue */
-  evidenceUrls?: string[]
+  evidenceUrls?: string[];
 
   /** Evidence of resolution */
-  resolutionEvidenceUrls?: string[]
+  resolutionEvidenceUrls?: string[];
 
   /** Risk score */
-  riskScore?: number
+  riskScore?: number;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type AuditFindingInput = Input<AuditFinding>
-export type AuditFindingOutput = Output<AuditFinding>
+export type AuditFindingInput = Input<AuditFinding>;
+export type AuditFindingOutput = Output<AuditFinding>;
 
 // =============================================================================
 // Risk
@@ -1514,12 +1466,12 @@ export type AuditFindingOutput = Output<AuditFinding>
 /**
  * Risk level.
  */
-export type RiskLevel = 'critical' | 'high' | 'medium' | 'low' | 'negligible'
+export type RiskLevel = 'critical' | 'high' | 'medium' | 'low' | 'negligible';
 
 /**
  * Risk status.
  */
-export type RiskStatus = 'identified' | 'assessing' | 'mitigating' | 'monitoring' | 'closed' | 'accepted'
+export type RiskStatus = 'identified' | 'assessing' | 'mitigating' | 'monitoring' | 'closed' | 'accepted';
 
 /**
  * Risk assessment record.
@@ -1542,100 +1494,100 @@ export type RiskStatus = 'identified' | 'assessing' | 'mitigating' | 'monitoring
  */
 export interface Risk {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Risk title */
-  title: string
+  title: string;
 
   /** Risk description */
-  description?: string
+  description?: string;
 
   /** Risk category */
-  category: string
+  category: string;
 
   /** Risk level */
-  level: RiskLevel
+  level: RiskLevel;
 
   /** Risk status */
-  status: RiskStatus
+  status: RiskStatus;
 
   /** Probability (0-1) */
-  probability?: number
+  probability?: number;
 
   /** Impact (0-1) */
-  impact?: number
+  impact?: number;
 
   /** Risk score (probability × impact × 100) */
-  riskScore?: number
+  riskScore?: number;
 
   /** Inherent risk level (before controls) */
-  inherentRisk?: RiskLevel
+  inherentRisk?: RiskLevel;
 
   /** Residual risk level (after controls) */
-  residualRisk?: RiskLevel
+  residualRisk?: RiskLevel;
 
   /** Risk owner */
-  ownerId?: string
+  ownerId?: string;
 
   /** Identified date */
-  identifiedAt?: Date
+  identifiedAt?: Date;
 
   /** Last assessed date */
-  lastAssessedAt?: Date
+  lastAssessedAt?: Date;
 
   /** Next review date */
-  nextReviewDate?: Date
+  nextReviewDate?: Date;
 
   /** Affected assets */
-  affectedAssets?: string[]
+  affectedAssets?: string[];
 
   /** Threat sources */
-  threatSources?: string[]
+  threatSources?: string[];
 
   /** Vulnerabilities */
-  vulnerabilities?: string[]
+  vulnerabilities?: string[];
 
   /** Existing controls */
-  existingControls?: string[]
+  existingControls?: string[];
 
   /** Control effectiveness */
-  controlEffectiveness?: 'effective' | 'partially_effective' | 'ineffective'
+  controlEffectiveness?: 'effective' | 'partially_effective' | 'ineffective';
 
   /** Mitigation IDs */
-  mitigationIds?: string[]
+  mitigationIds?: string[];
 
   /** Risk appetite threshold */
-  appetiteThreshold?: number
+  appetiteThreshold?: number;
 
   /** Exceeds appetite */
-  exceedsAppetite?: boolean
+  exceedsAppetite?: boolean;
 
   /** Related compliance frameworks */
-  frameworkIds?: string[]
+  frameworkIds?: string[];
 
   /** Related incidents */
-  incidentIds?: string[]
+  incidentIds?: string[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type RiskInput = Input<Risk>
-export type RiskOutput = Output<Risk>
+export type RiskInput = Input<Risk>;
+export type RiskOutput = Output<Risk>;
 
 // =============================================================================
 // RiskMitigation
@@ -1644,12 +1596,12 @@ export type RiskOutput = Output<Risk>
 /**
  * Mitigation status.
  */
-export type MitigationStatus = 'planned' | 'in_progress' | 'implemented' | 'validated' | 'cancelled'
+export type MitigationStatus = 'planned' | 'in_progress' | 'implemented' | 'validated' | 'cancelled';
 
 /**
  * Mitigation strategy type.
  */
-export type MitigationStrategy = 'avoid' | 'transfer' | 'mitigate' | 'accept'
+export type MitigationStrategy = 'avoid' | 'transfer' | 'mitigate' | 'accept';
 
 /**
  * Risk mitigation plan.
@@ -1671,90 +1623,90 @@ export type MitigationStrategy = 'avoid' | 'transfer' | 'mitigate' | 'accept'
  */
 export interface RiskMitigation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Related risk ID */
-  riskId: string
+  riskId: string;
 
   /** Mitigation title */
-  title: string
+  title: string;
 
   /** Mitigation description */
-  description?: string
+  description?: string;
 
   /** Mitigation strategy */
-  strategy: MitigationStrategy
+  strategy: MitigationStrategy;
 
   /** Mitigation status */
-  status: MitigationStatus
+  status: MitigationStatus;
 
   /** Target risk level after mitigation */
-  targetRiskLevel?: RiskLevel
+  targetRiskLevel?: RiskLevel;
 
   /** Implementation plan */
-  implementationPlan?: string
+  implementationPlan?: string;
 
   /** Due date */
-  dueDate?: Date
+  dueDate?: Date;
 
   /** Implementation date */
-  implementedAt?: Date
+  implementedAt?: Date;
 
   /** Validation date */
-  validatedAt?: Date
+  validatedAt?: Date;
 
   /** Owner */
-  ownerId?: string
+  ownerId?: string;
 
   /** Cost estimate */
   costEstimate?: {
-    amount: number
-    currency: string
-  }
+    amount: number;
+    currency: string;
+  };
 
   /** Actual cost */
   actualCost?: {
-    amount: number
-    currency: string
-  }
+    amount: number;
+    currency: string;
+  };
 
   /** Effectiveness rating */
-  effectiveness?: number
+  effectiveness?: number;
 
   /** Related controls */
-  controlIds?: string[]
+  controlIds?: string[];
 
   /** Progress percentage */
-  progress?: number
+  progress?: number;
 
   /** Milestones */
   milestones?: Array<{
-    title: string
-    dueDate?: Date
-    completedAt?: Date
-    status: 'pending' | 'completed'
-  }>
+    title: string;
+    dueDate?: Date;
+    completedAt?: Date;
+    status: 'pending' | 'completed';
+  }>;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type RiskMitigationInput = Input<RiskMitigation>
-export type RiskMitigationOutput = Output<RiskMitigation>
+export type RiskMitigationInput = Input<RiskMitigation>;
+export type RiskMitigationOutput = Output<RiskMitigation>;
 
 // =============================================================================
 // Incident
@@ -1763,30 +1715,17 @@ export type RiskMitigationOutput = Output<RiskMitigation>
 /**
  * Incident severity.
  */
-export type IncidentSeverity = 'critical' | 'high' | 'medium' | 'low'
+export type IncidentSeverity = 'critical' | 'high' | 'medium' | 'low';
 
 /**
  * Incident status.
  */
-export type IncidentStatus =
-  | 'reported'
-  | 'investigating'
-  | 'containment'
-  | 'eradication'
-  | 'recovery'
-  | 'resolved'
-  | 'closed'
+export type IncidentStatus = 'reported' | 'investigating' | 'containment' | 'eradication' | 'recovery' | 'resolved' | 'closed';
 
 /**
  * Incident type.
  */
-export type IncidentType =
-  | 'security_breach'
-  | 'data_breach'
-  | 'compliance_violation'
-  | 'privacy_incident'
-  | 'policy_violation'
-  | 'other'
+export type IncidentType = 'security_breach' | 'data_breach' | 'compliance_violation' | 'privacy_incident' | 'policy_violation' | 'other';
 
 /**
  * Security or compliance incident.
@@ -1808,125 +1747,125 @@ export type IncidentType =
  */
 export interface Incident {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Incident title */
-  title: string
+  title: string;
 
   /** Incident type */
-  type: IncidentType
+  type: IncidentType;
 
   /** Incident severity */
-  severity: IncidentSeverity
+  severity: IncidentSeverity;
 
   /** Incident status */
-  status: IncidentStatus
+  status: IncidentStatus;
 
   /** Incident description */
-  description?: string
+  description?: string;
 
   /** Reported timestamp */
-  reportedAt: Date
+  reportedAt: Date;
 
   /** Reported by */
-  reportedBy?: string
+  reportedBy?: string;
 
   /** Detected timestamp */
-  detectedAt?: Date
+  detectedAt?: Date;
 
   /** Occurred timestamp */
-  occurredAt?: Date
+  occurredAt?: Date;
 
   /** Incident response team */
-  responseTeam?: string[]
+  responseTeam?: string[];
 
   /** Incident commander */
-  commanderId?: string
+  commanderId?: string;
 
   /** Affected systems */
-  affectedSystems?: string[]
+  affectedSystems?: string[];
 
   /** Affected users count */
-  affectedUsersCount?: number
+  affectedUsersCount?: number;
 
   /** Affected records count */
-  affectedRecordsCount?: number
+  affectedRecordsCount?: number;
 
   /** Data types affected */
-  affectedDataTypes?: string[]
+  affectedDataTypes?: string[];
 
   /** Root cause */
-  rootCause?: string
+  rootCause?: string;
 
   /** Containment actions */
-  containmentActions?: string[]
+  containmentActions?: string[];
 
   /** Eradication actions */
-  eradicationActions?: string[]
+  eradicationActions?: string[];
 
   /** Recovery actions */
-  recoveryActions?: string[]
+  recoveryActions?: string[];
 
   /** Lessons learned */
-  lessonsLearned?: string
+  lessonsLearned?: string;
 
   /** Notification required */
-  notificationRequired?: boolean
+  notificationRequired?: boolean;
 
   /** Notification deadline */
-  notificationDeadline?: Date
+  notificationDeadline?: Date;
 
   /** Notifications sent */
   notificationsSent?: Array<{
-    recipient: string
-    type: 'user' | 'regulator' | 'customer' | 'partner'
-    sentAt: Date
-  }>
+    recipient: string;
+    type: 'user' | 'regulator' | 'customer' | 'partner';
+    sentAt: Date;
+  }>;
 
   /** Regulatory reporting required */
-  regulatoryReportingRequired?: boolean
+  regulatoryReportingRequired?: boolean;
 
   /** Regulators notified */
-  regulatorsNotified?: string[]
+  regulatorsNotified?: string[];
 
   /** Related risk IDs */
-  riskIds?: string[]
+  riskIds?: string[];
 
   /** Related finding IDs */
-  findingIds?: string[]
+  findingIds?: string[];
 
   /** Evidence collected */
-  evidenceUrls?: string[]
+  evidenceUrls?: string[];
 
   /** Post-incident report URL */
-  reportUrl?: string
+  reportUrl?: string;
 
   /** Resolved timestamp */
-  resolvedAt?: Date
+  resolvedAt?: Date;
 
   /** Closed timestamp */
-  closedAt?: Date
+  closedAt?: Date;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type IncidentInput = Input<Incident>
-export type IncidentOutput = Output<Incident>
+export type IncidentInput = Input<Incident>;
+export type IncidentOutput = Output<Incident>;
 
 // =============================================================================
 // DataProcessingAgreement
@@ -1952,89 +1891,89 @@ export type IncidentOutput = Output<Incident>
  */
 export interface DataProcessingAgreement {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Data controller */
-  controller: string
+  controller: string;
 
   /** Data processor */
-  processor: string
+  processor: string;
 
   /** DPA status */
-  status: 'draft' | 'active' | 'expired' | 'terminated'
+  status: 'draft' | 'active' | 'expired' | 'terminated';
 
   /** Effective date */
-  effectiveDate?: Date
+  effectiveDate?: Date;
 
   /** Expiration date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Processing purposes */
-  processingPurposes?: string[]
+  processingPurposes?: string[];
 
   /** Data categories */
-  dataCategories?: string[]
+  dataCategories?: string[];
 
   /** Data subjects */
-  dataSubjects?: string[]
+  dataSubjects?: string[];
 
   /** Processing duration */
-  processingDuration?: string
+  processingDuration?: string;
 
   /** Sub-processors allowed */
-  subProcessorsAllowed?: boolean
+  subProcessorsAllowed?: boolean;
 
   /** Sub-processors */
   subProcessors?: Array<{
-    name: string
-    service: string
-    location?: string
-  }>
+    name: string;
+    service: string;
+    location?: string;
+  }>;
 
   /** Data transfer mechanisms */
-  dataTransferMechanisms?: string[]
+  dataTransferMechanisms?: string[];
 
   /** Security measures */
-  securityMeasures?: string[]
+  securityMeasures?: string[];
 
   /** Audit rights */
-  auditRights?: string
+  auditRights?: string;
 
   /** Breach notification period */
-  breachNotificationPeriodHours?: number
+  breachNotificationPeriodHours?: number;
 
   /** Data retention period */
-  dataRetentionPeriod?: string
+  dataRetentionPeriod?: string;
 
   /** Data deletion obligations */
-  dataDeletionObligations?: string
+  dataDeletionObligations?: string;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Related contract ID */
-  contractId?: string
+  contractId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DataProcessingAgreementInput = Input<DataProcessingAgreement>
-export type DataProcessingAgreementOutput = Output<DataProcessingAgreement>
+export type DataProcessingAgreementInput = Input<DataProcessingAgreement>;
+export type DataProcessingAgreementOutput = Output<DataProcessingAgreement>;
 
 // =============================================================================
 // DataSubjectRequest
@@ -2043,26 +1982,12 @@ export type DataProcessingAgreementOutput = Output<DataProcessingAgreement>
 /**
  * Data subject request type.
  */
-export type DataRequestType =
-  | 'access'
-  | 'rectification'
-  | 'erasure'
-  | 'portability'
-  | 'restriction'
-  | 'objection'
-  | 'opt_out'
-  | 'do_not_sell'
+export type DataRequestType = 'access' | 'rectification' | 'erasure' | 'portability' | 'restriction' | 'objection' | 'opt_out' | 'do_not_sell';
 
 /**
  * Request status.
  */
-export type DataRequestStatus =
-  | 'received'
-  | 'verifying'
-  | 'processing'
-  | 'completed'
-  | 'rejected'
-  | 'cancelled'
+export type DataRequestStatus = 'received' | 'verifying' | 'processing' | 'completed' | 'rejected' | 'cancelled';
 
 /**
  * Data subject request (GDPR/CCPA).
@@ -2084,94 +2009,94 @@ export type DataRequestStatus =
  */
 export interface DataSubjectRequest {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Request type */
-  type: DataRequestType
+  type: DataRequestType;
 
   /** Request status */
-  status: DataRequestStatus
+  status: DataRequestStatus;
 
   /** Data subject email */
-  subjectEmail: string
+  subjectEmail: string;
 
   /** Data subject name */
-  subjectName?: string
+  subjectName?: string;
 
   /** Request date */
-  requestDate: Date
+  requestDate: Date;
 
   /** Due date (typically 30 days) */
-  dueDate?: Date
+  dueDate?: Date;
 
   /** Applicable regulation */
-  regulation?: 'GDPR' | 'CCPA' | 'LGPD' | 'PIPEDA' | 'Other'
+  regulation?: 'GDPR' | 'CCPA' | 'LGPD' | 'PIPEDA' | 'Other';
 
   /** Request details */
-  details?: string
+  details?: string;
 
   /** Verification method */
-  verificationMethod?: string
+  verificationMethod?: string;
 
   /** Verified timestamp */
-  verifiedAt?: Date
+  verifiedAt?: Date;
 
   /** Assigned to */
-  assignedTo?: string
+  assignedTo?: string;
 
   /** Processing notes */
-  processingNotes?: string
+  processingNotes?: string;
 
   /** Data categories affected */
-  dataCategoriesAffected?: string[]
+  dataCategoriesAffected?: string[];
 
   /** Systems searched */
-  systemsSearched?: string[]
+  systemsSearched?: string[];
 
   /** Data found */
-  dataFound?: boolean
+  dataFound?: boolean;
 
   /** Response sent */
-  responseSent?: boolean
+  responseSent?: boolean;
 
   /** Response date */
-  responseDate?: Date
+  responseDate?: Date;
 
   /** Response method */
-  responseMethod?: string
+  responseMethod?: string;
 
   /** Completion date */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Rejection reason */
-  rejectionReason?: string
+  rejectionReason?: string;
 
   /** Related user ID */
-  userId?: string
+  userId?: string;
 
   /** Evidence of completion */
-  evidenceUrls?: string[]
+  evidenceUrls?: string[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type DataSubjectRequestInput = Input<DataSubjectRequest>
-export type DataSubjectRequestOutput = Output<DataSubjectRequest>
+export type DataSubjectRequestInput = Input<DataSubjectRequest>;
+export type DataSubjectRequestOutput = Output<DataSubjectRequest>;
 
 // =============================================================================
 // Consent
@@ -2180,7 +2105,7 @@ export type DataSubjectRequestOutput = Output<DataSubjectRequest>
 /**
  * Consent status.
  */
-export type ConsentStatus = 'granted' | 'denied' | 'withdrawn' | 'expired'
+export type ConsentStatus = 'granted' | 'denied' | 'withdrawn' | 'expired';
 
 /**
  * User consent record.
@@ -2201,73 +2126,73 @@ export type ConsentStatus = 'granted' | 'denied' | 'withdrawn' | 'expired'
  */
 export interface Consent {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** User ID */
-  userId: string
+  userId: string;
 
   /** Purpose of consent */
-  purpose: string
+  purpose: string;
 
   /** Consent status */
-  status: ConsentStatus
+  status: ConsentStatus;
 
   /** Granted timestamp */
-  grantedAt?: Date
+  grantedAt?: Date;
 
   /** Withdrawn timestamp */
-  withdrawnAt?: Date
+  withdrawnAt?: Date;
 
   /** Expiration date */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Consent version */
-  version?: string
+  version?: string;
 
   /** Consent method */
-  method?: 'checkbox' | 'button' | 'email' | 'verbal' | 'other'
+  method?: 'checkbox' | 'button' | 'email' | 'verbal' | 'other';
 
   /** Consent text shown */
-  consentText?: string
+  consentText?: string;
 
   /** Privacy policy version */
-  privacyPolicyVersion?: string
+  privacyPolicyVersion?: string;
 
   /** Terms version */
-  termsVersion?: string
+  termsVersion?: string;
 
   /** IP address */
-  ipAddress?: string
+  ipAddress?: string;
 
   /** User agent */
-  userAgent?: string
+  userAgent?: string;
 
   /** Granular consents */
-  granularConsents?: Record<string, boolean>
+  granularConsents?: Record<string, boolean>;
 
   /** Legal basis */
-  legalBasis?: 'consent' | 'contract' | 'legal_obligation' | 'legitimate_interest'
+  legalBasis?: 'consent' | 'contract' | 'legal_obligation' | 'legitimate_interest';
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ConsentInput = Input<Consent>
-export type ConsentOutput = Output<Consent>
+export type ConsentInput = Input<Consent>;
+export type ConsentOutput = Output<Consent>;
 
 // =============================================================================
 // IntellectualProperty
@@ -2276,12 +2201,12 @@ export type ConsentOutput = Output<Consent>
 /**
  * IP type.
  */
-export type IPType = 'patent' | 'trademark' | 'copyright' | 'trade_secret' | 'design' | 'other'
+export type IPType = 'patent' | 'trademark' | 'copyright' | 'trade_secret' | 'design' | 'other';
 
 /**
  * IP status.
  */
-export type IPStatus = 'application' | 'pending' | 'granted' | 'active' | 'expired' | 'abandoned'
+export type IPStatus = 'application' | 'pending' | 'granted' | 'active' | 'expired' | 'abandoned';
 
 /**
  * Intellectual property record.
@@ -2303,93 +2228,93 @@ export type IPStatus = 'application' | 'pending' | 'granted' | 'active' | 'expir
  */
 export interface IntellectualProperty {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** IP title */
-  title: string
+  title: string;
 
   /** IP type */
-  type: IPType
+  type: IPType;
 
   /** IP status */
-  status: IPStatus
+  status: IPStatus;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Registration/application number */
-  registrationNumber?: string
+  registrationNumber?: string;
 
   /** Filing date */
-  filingDate?: Date
+  filingDate?: Date;
 
   /** Grant/issue date */
-  grantDate?: Date
+  grantDate?: Date;
 
   /** Expiration date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Jurisdiction/country */
-  jurisdiction?: string
+  jurisdiction?: string;
 
   /** Inventors/creators */
-  inventors?: string[]
+  inventors?: string[];
 
   /** Assignee/owner */
-  assignee?: string
+  assignee?: string;
 
   /** Owner entity ID */
-  ownerEntityId?: string
+  ownerEntityId?: string;
 
   /** Classes/categories */
-  classes?: string[]
+  classes?: string[];
 
   /** Related patent IDs */
-  relatedPatentIds?: string[]
+  relatedPatentIds?: string[];
 
   /** License IDs */
-  licenseIds?: string[]
+  licenseIds?: string[];
 
   /** Renewal dates */
-  renewalDates?: Date[]
+  renewalDates?: Date[];
 
   /** Maintenance fees */
   maintenanceFees?: Array<{
-    dueDate: Date
-    amount: number
-    currency: string
-    paidAt?: Date
-  }>
+    dueDate: Date;
+    amount: number;
+    currency: string;
+    paidAt?: Date;
+  }>;
 
   /** Attorney/agent */
-  attorney?: string
+  attorney?: string;
 
   /** Document URLs */
-  documentUrls?: string[]
+  documentUrls?: string[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    uspto?: string
-    epo?: string
-    wipo?: string
-    [key: string]: string | undefined
-  }
+    uspto?: string;
+    epo?: string;
+    wipo?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type IntellectualPropertyInput = Input<IntellectualProperty>
-export type IntellectualPropertyOutput = Output<IntellectualProperty>
+export type IntellectualPropertyInput = Input<IntellectualProperty>;
+export type IntellectualPropertyOutput = Output<IntellectualProperty>;
 
 // =============================================================================
 // Patent
@@ -2398,7 +2323,7 @@ export type IntellectualPropertyOutput = Output<IntellectualProperty>
 /**
  * Patent type.
  */
-export type PatentType = 'utility' | 'design' | 'plant' | 'provisional'
+export type PatentType = 'utility' | 'design' | 'plant' | 'provisional';
 
 /**
  * Patent record.
@@ -2422,104 +2347,104 @@ export type PatentType = 'utility' | 'design' | 'plant' | 'provisional'
  */
 export interface Patent {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Patent title */
-  title: string
+  title: string;
 
   /** Patent type */
-  patentType: PatentType
+  patentType: PatentType;
 
   /** Patent status */
-  status: IPStatus
+  status: IPStatus;
 
   /** Patent number */
-  patentNumber?: string
+  patentNumber?: string;
 
   /** Application number */
-  applicationNumber?: string
+  applicationNumber?: string;
 
   /** Abstract */
-  abstract?: string
+  abstract?: string;
 
   /** Filing date */
-  filingDate?: Date
+  filingDate?: Date;
 
   /** Publication date */
-  publicationDate?: Date
+  publicationDate?: Date;
 
   /** Issue/grant date */
-  issueDate?: Date
+  issueDate?: Date;
 
   /** Expiration date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Priority date */
-  priorityDate?: Date
+  priorityDate?: Date;
 
   /** Country/jurisdiction */
-  country?: string
+  country?: string;
 
   /** Inventors */
-  inventors: string[]
+  inventors: string[];
 
   /** Assignee */
-  assignee?: string
+  assignee?: string;
 
   /** Claims */
-  claims?: string[]
+  claims?: string[];
 
   /** Classifications */
   classifications?: Array<{
-    system: 'IPC' | 'CPC' | 'USPC'
-    code: string
-    description?: string
-  }>
+    system: 'IPC' | 'CPC' | 'USPC';
+    code: string;
+    description?: string;
+  }>;
 
   /** Related applications */
   relatedApplications?: Array<{
-    type: 'continuation' | 'divisional' | 'parent' | 'child'
-    number: string
-  }>
+    type: 'continuation' | 'divisional' | 'parent' | 'child';
+    number: string;
+  }>;
 
   /** Citations */
   citations?: Array<{
-    type: 'patent' | 'non_patent'
-    reference: string
-  }>
+    type: 'patent' | 'non_patent';
+    reference: string;
+  }>;
 
   /** Family members (international) */
-  familyMembers?: string[]
+  familyMembers?: string[];
 
   /** Patent attorney */
-  attorney?: string
+  attorney?: string;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    uspto?: string
-    epo?: string
-    wipo?: string
-    [key: string]: string | undefined
-  }
+    uspto?: string;
+    epo?: string;
+    wipo?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PatentInput = Input<Patent>
-export type PatentOutput = Output<Patent>
+export type PatentInput = Input<Patent>;
+export type PatentOutput = Output<Patent>;
 
 // =============================================================================
 // Trademark
@@ -2528,7 +2453,7 @@ export type PatentOutput = Output<Patent>
 /**
  * Trademark type.
  */
-export type TrademarkType = 'word_mark' | 'design_mark' | 'composite' | 'sound' | 'color'
+export type TrademarkType = 'word_mark' | 'design_mark' | 'composite' | 'sound' | 'color';
 
 /**
  * Trademark record.
@@ -2551,97 +2476,97 @@ export type TrademarkType = 'word_mark' | 'design_mark' | 'composite' | 'sound' 
  */
 export interface Trademark {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Trademark/mark text */
-  mark: string
+  mark: string;
 
   /** Trademark type */
-  trademarkType: TrademarkType
+  trademarkType: TrademarkType;
 
   /** Trademark status */
-  status: IPStatus
+  status: IPStatus;
 
   /** Registration number */
-  registrationNumber?: string
+  registrationNumber?: string;
 
   /** Application number */
-  applicationNumber?: string
+  applicationNumber?: string;
 
   /** Serial number */
-  serialNumber?: string
+  serialNumber?: string;
 
   /** Filing date */
-  filingDate?: Date
+  filingDate?: Date;
 
   /** Publication date */
-  publicationDate?: Date
+  publicationDate?: Date;
 
   /** Registration date */
-  registrationDate?: Date
+  registrationDate?: Date;
 
   /** Expiration date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Country/jurisdiction */
-  country?: string
+  country?: string;
 
   /** Owner */
-  owner?: string
+  owner?: string;
 
   /** Owner entity ID */
-  ownerEntityId?: string
+  ownerEntityId?: string;
 
   /** Description of goods/services */
-  goodsAndServices?: string
+  goodsAndServices?: string;
 
   /** Nice classification classes */
-  classes?: string[]
+  classes?: string[];
 
   /** First use date */
-  firstUseDate?: Date
+  firstUseDate?: Date;
 
   /** First use in commerce date */
-  firstUseInCommerceDate?: Date
+  firstUseInCommerceDate?: Date;
 
   /** Design description (for design marks) */
-  designDescription?: string
+  designDescription?: string;
 
   /** Image URL */
-  imageUrl?: string
+  imageUrl?: string;
 
   /** Disclaimer */
-  disclaimer?: string
+  disclaimer?: string;
 
   /** Renewal dates */
-  renewalDates?: Date[]
+  renewalDates?: Date[];
 
   /** Attorney */
-  attorney?: string
+  attorney?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    uspto?: string
-    euipo?: string
-    wipo?: string
-    [key: string]: string | undefined
-  }
+    uspto?: string;
+    euipo?: string;
+    wipo?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type TrademarkInput = Input<Trademark>
-export type TrademarkOutput = Output<Trademark>
+export type TrademarkInput = Input<Trademark>;
+export type TrademarkOutput = Output<Trademark>;
 
 // =============================================================================
 // Copyright
@@ -2650,7 +2575,7 @@ export type TrademarkOutput = Output<Trademark>
 /**
  * Copyright type.
  */
-export type CopyrightType = 'literary' | 'musical' | 'dramatic' | 'artistic' | 'software' | 'audiovisual'
+export type CopyrightType = 'literary' | 'musical' | 'dramatic' | 'artistic' | 'software' | 'audiovisual';
 
 /**
  * Copyright record.
@@ -2673,80 +2598,80 @@ export type CopyrightType = 'literary' | 'musical' | 'dramatic' | 'artistic' | '
  */
 export interface Copyright {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Work title */
-  title: string
+  title: string;
 
   /** Copyright type */
-  copyrightType: CopyrightType
+  copyrightType: CopyrightType;
 
   /** Copyright status */
-  status: 'unregistered' | 'registered' | 'active' | 'expired' | 'public_domain'
+  status: 'unregistered' | 'registered' | 'active' | 'expired' | 'public_domain';
 
   /** Registration number */
-  registrationNumber?: string
+  registrationNumber?: string;
 
   /** Author(s) */
-  author?: string
+  author?: string;
 
   /** Copyright holder */
-  copyrightHolder?: string
+  copyrightHolder?: string;
 
   /** Creation date */
-  creationDate?: Date
+  creationDate?: Date;
 
   /** Publication date */
-  publicationDate?: Date
+  publicationDate?: Date;
 
   /** Registration date */
-  registrationDate?: Date
+  registrationDate?: Date;
 
   /** Country */
-  country?: string
+  country?: string;
 
   /** Work description */
-  description?: string
+  description?: string;
 
   /** Is work for hire */
-  isWorkForHire?: boolean
+  isWorkForHire?: boolean;
 
   /** Derivative work */
-  isDerivative?: boolean
+  isDerivative?: boolean;
 
   /** Based on (if derivative) */
-  basedOn?: string
+  basedOn?: string;
 
   /** License type */
-  licenseType?: string
+  licenseType?: string;
 
   /** Rights reserved */
-  rightsReserved?: string[]
+  rightsReserved?: string[];
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    usco?: string
-    [key: string]: string | undefined
-  }
+    usco?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CopyrightInput = Input<Copyright>
-export type CopyrightOutput = Output<Copyright>
+export type CopyrightInput = Input<Copyright>;
+export type CopyrightOutput = Output<Copyright>;
 
 // =============================================================================
 // License
@@ -2755,12 +2680,12 @@ export type CopyrightOutput = Output<Copyright>
 /**
  * License type.
  */
-export type LicenseType = 'exclusive' | 'non_exclusive' | 'sole' | 'sublicense'
+export type LicenseType = 'exclusive' | 'non_exclusive' | 'sole' | 'sublicense';
 
 /**
  * License status.
  */
-export type LicenseStatus = 'draft' | 'active' | 'suspended' | 'terminated' | 'expired'
+export type LicenseStatus = 'draft' | 'active' | 'suspended' | 'terminated' | 'expired';
 
 /**
  * IP license agreement.
@@ -2784,106 +2709,106 @@ export type LicenseStatus = 'draft' | 'active' | 'suspended' | 'terminated' | 'e
  */
 export interface License {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** License title */
-  title: string
+  title: string;
 
   /** License type */
-  licenseType: LicenseType
+  licenseType: LicenseType;
 
   /** License status */
-  status: LicenseStatus
+  status: LicenseStatus;
 
   /** Licensor (IP owner) */
-  licensor: string
+  licensor: string;
 
   /** Licensee */
-  licensee: string
+  licensee: string;
 
   /** Related IP ID */
-  ipId?: string
+  ipId?: string;
 
   /** Licensed IP types */
-  ipTypes?: IPType[]
+  ipTypes?: IPType[];
 
   /** Scope/field of use */
-  scope?: string
+  scope?: string;
 
   /** Territory/geographic scope */
-  territory?: string[]
+  territory?: string[];
 
   /** Effective date */
-  effectiveDate?: Date
+  effectiveDate?: Date;
 
   /** Expiration date */
-  expirationDate?: Date
+  expirationDate?: Date;
 
   /** Royalty terms */
   royaltyTerms?: {
-    type: 'fixed' | 'percentage' | 'per_unit' | 'milestone'
-    rate?: number
-    minimumRoyalty?: number
-    paymentSchedule?: string
-  }
+    type: 'fixed' | 'percentage' | 'per_unit' | 'milestone';
+    rate?: number;
+    minimumRoyalty?: number;
+    paymentSchedule?: string;
+  };
 
   /** Upfront fee */
   upfrontFee?: {
-    amount: number
-    currency: string
-  }
+    amount: number;
+    currency: string;
+  };
 
   /** Performance milestones */
   milestones?: Array<{
-    description: string
-    dueDate?: Date
-    payment?: number
-  }>
+    description: string;
+    dueDate?: Date;
+    payment?: number;
+  }>;
 
   /** Minimum sales requirements */
   minimumSales?: {
-    amount: number
-    period: string
-  }
+    amount: number;
+    period: string;
+  };
 
   /** Sublicense rights */
-  sublicenseRights?: boolean
+  sublicenseRights?: boolean;
 
   /** Quality control provisions */
-  qualityControl?: string
+  qualityControl?: string;
 
   /** Audit rights */
-  auditRights?: string
+  auditRights?: string;
 
   /** Termination clauses */
-  terminationClauses?: string[]
+  terminationClauses?: string[];
 
   /** Related contract ID */
-  contractId?: string
+  contractId?: string;
 
   /** Document URL */
-  documentUrl?: string
+  documentUrl?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type LicenseInput = Input<License>
-export type LicenseOutput = Output<License>
+export type LicenseInput = Input<License>;
+export type LicenseOutput = Output<License>;
 
 // =============================================================================
 // LegalEntity
@@ -2892,14 +2817,7 @@ export type LicenseOutput = Output<License>
 /**
  * Entity type.
  */
-export type EntityType =
-  | 'corporation'
-  | 'llc'
-  | 'partnership'
-  | 'sole_proprietorship'
-  | 'nonprofit'
-  | 'subsidiary'
-  | 'branch'
+export type EntityType = 'corporation' | 'llc' | 'partnership' | 'sole_proprietorship' | 'nonprofit' | 'subsidiary' | 'branch';
 
 /**
  * Legal entity/subsidiary.
@@ -2921,107 +2839,107 @@ export type EntityType =
  */
 export interface LegalEntity {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Display name */
-  name: string
+  name: string;
 
   /** Legal name */
-  legalName: string
+  legalName: string;
 
   /** Entity type */
-  entityType: EntityType
+  entityType: EntityType;
 
   /** Jurisdiction */
-  jurisdiction: string
+  jurisdiction: string;
 
   /** Registration/EIN number */
-  registrationNumber?: string
+  registrationNumber?: string;
 
   /** Tax ID */
-  taxId?: string
+  taxId?: string;
 
   /** Incorporation/formation date */
-  incorporationDate?: Date
+  incorporationDate?: Date;
 
   /** Registered address */
   registeredAddress?: {
-    line1?: string
-    line2?: string
-    city?: string
-    state?: string
-    postalCode?: string
-    country?: string
-  }
+    line1?: string;
+    line2?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+  };
 
   /** Principal business address */
   businessAddress?: {
-    line1?: string
-    line2?: string
-    city?: string
-    state?: string
-    postalCode?: string
-    country?: string
-  }
+    line1?: string;
+    line2?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+  };
 
   /** Registered agent */
   registeredAgent?: {
-    name: string
-    address?: string
-  }
+    name: string;
+    address?: string;
+  };
 
   /** Parent entity ID */
-  parentEntityId?: string
+  parentEntityId?: string;
 
   /** Subsidiary entity IDs */
-  subsidiaryIds?: string[]
+  subsidiaryIds?: string[];
 
   /** Directors/officers */
   officers?: Array<{
-    name: string
-    role: string
-    appointedDate?: Date
-  }>
+    name: string;
+    role: string;
+    appointedDate?: Date;
+  }>;
 
   /** Shareholders */
   shareholders?: Array<{
-    name: string
-    shares?: number
-    percentage?: number
-  }>
+    name: string;
+    shares?: number;
+    percentage?: number;
+  }>;
 
   /** Annual report due date */
-  annualReportDueDate?: Date
+  annualReportDueDate?: Date;
 
   /** Status */
-  status?: 'active' | 'inactive' | 'dissolved'
+  status?: 'active' | 'inactive' | 'dissolved';
 
   /** Dissolution date */
-  dissolutionDate?: Date
+  dissolutionDate?: Date;
 
   /** Document URLs */
-  documentUrls?: string[]
+  documentUrls?: string[];
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type LegalEntityInput = Input<LegalEntity>
-export type LegalEntityOutput = Output<LegalEntity>
+export type LegalEntityInput = Input<LegalEntity>;
+export type LegalEntityOutput = Output<LegalEntity>;
 
 // =============================================================================
 // LegalCase
@@ -3030,29 +2948,12 @@ export type LegalEntityOutput = Output<LegalEntity>
 /**
  * Case status.
  */
-export type LegalCaseStatus =
-  | 'filed'
-  | 'discovery'
-  | 'motion_pending'
-  | 'trial'
-  | 'appeal'
-  | 'settled'
-  | 'dismissed'
-  | 'judgment'
-  | 'closed'
+export type LegalCaseStatus = 'filed' | 'discovery' | 'motion_pending' | 'trial' | 'appeal' | 'settled' | 'dismissed' | 'judgment' | 'closed';
 
 /**
  * Case type.
  */
-export type CaseType =
-  | 'litigation'
-  | 'arbitration'
-  | 'mediation'
-  | 'contract_dispute'
-  | 'ip_dispute'
-  | 'employment'
-  | 'regulatory'
-  | 'other'
+export type CaseType = 'litigation' | 'arbitration' | 'mediation' | 'contract_dispute' | 'ip_dispute' | 'employment' | 'regulatory' | 'other';
 
 /**
  * Legal case or dispute.
@@ -3074,120 +2975,120 @@ export type CaseType =
  */
 export interface LegalCase {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Case title */
-  title: string
+  title: string;
 
   /** Case type */
-  caseType: CaseType
+  caseType: CaseType;
 
   /** Case status */
-  status: LegalCaseStatus
+  status: LegalCaseStatus;
 
   /** Case number */
-  caseNumber?: string
+  caseNumber?: string;
 
   /** Filing date */
-  filingDate?: Date
+  filingDate?: Date;
 
   /** Court/tribunal */
-  court?: string
+  court?: string;
 
   /** Judge */
-  judge?: string
+  judge?: string;
 
   /** Our role */
-  ourRole?: 'plaintiff' | 'defendant' | 'petitioner' | 'respondent' | 'third_party'
+  ourRole?: 'plaintiff' | 'defendant' | 'petitioner' | 'respondent' | 'third_party';
 
   /** Opposing party */
-  opposingParty?: string
+  opposingParty?: string;
 
   /** Our counsel */
   ourCounsel?: Array<{
-    name: string
-    firm?: string
-    role?: string
-  }>
+    name: string;
+    firm?: string;
+    role?: string;
+  }>;
 
   /** Opposing counsel */
   opposingCounsel?: Array<{
-    name: string
-    firm?: string
-  }>
+    name: string;
+    firm?: string;
+  }>;
 
   /** Case summary */
-  summary?: string
+  summary?: string;
 
   /** Claims/causes of action */
-  claims?: string[]
+  claims?: string[];
 
   /** Amount in controversy */
   amountInControversy?: {
-    amount: number
-    currency: string
-  }
+    amount: number;
+    currency: string;
+  };
 
   /** Key dates */
   keyDates?: Array<{
-    event: string
-    date: Date
-  }>
+    event: string;
+    date: Date;
+  }>;
 
   /** Discovery cutoff */
-  discoveryCutoff?: Date
+  discoveryCutoff?: Date;
 
   /** Trial date */
-  trialDate?: Date
+  trialDate?: Date;
 
   /** Settlement amount */
   settlementAmount?: {
-    amount: number
-    currency: string
-  }
+    amount: number;
+    currency: string;
+  };
 
   /** Judgment amount */
   judgmentAmount?: {
-    amount: number
-    currency: string
-  }
+    amount: number;
+    currency: string;
+  };
 
   /** Outcome */
-  outcome?: string
+  outcome?: string;
 
   /** Related contracts */
-  contractIds?: string[]
+  contractIds?: string[];
 
   /** Related IP */
-  ipIds?: string[]
+  ipIds?: string[];
 
   /** Case documents */
-  documentUrls?: string[]
+  documentUrls?: string[];
 
   /** Internal case manager */
-  caseManagerId?: string
+  caseManagerId?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    pacer?: string
-    [key: string]: string | undefined
-  }
+    pacer?: string;
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type LegalCaseInput = Input<LegalCase>
-export type LegalCaseOutput = Output<LegalCase>
+export type LegalCaseInput = Input<LegalCase>;
+export type LegalCaseOutput = Output<LegalCase>;
 
 // =============================================================================
 // LegalDocument
@@ -3206,7 +3107,7 @@ export type DocumentCategory =
   | 'filing'
   | 'correspondence'
   | 'evidence'
-  | 'other'
+  | 'other';
 
 /**
  * Legal document storage.
@@ -3227,76 +3128,76 @@ export type DocumentCategory =
  */
 export interface LegalDocument {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Document title */
-  title: string
+  title: string;
 
   /** Document category */
-  category: DocumentCategory
+  category: DocumentCategory;
 
   /** File URL */
-  fileUrl: string
+  fileUrl: string;
 
   /** File type/MIME type */
-  fileType?: string
+  fileType?: string;
 
   /** File size (bytes) */
-  fileSize?: number
+  fileSize?: number;
 
   /** Version */
-  version?: string
+  version?: string;
 
   /** Document date */
-  documentDate?: Date
+  documentDate?: Date;
 
   /** Author */
-  author?: string
+  author?: string;
 
   /** Related case ID */
-  caseId?: string
+  caseId?: string;
 
   /** Related contract ID */
-  contractId?: string
+  contractId?: string;
 
   /** Related entity ID */
-  entityId?: string
+  entityId?: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Is confidential */
-  isConfidential?: boolean
+  isConfidential?: boolean;
 
   /** Is privileged */
-  isPrivileged?: boolean
+  isPrivileged?: boolean;
 
   /** Retention period */
-  retentionPeriod?: string
+  retentionPeriod?: string;
 
   /** Destruction date */
-  destructionDate?: Date
+  destructionDate?: Date;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type LegalDocumentInput = Input<LegalDocument>
-export type LegalDocumentOutput = Output<LegalDocument>
+export type LegalDocumentInput = Input<LegalDocument>;
+export type LegalDocumentOutput = Output<LegalDocument>;
 
 // =============================================================================
 // Regulation
@@ -3322,76 +3223,76 @@ export type LegalDocumentOutput = Output<LegalDocument>
  */
 export interface Regulation {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Regulation title */
-  title: string
+  title: string;
 
   /** Regulatory framework */
-  framework: string
+  framework: string;
 
   /** Category */
-  category: string
+  category: string;
 
   /** Jurisdiction */
-  jurisdiction?: string
+  jurisdiction?: string;
 
   /** Regulatory body */
-  regulatoryBody?: string
+  regulatoryBody?: string;
 
   /** Citation/reference */
-  citation?: string
+  citation?: string;
 
   /** Effective date */
-  effectiveDate?: Date
+  effectiveDate?: Date;
 
   /** Amendment date */
-  amendmentDate?: Date
+  amendmentDate?: Date;
 
   /** Requirement text */
-  requirementText?: string
+  requirementText?: string;
 
   /** Applicability criteria */
-  applicability?: string
+  applicability?: string;
 
   /** Is applicable to us */
-  isApplicable?: boolean
+  isApplicable?: boolean;
 
   /** Compliance deadline */
-  complianceDeadline?: Date
+  complianceDeadline?: Date;
 
   /** Penalties for non-compliance */
-  penalties?: string
+  penalties?: string;
 
   /** Related controls */
-  controlIds?: string[]
+  controlIds?: string[];
 
   /** Related policies */
-  policyIds?: string[]
+  policyIds?: string[];
 
   /** Official URL */
-  officialUrl?: string
+  officialUrl?: string;
 
   /** Tags */
-  tags?: string[]
+  tags?: string[];
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External IDs from integrated systems */
   externalIds?: {
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type RegulationInput = Input<Regulation>
-export type RegulationOutput = Output<Regulation>
+export type RegulationInput = Input<Regulation>;
+export type RegulationOutput = Output<Regulation>;
 
 // =============================================================================
 // Actions Interfaces
@@ -3399,401 +3300,401 @@ export type RegulationOutput = Output<Regulation>
 
 export interface ContractActions extends CRUDResource<Contract, ContractInput> {
   /** Search contracts */
-  search: Action<{ query: string } & ListParams, PaginatedResult<Contract>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<Contract>>;
 
   /** Renew contract */
-  renew: Action<{ id: string; term?: string; value?: { amount: number; currency: string } }, Contract>
+  renew: Action<{ id: string; term?: string; value?: { amount: number; currency: string } }, Contract>;
 
   /** Terminate contract */
-  terminate: Action<{ id: string; terminationDate?: Date; reason?: string }, Contract>
+  terminate: Action<{ id: string; terminationDate?: Date; reason?: string }, Contract>;
 
   /** Add amendment */
-  addAmendment: Action<{ id: string; amendment: AmendmentInput }, Amendment>
+  addAmendment: Action<{ id: string; amendment: AmendmentInput }, Amendment>;
 
   /** Get amendments */
-  getAmendments: Action<{ id: string }, Amendment[]>
+  getAmendments: Action<{ id: string }, Amendment[]>;
 
   /** Request signatures */
-  requestSignatures: Action<{ id: string; signers: Array<{ email: string; name: string }> }, SignatureRequest>
+  requestSignatures: Action<{ id: string; signers: Array<{ email: string; name: string }> }, SignatureRequest>;
 
   /** Get expiring contracts */
-  getExpiring: Action<{ daysAhead: number } & ListParams, PaginatedResult<Contract>>
+  getExpiring: Action<{ daysAhead: number } & ListParams, PaginatedResult<Contract>>;
 }
 
 export interface ContractTemplateActions extends CRUDResource<ContractTemplate, ContractTemplateInput> {
   /** Generate contract from template */
-  generate: Action<{ id: string; variables: Record<string, unknown> }, Contract>
+  generate: Action<{ id: string; variables: Record<string, unknown> }, Contract>;
 
   /** Clone template */
-  clone: Action<{ id: string; name?: string }, ContractTemplate>
+  clone: Action<{ id: string; name?: string }, ContractTemplate>;
 
   /** Publish template */
-  publish: Action<{ id: string }, ContractTemplate>
+  publish: Action<{ id: string }, ContractTemplate>;
 
   /** Unpublish template */
-  unpublish: Action<{ id: string }, ContractTemplate>
+  unpublish: Action<{ id: string }, ContractTemplate>;
 }
 
 export interface ContractClauseActions extends CRUDResource<ContractClause, ContractClauseInput> {
   /** Search clauses */
-  search: Action<{ query: string; category?: string } & ListParams, PaginatedResult<ContractClause>>
+  search: Action<{ query: string; category?: string } & ListParams, PaginatedResult<ContractClause>>;
 
   /** Get by category */
-  getByCategory: Action<{ category: string } & ListParams, PaginatedResult<ContractClause>>
+  getByCategory: Action<{ category: string } & ListParams, PaginatedResult<ContractClause>>;
 }
 
 export interface AmendmentActions extends CRUDResource<Amendment, AmendmentInput> {
   /** Approve amendment */
-  approve: Action<{ id: string; approvedBy: string }, Amendment>
+  approve: Action<{ id: string; approvedBy: string }, Amendment>;
 
   /** Reject amendment */
-  reject: Action<{ id: string; reason: string }, Amendment>
+  reject: Action<{ id: string; reason: string }, Amendment>;
 
   /** Execute amendment */
-  execute: Action<{ id: string; effectiveDate?: Date }, Amendment>
+  execute: Action<{ id: string; effectiveDate?: Date }, Amendment>;
 }
 
 export interface SignatureActions extends CRUDResource<Signature, SignatureInput> {
   /** Verify signature */
-  verify: Action<{ id: string }, { valid: boolean; details: Record<string, unknown> }>
+  verify: Action<{ id: string }, { valid: boolean; details: Record<string, unknown> }>;
 }
 
 export interface SignatureRequestActions extends CRUDResource<SignatureRequest, SignatureRequestInput> {
   /** Send signature request */
-  send: Action<{ id: string }, SignatureRequest>
+  send: Action<{ id: string }, SignatureRequest>;
 
   /** Cancel signature request */
-  cancel: Action<{ id: string; reason?: string }, SignatureRequest>
+  cancel: Action<{ id: string; reason?: string }, SignatureRequest>;
 
   /** Send reminder */
-  sendReminder: Action<{ id: string; signerEmail?: string }, SignatureRequest>
+  sendReminder: Action<{ id: string; signerEmail?: string }, SignatureRequest>;
 
   /** Get status */
-  getStatus: Action<{ id: string }, { status: SignatureRequestStatus; signers: Array<{ email: string; status: SignatureStatus }> }>
+  getStatus: Action<{ id: string }, { status: SignatureRequestStatus; signers: Array<{ email: string; status: SignatureStatus }> }>;
 }
 
 export interface AgreementActions extends CRUDResource<Agreement, AgreementInput> {
   /** Search agreements */
-  search: Action<{ query: string; type?: string } & ListParams, PaginatedResult<Agreement>>
+  search: Action<{ query: string; type?: string } & ListParams, PaginatedResult<Agreement>>;
 
   /** Terminate agreement */
-  terminate: Action<{ id: string; reason?: string }, Agreement>
+  terminate: Action<{ id: string; reason?: string }, Agreement>;
 }
 
 export interface NDAActions extends CRUDResource<NDA, NDAInput> {
   /** Search NDAs */
-  search: Action<{ query: string; type?: NDAType } & ListParams, PaginatedResult<NDA>>
+  search: Action<{ query: string; type?: NDAType } & ListParams, PaginatedResult<NDA>>;
 
   /** Terminate NDA */
-  terminate: Action<{ id: string; reason?: string }, NDA>
+  terminate: Action<{ id: string; reason?: string }, NDA>;
 }
 
 export interface TermsOfServiceActions extends CRUDResource<TermsOfService, TermsOfServiceInput> {
   /** Publish new version */
-  publish: Action<{ id: string }, TermsOfService>
+  publish: Action<{ id: string }, TermsOfService>;
 
   /** Get current version */
-  getCurrent: Action<Record<string, never>, TermsOfService>
+  getCurrent: Action<Record<string, never>, TermsOfService>;
 
   /** Get user acceptances */
-  getUserAcceptances: Action<{ id: string } & ListParams, PaginatedResult<{ userId: string; acceptedAt: Date }>>
+  getUserAcceptances: Action<{ id: string } & ListParams, PaginatedResult<{ userId: string; acceptedAt: Date }>>;
 
   /** Record user acceptance */
-  recordAcceptance: Action<{ id: string; userId: string }, void>
+  recordAcceptance: Action<{ id: string; userId: string }, void>;
 }
 
 export interface PrivacyPolicyActions extends CRUDResource<PrivacyPolicy, PrivacyPolicyInput> {
   /** Publish new version */
-  publish: Action<{ id: string }, PrivacyPolicy>
+  publish: Action<{ id: string }, PrivacyPolicy>;
 
   /** Get current version */
-  getCurrent: Action<Record<string, never>, PrivacyPolicy>
+  getCurrent: Action<Record<string, never>, PrivacyPolicy>;
 }
 
 export interface ComplianceActions extends CRUDResource<Compliance, ComplianceInput> {
   /** Run assessment */
-  runAssessment: Action<{ frameworkId: string; assessorId?: string }, Compliance>
+  runAssessment: Action<{ frameworkId: string; assessorId?: string }, Compliance>;
 
   /** Get by framework */
-  getByFramework: Action<{ frameworkId: string }, Compliance[]>
+  getByFramework: Action<{ frameworkId: string }, Compliance[]>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: ComplianceStatus; score?: number }, Compliance>
+  updateStatus: Action<{ id: string; status: ComplianceStatus; score?: number }, Compliance>;
 }
 
 export interface ComplianceFrameworkActions extends CRUDResource<ComplianceFramework, ComplianceFrameworkInput> {
   /** Search frameworks */
-  search: Action<{ query: string; type?: FrameworkType } & ListParams, PaginatedResult<ComplianceFramework>>
+  search: Action<{ query: string; type?: FrameworkType } & ListParams, PaginatedResult<ComplianceFramework>>;
 
   /** Get controls */
-  getControls: Action<{ id: string } & ListParams, PaginatedResult<ComplianceControl>>
+  getControls: Action<{ id: string } & ListParams, PaginatedResult<ComplianceControl>>;
 
   /** Activate framework */
-  activate: Action<{ id: string }, ComplianceFramework>
+  activate: Action<{ id: string }, ComplianceFramework>;
 
   /** Deactivate framework */
-  deactivate: Action<{ id: string }, ComplianceFramework>
+  deactivate: Action<{ id: string }, ComplianceFramework>;
 }
 
 export interface ComplianceControlActions extends CRUDResource<ComplianceControl, ComplianceControlInput> {
   /** Test control */
-  test: Action<{ id: string; testerId?: string; notes?: string }, { result: 'passed' | 'failed' | 'partial'; control: ComplianceControl }>
+  test: Action<{ id: string; testerId?: string; notes?: string }, { result: 'passed' | 'failed' | 'partial'; control: ComplianceControl }>;
 
   /** Update status */
-  updateStatus: Action<{ id: string; status: ControlStatus; implementationDate?: Date }, ComplianceControl>
+  updateStatus: Action<{ id: string; status: ControlStatus; implementationDate?: Date }, ComplianceControl>;
 
   /** Get by framework */
-  getByFramework: Action<{ frameworkId: string } & ListParams, PaginatedResult<ComplianceControl>>
+  getByFramework: Action<{ frameworkId: string } & ListParams, PaginatedResult<ComplianceControl>>;
 }
 
 export interface AuditActions extends CRUDResource<Audit, AuditInput> {
   /** Start audit */
-  start: Action<{ id: string }, Audit>
+  start: Action<{ id: string }, Audit>;
 
   /** Complete audit */
-  complete: Action<{ id: string; conclusion?: string; opinion?: string; reportUrl?: string }, Audit>
+  complete: Action<{ id: string; conclusion?: string; opinion?: string; reportUrl?: string }, Audit>;
 
   /** Cancel audit */
-  cancel: Action<{ id: string; reason?: string }, Audit>
+  cancel: Action<{ id: string; reason?: string }, Audit>;
 
   /** Get findings */
-  getFindings: Action<{ id: string } & ListParams, PaginatedResult<AuditFinding>>
+  getFindings: Action<{ id: string } & ListParams, PaginatedResult<AuditFinding>>;
 
   /** Add finding */
-  addFinding: Action<{ auditId: string; finding: AuditFindingInput }, AuditFinding>
+  addFinding: Action<{ auditId: string; finding: AuditFindingInput }, AuditFinding>;
 }
 
 export interface AuditFindingActions extends CRUDResource<AuditFinding, AuditFindingInput> {
   /** Resolve finding */
-  resolve: Action<{ id: string; resolutionEvidenceUrls?: string[] }, AuditFinding>
+  resolve: Action<{ id: string; resolutionEvidenceUrls?: string[] }, AuditFinding>;
 
   /** Accept finding */
-  accept: Action<{ id: string; reason?: string }, AuditFinding>
+  accept: Action<{ id: string; reason?: string }, AuditFinding>;
 
   /** Get by severity */
-  getBySeverity: Action<{ severity: FindingSeverity } & ListParams, PaginatedResult<AuditFinding>>
+  getBySeverity: Action<{ severity: FindingSeverity } & ListParams, PaginatedResult<AuditFinding>>;
 }
 
 export interface RiskActions extends CRUDResource<Risk, RiskInput> {
   /** Assess risk */
-  assess: Action<{ id: string; probability: number; impact: number }, Risk>
+  assess: Action<{ id: string; probability: number; impact: number }, Risk>;
 
   /** Accept risk */
-  accept: Action<{ id: string; reason: string }, Risk>
+  accept: Action<{ id: string; reason: string }, Risk>;
 
   /** Get high risks */
-  getHighRisks: Action<ListParams, PaginatedResult<Risk>>
+  getHighRisks: Action<ListParams, PaginatedResult<Risk>>;
 
   /** Get by category */
-  getByCategory: Action<{ category: string } & ListParams, PaginatedResult<Risk>>
+  getByCategory: Action<{ category: string } & ListParams, PaginatedResult<Risk>>;
 
   /** Get mitigations */
-  getMitigations: Action<{ id: string }, RiskMitigation[]>
+  getMitigations: Action<{ id: string }, RiskMitigation[]>;
 }
 
 export interface RiskMitigationActions extends CRUDResource<RiskMitigation, RiskMitigationInput> {
   /** Implement mitigation */
-  implement: Action<{ id: string }, RiskMitigation>
+  implement: Action<{ id: string }, RiskMitigation>;
 
   /** Validate mitigation */
-  validate: Action<{ id: string; effectiveness?: number }, RiskMitigation>
+  validate: Action<{ id: string; effectiveness?: number }, RiskMitigation>;
 
   /** Cancel mitigation */
-  cancel: Action<{ id: string; reason?: string }, RiskMitigation>
+  cancel: Action<{ id: string; reason?: string }, RiskMitigation>;
 
   /** Update progress */
-  updateProgress: Action<{ id: string; progress: number }, RiskMitigation>
+  updateProgress: Action<{ id: string; progress: number }, RiskMitigation>;
 }
 
 export interface IncidentActions extends CRUDResource<Incident, IncidentInput> {
   /** Escalate incident */
-  escalate: Action<{ id: string; severity: IncidentSeverity; commanderId?: string }, Incident>
+  escalate: Action<{ id: string; severity: IncidentSeverity; commanderId?: string }, Incident>;
 
   /** Contain incident */
-  contain: Action<{ id: string; actions: string[] }, Incident>
+  contain: Action<{ id: string; actions: string[] }, Incident>;
 
   /** Resolve incident */
-  resolve: Action<{ id: string; resolutionNotes?: string }, Incident>
+  resolve: Action<{ id: string; resolutionNotes?: string }, Incident>;
 
   /** Close incident */
-  close: Action<{ id: string; reportUrl?: string }, Incident>
+  close: Action<{ id: string; reportUrl?: string }, Incident>;
 
   /** Send notifications */
-  sendNotifications: Action<{ id: string; recipients: Array<{ type: string; recipient: string }> }, Incident>
+  sendNotifications: Action<{ id: string; recipients: Array<{ type: string; recipient: string }> }, Incident>;
 
   /** Get by severity */
-  getBySeverity: Action<{ severity: IncidentSeverity } & ListParams, PaginatedResult<Incident>>
+  getBySeverity: Action<{ severity: IncidentSeverity } & ListParams, PaginatedResult<Incident>>;
 
   /** Get open incidents */
-  getOpen: Action<ListParams, PaginatedResult<Incident>>
+  getOpen: Action<ListParams, PaginatedResult<Incident>>;
 }
 
 export interface DataProcessingAgreementActions extends CRUDResource<DataProcessingAgreement, DataProcessingAgreementInput> {
   /** Search DPAs */
-  search: Action<{ query: string } & ListParams, PaginatedResult<DataProcessingAgreement>>
+  search: Action<{ query: string } & ListParams, PaginatedResult<DataProcessingAgreement>>;
 
   /** Terminate DPA */
-  terminate: Action<{ id: string; reason?: string }, DataProcessingAgreement>
+  terminate: Action<{ id: string; reason?: string }, DataProcessingAgreement>;
 
   /** Add sub-processor */
-  addSubProcessor: Action<{ id: string; name: string; service: string; location?: string }, DataProcessingAgreement>
+  addSubProcessor: Action<{ id: string; name: string; service: string; location?: string }, DataProcessingAgreement>;
 
   /** Remove sub-processor */
-  removeSubProcessor: Action<{ id: string; name: string }, DataProcessingAgreement>
+  removeSubProcessor: Action<{ id: string; name: string }, DataProcessingAgreement>;
 }
 
 export interface DataSubjectRequestActions extends CRUDResource<DataSubjectRequest, DataSubjectRequestInput> {
   /** Verify request */
-  verify: Action<{ id: string; method: string }, DataSubjectRequest>
+  verify: Action<{ id: string; method: string }, DataSubjectRequest>;
 
   /** Process request */
-  process: Action<{ id: string; notes?: string }, DataSubjectRequest>
+  process: Action<{ id: string; notes?: string }, DataSubjectRequest>;
 
   /** Complete request */
-  complete: Action<{ id: string; evidenceUrls?: string[] }, DataSubjectRequest>
+  complete: Action<{ id: string; evidenceUrls?: string[] }, DataSubjectRequest>;
 
   /** Reject request */
-  reject: Action<{ id: string; reason: string }, DataSubjectRequest>
+  reject: Action<{ id: string; reason: string }, DataSubjectRequest>;
 
   /** Get overdue requests */
-  getOverdue: Action<ListParams, PaginatedResult<DataSubjectRequest>>
+  getOverdue: Action<ListParams, PaginatedResult<DataSubjectRequest>>;
 }
 
 export interface ConsentActions extends CRUDResource<Consent, ConsentInput> {
   /** Withdraw consent */
-  withdraw: Action<{ id: string }, Consent>
+  withdraw: Action<{ id: string }, Consent>;
 
   /** Get by user */
-  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<Consent>>
+  getByUser: Action<{ userId: string } & ListParams, PaginatedResult<Consent>>;
 
   /** Get by purpose */
-  getByPurpose: Action<{ purpose: string } & ListParams, PaginatedResult<Consent>>
+  getByPurpose: Action<{ purpose: string } & ListParams, PaginatedResult<Consent>>;
 
   /** Check consent */
-  check: Action<{ userId: string; purpose: string }, { hasConsent: boolean; consent?: Consent }>
+  check: Action<{ userId: string; purpose: string }, { hasConsent: boolean; consent?: Consent }>;
 }
 
 export interface IntellectualPropertyActions extends CRUDResource<IntellectualProperty, IntellectualPropertyInput> {
   /** Search IP */
-  search: Action<{ query: string; type?: IPType } & ListParams, PaginatedResult<IntellectualProperty>>
+  search: Action<{ query: string; type?: IPType } & ListParams, PaginatedResult<IntellectualProperty>>;
 
   /** Get by type */
-  getByType: Action<{ type: IPType } & ListParams, PaginatedResult<IntellectualProperty>>
+  getByType: Action<{ type: IPType } & ListParams, PaginatedResult<IntellectualProperty>>;
 
   /** Get expiring IP */
-  getExpiring: Action<{ daysAhead: number } & ListParams, PaginatedResult<IntellectualProperty>>
+  getExpiring: Action<{ daysAhead: number } & ListParams, PaginatedResult<IntellectualProperty>>;
 
   /** Pay maintenance fee */
-  payMaintenanceFee: Action<{ id: string; feeIndex: number }, IntellectualProperty>
+  payMaintenanceFee: Action<{ id: string; feeIndex: number }, IntellectualProperty>;
 }
 
 export interface PatentActions extends CRUDResource<Patent, PatentInput> {
   /** Search patents */
-  search: Action<{ query: string; patentType?: PatentType } & ListParams, PaginatedResult<Patent>>
+  search: Action<{ query: string; patentType?: PatentType } & ListParams, PaginatedResult<Patent>>;
 
   /** Get by inventor */
-  getByInventor: Action<{ inventor: string } & ListParams, PaginatedResult<Patent>>
+  getByInventor: Action<{ inventor: string } & ListParams, PaginatedResult<Patent>>;
 
   /** Get family members */
-  getFamilyMembers: Action<{ id: string }, Patent[]>
+  getFamilyMembers: Action<{ id: string }, Patent[]>;
 }
 
 export interface TrademarkActions extends CRUDResource<Trademark, TrademarkInput> {
   /** Search trademarks */
-  search: Action<{ query: string; trademarkType?: TrademarkType } & ListParams, PaginatedResult<Trademark>>
+  search: Action<{ query: string; trademarkType?: TrademarkType } & ListParams, PaginatedResult<Trademark>>;
 
   /** Get by class */
-  getByClass: Action<{ class: string } & ListParams, PaginatedResult<Trademark>>
+  getByClass: Action<{ class: string } & ListParams, PaginatedResult<Trademark>>;
 
   /** Get renewals due */
-  getRenewalsDue: Action<{ daysAhead: number } & ListParams, PaginatedResult<Trademark>>
+  getRenewalsDue: Action<{ daysAhead: number } & ListParams, PaginatedResult<Trademark>>;
 }
 
 export interface CopyrightActions extends CRUDResource<Copyright, CopyrightInput> {
   /** Search copyrights */
-  search: Action<{ query: string; copyrightType?: CopyrightType } & ListParams, PaginatedResult<Copyright>>
+  search: Action<{ query: string; copyrightType?: CopyrightType } & ListParams, PaginatedResult<Copyright>>;
 
   /** Get by author */
-  getByAuthor: Action<{ author: string } & ListParams, PaginatedResult<Copyright>>
+  getByAuthor: Action<{ author: string } & ListParams, PaginatedResult<Copyright>>;
 }
 
 export interface LicenseActions extends CRUDResource<License, LicenseInput> {
   /** Search licenses */
-  search: Action<{ query: string; licenseType?: LicenseType } & ListParams, PaginatedResult<License>>
+  search: Action<{ query: string; licenseType?: LicenseType } & ListParams, PaginatedResult<License>>;
 
   /** Terminate license */
-  terminate: Action<{ id: string; reason?: string }, License>
+  terminate: Action<{ id: string; reason?: string }, License>;
 
   /** Suspend license */
-  suspend: Action<{ id: string; reason?: string }, License>
+  suspend: Action<{ id: string; reason?: string }, License>;
 
   /** Resume license */
-  resume: Action<{ id: string }, License>
+  resume: Action<{ id: string }, License>;
 
   /** Get expiring licenses */
-  getExpiring: Action<{ daysAhead: number } & ListParams, PaginatedResult<License>>
+  getExpiring: Action<{ daysAhead: number } & ListParams, PaginatedResult<License>>;
 }
 
 export interface LegalEntityActions extends CRUDResource<LegalEntity, LegalEntityInput> {
   /** Search entities */
-  search: Action<{ query: string; entityType?: EntityType } & ListParams, PaginatedResult<LegalEntity>>
+  search: Action<{ query: string; entityType?: EntityType } & ListParams, PaginatedResult<LegalEntity>>;
 
   /** Get subsidiaries */
-  getSubsidiaries: Action<{ id: string }, LegalEntity[]>
+  getSubsidiaries: Action<{ id: string }, LegalEntity[]>;
 
   /** Dissolve entity */
-  dissolve: Action<{ id: string; dissolutionDate?: Date }, LegalEntity>
+  dissolve: Action<{ id: string; dissolutionDate?: Date }, LegalEntity>;
 
   /** Add officer */
-  addOfficer: Action<{ id: string; name: string; role: string; appointedDate?: Date }, LegalEntity>
+  addOfficer: Action<{ id: string; name: string; role: string; appointedDate?: Date }, LegalEntity>;
 
   /** Remove officer */
-  removeOfficer: Action<{ id: string; name: string }, LegalEntity>
+  removeOfficer: Action<{ id: string; name: string }, LegalEntity>;
 }
 
 export interface LegalCaseActions extends CRUDResource<LegalCase, LegalCaseInput> {
   /** Search cases */
-  search: Action<{ query: string; caseType?: CaseType } & ListParams, PaginatedResult<LegalCase>>
+  search: Action<{ query: string; caseType?: CaseType } & ListParams, PaginatedResult<LegalCase>>;
 
   /** Settle case */
-  settle: Action<{ id: string; settlementAmount?: { amount: number; currency: string }; terms?: string }, LegalCase>
+  settle: Action<{ id: string; settlementAmount?: { amount: number; currency: string }; terms?: string }, LegalCase>;
 
   /** Close case */
-  close: Action<{ id: string; outcome?: string }, LegalCase>
+  close: Action<{ id: string; outcome?: string }, LegalCase>;
 
   /** Add key date */
-  addKeyDate: Action<{ id: string; event: string; date: Date }, LegalCase>
+  addKeyDate: Action<{ id: string; event: string; date: Date }, LegalCase>;
 
   /** Get active cases */
-  getActive: Action<ListParams, PaginatedResult<LegalCase>>
+  getActive: Action<ListParams, PaginatedResult<LegalCase>>;
 }
 
 export interface LegalDocumentActions extends CRUDResource<LegalDocument, LegalDocumentInput> {
   /** Search documents */
-  search: Action<{ query: string; category?: DocumentCategory } & ListParams, PaginatedResult<LegalDocument>>
+  search: Action<{ query: string; category?: DocumentCategory } & ListParams, PaginatedResult<LegalDocument>>;
 
   /** Get by case */
-  getByCase: Action<{ caseId: string } & ListParams, PaginatedResult<LegalDocument>>
+  getByCase: Action<{ caseId: string } & ListParams, PaginatedResult<LegalDocument>>;
 
   /** Get by contract */
-  getByContract: Action<{ contractId: string } & ListParams, PaginatedResult<LegalDocument>>
+  getByContract: Action<{ contractId: string } & ListParams, PaginatedResult<LegalDocument>>;
 
   /** Upload new version */
-  uploadVersion: Action<{ id: string; fileUrl: string; version?: string }, LegalDocument>
+  uploadVersion: Action<{ id: string; fileUrl: string; version?: string }, LegalDocument>;
 }
 
 export interface RegulationActions extends CRUDResource<Regulation, RegulationInput> {
   /** Search regulations */
-  search: Action<{ query: string; framework?: string } & ListParams, PaginatedResult<Regulation>>
+  search: Action<{ query: string; framework?: string } & ListParams, PaginatedResult<Regulation>>;
 
   /** Get by framework */
-  getByFramework: Action<{ framework: string } & ListParams, PaginatedResult<Regulation>>
+  getByFramework: Action<{ framework: string } & ListParams, PaginatedResult<Regulation>>;
 
   /** Get applicable regulations */
-  getApplicable: Action<ListParams, PaginatedResult<Regulation>>
+  getApplicable: Action<ListParams, PaginatedResult<Regulation>>;
 
   /** Mark as applicable */
-  markApplicable: Action<{ id: string; isApplicable: boolean }, Regulation>
+  markApplicable: Action<{ id: string; isApplicable: boolean }, Regulation>;
 }
 
 // =============================================================================
@@ -3801,268 +3702,268 @@ export interface RegulationActions extends CRUDResource<Regulation, RegulationIn
 // =============================================================================
 
 export interface ContractEvents {
-  created: BaseEvent<'contract.created', Contract>
-  updated: BaseEvent<'contract.updated', Contract>
-  deleted: BaseEvent<'contract.deleted', { id: string }>
-  signed: BaseEvent<'contract.signed', Contract>
-  renewed: BaseEvent<'contract.renewed', Contract>
-  terminated: BaseEvent<'contract.terminated', { id: string; reason?: string }>
-  expiring_soon: BaseEvent<'contract.expiring_soon', { contract: Contract; daysRemaining: number }>
-  expired: BaseEvent<'contract.expired', { id: string }>
-  amendment_added: BaseEvent<'contract.amendment_added', { contractId: string; amendment: Amendment }>
+  created: BaseEvent<'contract.created', Contract>;
+  updated: BaseEvent<'contract.updated', Contract>;
+  deleted: BaseEvent<'contract.deleted', { id: string }>;
+  signed: BaseEvent<'contract.signed', Contract>;
+  renewed: BaseEvent<'contract.renewed', Contract>;
+  terminated: BaseEvent<'contract.terminated', { id: string; reason?: string }>;
+  expiring_soon: BaseEvent<'contract.expiring_soon', { contract: Contract; daysRemaining: number }>;
+  expired: BaseEvent<'contract.expired', { id: string }>;
+  amendment_added: BaseEvent<'contract.amendment_added', { contractId: string; amendment: Amendment }>;
 }
 
 export interface ContractTemplateEvents {
-  created: BaseEvent<'contract_template.created', ContractTemplate>
-  updated: BaseEvent<'contract_template.updated', ContractTemplate>
-  deleted: BaseEvent<'contract_template.deleted', { id: string }>
-  published: BaseEvent<'contract_template.published', ContractTemplate>
-  unpublished: BaseEvent<'contract_template.unpublished', { id: string }>
+  created: BaseEvent<'contract_template.created', ContractTemplate>;
+  updated: BaseEvent<'contract_template.updated', ContractTemplate>;
+  deleted: BaseEvent<'contract_template.deleted', { id: string }>;
+  published: BaseEvent<'contract_template.published', ContractTemplate>;
+  unpublished: BaseEvent<'contract_template.unpublished', { id: string }>;
 }
 
 export interface ContractClauseEvents {
-  created: BaseEvent<'contract_clause.created', ContractClause>
-  updated: BaseEvent<'contract_clause.updated', ContractClause>
-  deleted: BaseEvent<'contract_clause.deleted', { id: string }>
+  created: BaseEvent<'contract_clause.created', ContractClause>;
+  updated: BaseEvent<'contract_clause.updated', ContractClause>;
+  deleted: BaseEvent<'contract_clause.deleted', { id: string }>;
 }
 
 export interface AmendmentEvents {
-  created: BaseEvent<'amendment.created', Amendment>
-  updated: BaseEvent<'amendment.updated', Amendment>
-  deleted: BaseEvent<'amendment.deleted', { id: string }>
-  approved: BaseEvent<'amendment.approved', Amendment>
-  rejected: BaseEvent<'amendment.rejected', { id: string; reason: string }>
-  executed: BaseEvent<'amendment.executed', Amendment>
+  created: BaseEvent<'amendment.created', Amendment>;
+  updated: BaseEvent<'amendment.updated', Amendment>;
+  deleted: BaseEvent<'amendment.deleted', { id: string }>;
+  approved: BaseEvent<'amendment.approved', Amendment>;
+  rejected: BaseEvent<'amendment.rejected', { id: string; reason: string }>;
+  executed: BaseEvent<'amendment.executed', Amendment>;
 }
 
 export interface SignatureEvents {
-  created: BaseEvent<'signature.created', Signature>
-  signed: BaseEvent<'signature.signed', Signature>
-  declined: BaseEvent<'signature.declined', { id: string; reason?: string }>
-  expired: BaseEvent<'signature.expired', { id: string }>
+  created: BaseEvent<'signature.created', Signature>;
+  signed: BaseEvent<'signature.signed', Signature>;
+  declined: BaseEvent<'signature.declined', { id: string; reason?: string }>;
+  expired: BaseEvent<'signature.expired', { id: string }>;
 }
 
 export interface SignatureRequestEvents {
-  created: BaseEvent<'signature_request.created', SignatureRequest>
-  updated: BaseEvent<'signature_request.updated', SignatureRequest>
-  sent: BaseEvent<'signature_request.sent', SignatureRequest>
-  completed: BaseEvent<'signature_request.completed', SignatureRequest>
-  declined: BaseEvent<'signature_request.declined', { id: string }>
-  expired: BaseEvent<'signature_request.expired', { id: string }>
-  cancelled: BaseEvent<'signature_request.cancelled', { id: string; reason?: string }>
-  reminder_sent: BaseEvent<'signature_request.reminder_sent', { id: string; signerEmail?: string }>
+  created: BaseEvent<'signature_request.created', SignatureRequest>;
+  updated: BaseEvent<'signature_request.updated', SignatureRequest>;
+  sent: BaseEvent<'signature_request.sent', SignatureRequest>;
+  completed: BaseEvent<'signature_request.completed', SignatureRequest>;
+  declined: BaseEvent<'signature_request.declined', { id: string }>;
+  expired: BaseEvent<'signature_request.expired', { id: string }>;
+  cancelled: BaseEvent<'signature_request.cancelled', { id: string; reason?: string }>;
+  reminder_sent: BaseEvent<'signature_request.reminder_sent', { id: string; signerEmail?: string }>;
 }
 
 export interface AgreementEvents {
-  created: BaseEvent<'agreement.created', Agreement>
-  updated: BaseEvent<'agreement.updated', Agreement>
-  deleted: BaseEvent<'agreement.deleted', { id: string }>
-  terminated: BaseEvent<'agreement.terminated', { id: string; reason?: string }>
+  created: BaseEvent<'agreement.created', Agreement>;
+  updated: BaseEvent<'agreement.updated', Agreement>;
+  deleted: BaseEvent<'agreement.deleted', { id: string }>;
+  terminated: BaseEvent<'agreement.terminated', { id: string; reason?: string }>;
 }
 
 export interface NDAEvents {
-  created: BaseEvent<'nda.created', NDA>
-  updated: BaseEvent<'nda.updated', NDA>
-  deleted: BaseEvent<'nda.deleted', { id: string }>
-  terminated: BaseEvent<'nda.terminated', { id: string; reason?: string }>
-  expiring_soon: BaseEvent<'nda.expiring_soon', { nda: NDA; daysRemaining: number }>
+  created: BaseEvent<'nda.created', NDA>;
+  updated: BaseEvent<'nda.updated', NDA>;
+  deleted: BaseEvent<'nda.deleted', { id: string }>;
+  terminated: BaseEvent<'nda.terminated', { id: string; reason?: string }>;
+  expiring_soon: BaseEvent<'nda.expiring_soon', { nda: NDA; daysRemaining: number }>;
 }
 
 export interface TermsOfServiceEvents {
-  created: BaseEvent<'terms_of_service.created', TermsOfService>
-  updated: BaseEvent<'terms_of_service.updated', TermsOfService>
-  published: BaseEvent<'terms_of_service.published', TermsOfService>
-  accepted: BaseEvent<'terms_of_service.accepted', { tosId: string; userId: string }>
+  created: BaseEvent<'terms_of_service.created', TermsOfService>;
+  updated: BaseEvent<'terms_of_service.updated', TermsOfService>;
+  published: BaseEvent<'terms_of_service.published', TermsOfService>;
+  accepted: BaseEvent<'terms_of_service.accepted', { tosId: string; userId: string }>;
 }
 
 export interface PrivacyPolicyEvents {
-  created: BaseEvent<'privacy_policy.created', PrivacyPolicy>
-  updated: BaseEvent<'privacy_policy.updated', PrivacyPolicy>
-  published: BaseEvent<'privacy_policy.published', PrivacyPolicy>
+  created: BaseEvent<'privacy_policy.created', PrivacyPolicy>;
+  updated: BaseEvent<'privacy_policy.updated', PrivacyPolicy>;
+  published: BaseEvent<'privacy_policy.published', PrivacyPolicy>;
 }
 
 export interface ComplianceEvents {
-  created: BaseEvent<'compliance.created', Compliance>
-  updated: BaseEvent<'compliance.updated', Compliance>
-  assessment_started: BaseEvent<'compliance.assessment_started', { frameworkId: string }>
-  assessment_completed: BaseEvent<'compliance.assessment_completed', Compliance>
-  status_changed: BaseEvent<'compliance.status_changed', { id: string; oldStatus: ComplianceStatus; newStatus: ComplianceStatus }>
-  review_due: BaseEvent<'compliance.review_due', { compliance: Compliance }>
+  created: BaseEvent<'compliance.created', Compliance>;
+  updated: BaseEvent<'compliance.updated', Compliance>;
+  assessment_started: BaseEvent<'compliance.assessment_started', { frameworkId: string }>;
+  assessment_completed: BaseEvent<'compliance.assessment_completed', Compliance>;
+  status_changed: BaseEvent<'compliance.status_changed', { id: string; oldStatus: ComplianceStatus; newStatus: ComplianceStatus }>;
+  review_due: BaseEvent<'compliance.review_due', { compliance: Compliance }>;
 }
 
 export interface ComplianceFrameworkEvents {
-  created: BaseEvent<'compliance_framework.created', ComplianceFramework>
-  updated: BaseEvent<'compliance_framework.updated', ComplianceFramework>
-  deleted: BaseEvent<'compliance_framework.deleted', { id: string }>
-  activated: BaseEvent<'compliance_framework.activated', ComplianceFramework>
-  deactivated: BaseEvent<'compliance_framework.deactivated', { id: string }>
+  created: BaseEvent<'compliance_framework.created', ComplianceFramework>;
+  updated: BaseEvent<'compliance_framework.updated', ComplianceFramework>;
+  deleted: BaseEvent<'compliance_framework.deleted', { id: string }>;
+  activated: BaseEvent<'compliance_framework.activated', ComplianceFramework>;
+  deactivated: BaseEvent<'compliance_framework.deactivated', { id: string }>;
 }
 
 export interface ComplianceControlEvents {
-  created: BaseEvent<'compliance_control.created', ComplianceControl>
-  updated: BaseEvent<'compliance_control.updated', ComplianceControl>
-  deleted: BaseEvent<'compliance_control.deleted', { id: string }>
-  tested: BaseEvent<'compliance_control.tested', { control: ComplianceControl; result: string }>
-  status_changed: BaseEvent<'compliance_control.status_changed', { id: string; oldStatus: ControlStatus; newStatus: ControlStatus }>
-  test_due: BaseEvent<'compliance_control.test_due', { control: ComplianceControl }>
+  created: BaseEvent<'compliance_control.created', ComplianceControl>;
+  updated: BaseEvent<'compliance_control.updated', ComplianceControl>;
+  deleted: BaseEvent<'compliance_control.deleted', { id: string }>;
+  tested: BaseEvent<'compliance_control.tested', { control: ComplianceControl; result: string }>;
+  status_changed: BaseEvent<'compliance_control.status_changed', { id: string; oldStatus: ControlStatus; newStatus: ControlStatus }>;
+  test_due: BaseEvent<'compliance_control.test_due', { control: ComplianceControl }>;
 }
 
 export interface AuditEvents {
-  created: BaseEvent<'audit.created', Audit>
-  updated: BaseEvent<'audit.updated', Audit>
-  started: BaseEvent<'audit.started', Audit>
-  completed: BaseEvent<'audit.completed', Audit>
-  cancelled: BaseEvent<'audit.cancelled', { id: string; reason?: string }>
-  finding_added: BaseEvent<'audit.finding_added', { auditId: string; finding: AuditFinding }>
+  created: BaseEvent<'audit.created', Audit>;
+  updated: BaseEvent<'audit.updated', Audit>;
+  started: BaseEvent<'audit.started', Audit>;
+  completed: BaseEvent<'audit.completed', Audit>;
+  cancelled: BaseEvent<'audit.cancelled', { id: string; reason?: string }>;
+  finding_added: BaseEvent<'audit.finding_added', { auditId: string; finding: AuditFinding }>;
 }
 
 export interface AuditFindingEvents {
-  created: BaseEvent<'audit_finding.created', AuditFinding>
-  updated: BaseEvent<'audit_finding.updated', AuditFinding>
-  resolved: BaseEvent<'audit_finding.resolved', AuditFinding>
-  accepted: BaseEvent<'audit_finding.accepted', { id: string; reason?: string }>
-  due_soon: BaseEvent<'audit_finding.due_soon', { finding: AuditFinding; daysRemaining: number }>
+  created: BaseEvent<'audit_finding.created', AuditFinding>;
+  updated: BaseEvent<'audit_finding.updated', AuditFinding>;
+  resolved: BaseEvent<'audit_finding.resolved', AuditFinding>;
+  accepted: BaseEvent<'audit_finding.accepted', { id: string; reason?: string }>;
+  due_soon: BaseEvent<'audit_finding.due_soon', { finding: AuditFinding; daysRemaining: number }>;
 }
 
 export interface RiskEvents {
-  created: BaseEvent<'risk.created', Risk>
-  updated: BaseEvent<'risk.updated', Risk>
-  deleted: BaseEvent<'risk.deleted', { id: string }>
-  assessed: BaseEvent<'risk.assessed', Risk>
-  accepted: BaseEvent<'risk.accepted', { id: string; reason: string }>
-  level_changed: BaseEvent<'risk.level_changed', { id: string; oldLevel: RiskLevel; newLevel: RiskLevel }>
-  review_due: BaseEvent<'risk.review_due', { risk: Risk }>
-  threshold_exceeded: BaseEvent<'risk.threshold_exceeded', { risk: Risk }>
+  created: BaseEvent<'risk.created', Risk>;
+  updated: BaseEvent<'risk.updated', Risk>;
+  deleted: BaseEvent<'risk.deleted', { id: string }>;
+  assessed: BaseEvent<'risk.assessed', Risk>;
+  accepted: BaseEvent<'risk.accepted', { id: string; reason: string }>;
+  level_changed: BaseEvent<'risk.level_changed', { id: string; oldLevel: RiskLevel; newLevel: RiskLevel }>;
+  review_due: BaseEvent<'risk.review_due', { risk: Risk }>;
+  threshold_exceeded: BaseEvent<'risk.threshold_exceeded', { risk: Risk }>;
 }
 
 export interface RiskMitigationEvents {
-  created: BaseEvent<'risk_mitigation.created', RiskMitigation>
-  updated: BaseEvent<'risk_mitigation.updated', RiskMitigation>
-  deleted: BaseEvent<'risk_mitigation.deleted', { id: string }>
-  implemented: BaseEvent<'risk_mitigation.implemented', RiskMitigation>
-  validated: BaseEvent<'risk_mitigation.validated', RiskMitigation>
-  cancelled: BaseEvent<'risk_mitigation.cancelled', { id: string; reason?: string }>
-  due_soon: BaseEvent<'risk_mitigation.due_soon', { mitigation: RiskMitigation; daysRemaining: number }>
+  created: BaseEvent<'risk_mitigation.created', RiskMitigation>;
+  updated: BaseEvent<'risk_mitigation.updated', RiskMitigation>;
+  deleted: BaseEvent<'risk_mitigation.deleted', { id: string }>;
+  implemented: BaseEvent<'risk_mitigation.implemented', RiskMitigation>;
+  validated: BaseEvent<'risk_mitigation.validated', RiskMitigation>;
+  cancelled: BaseEvent<'risk_mitigation.cancelled', { id: string; reason?: string }>;
+  due_soon: BaseEvent<'risk_mitigation.due_soon', { mitigation: RiskMitigation; daysRemaining: number }>;
 }
 
 export interface IncidentEvents {
-  created: BaseEvent<'incident.created', Incident>
-  updated: BaseEvent<'incident.updated', Incident>
-  escalated: BaseEvent<'incident.escalated', { id: string; oldSeverity: IncidentSeverity; newSeverity: IncidentSeverity }>
-  contained: BaseEvent<'incident.contained', Incident>
-  resolved: BaseEvent<'incident.resolved', Incident>
-  closed: BaseEvent<'incident.closed', Incident>
-  notification_sent: BaseEvent<'incident.notification_sent', { incidentId: string; recipient: string; type: string }>
-  notification_deadline_approaching: BaseEvent<'incident.notification_deadline_approaching', { incident: Incident; hoursRemaining: number }>
+  created: BaseEvent<'incident.created', Incident>;
+  updated: BaseEvent<'incident.updated', Incident>;
+  escalated: BaseEvent<'incident.escalated', { id: string; oldSeverity: IncidentSeverity; newSeverity: IncidentSeverity }>;
+  contained: BaseEvent<'incident.contained', Incident>;
+  resolved: BaseEvent<'incident.resolved', Incident>;
+  closed: BaseEvent<'incident.closed', Incident>;
+  notification_sent: BaseEvent<'incident.notification_sent', { incidentId: string; recipient: string; type: string }>;
+  notification_deadline_approaching: BaseEvent<'incident.notification_deadline_approaching', { incident: Incident; hoursRemaining: number }>;
 }
 
 export interface DataProcessingAgreementEvents {
-  created: BaseEvent<'data_processing_agreement.created', DataProcessingAgreement>
-  updated: BaseEvent<'data_processing_agreement.updated', DataProcessingAgreement>
-  deleted: BaseEvent<'data_processing_agreement.deleted', { id: string }>
-  terminated: BaseEvent<'data_processing_agreement.terminated', { id: string; reason?: string }>
-  sub_processor_added: BaseEvent<'data_processing_agreement.sub_processor_added', { dpaId: string; subProcessor: string }>
-  expiring_soon: BaseEvent<'data_processing_agreement.expiring_soon', { dpa: DataProcessingAgreement; daysRemaining: number }>
+  created: BaseEvent<'data_processing_agreement.created', DataProcessingAgreement>;
+  updated: BaseEvent<'data_processing_agreement.updated', DataProcessingAgreement>;
+  deleted: BaseEvent<'data_processing_agreement.deleted', { id: string }>;
+  terminated: BaseEvent<'data_processing_agreement.terminated', { id: string; reason?: string }>;
+  sub_processor_added: BaseEvent<'data_processing_agreement.sub_processor_added', { dpaId: string; subProcessor: string }>;
+  expiring_soon: BaseEvent<'data_processing_agreement.expiring_soon', { dpa: DataProcessingAgreement; daysRemaining: number }>;
 }
 
 export interface DataSubjectRequestEvents {
-  created: BaseEvent<'data_subject_request.created', DataSubjectRequest>
-  updated: BaseEvent<'data_subject_request.updated', DataSubjectRequest>
-  verified: BaseEvent<'data_subject_request.verified', DataSubjectRequest>
-  completed: BaseEvent<'data_subject_request.completed', DataSubjectRequest>
-  rejected: BaseEvent<'data_subject_request.rejected', { id: string; reason: string }>
-  due_soon: BaseEvent<'data_subject_request.due_soon', { request: DataSubjectRequest; daysRemaining: number }>
-  overdue: BaseEvent<'data_subject_request.overdue', { request: DataSubjectRequest }>
+  created: BaseEvent<'data_subject_request.created', DataSubjectRequest>;
+  updated: BaseEvent<'data_subject_request.updated', DataSubjectRequest>;
+  verified: BaseEvent<'data_subject_request.verified', DataSubjectRequest>;
+  completed: BaseEvent<'data_subject_request.completed', DataSubjectRequest>;
+  rejected: BaseEvent<'data_subject_request.rejected', { id: string; reason: string }>;
+  due_soon: BaseEvent<'data_subject_request.due_soon', { request: DataSubjectRequest; daysRemaining: number }>;
+  overdue: BaseEvent<'data_subject_request.overdue', { request: DataSubjectRequest }>;
 }
 
 export interface ConsentEvents {
-  created: BaseEvent<'consent.created', Consent>
-  granted: BaseEvent<'consent.granted', Consent>
-  withdrawn: BaseEvent<'consent.withdrawn', Consent>
-  expired: BaseEvent<'consent.expired', { id: string }>
+  created: BaseEvent<'consent.created', Consent>;
+  granted: BaseEvent<'consent.granted', Consent>;
+  withdrawn: BaseEvent<'consent.withdrawn', Consent>;
+  expired: BaseEvent<'consent.expired', { id: string }>;
 }
 
 export interface IntellectualPropertyEvents {
-  created: BaseEvent<'intellectual_property.created', IntellectualProperty>
-  updated: BaseEvent<'intellectual_property.updated', IntellectualProperty>
-  deleted: BaseEvent<'intellectual_property.deleted', { id: string }>
-  granted: BaseEvent<'intellectual_property.granted', IntellectualProperty>
-  expired: BaseEvent<'intellectual_property.expired', { id: string }>
-  renewal_due: BaseEvent<'intellectual_property.renewal_due', { ip: IntellectualProperty; daysRemaining: number }>
-  maintenance_fee_due: BaseEvent<'intellectual_property.maintenance_fee_due', { ip: IntellectualProperty; fee: { dueDate: Date; amount: number } }>
+  created: BaseEvent<'intellectual_property.created', IntellectualProperty>;
+  updated: BaseEvent<'intellectual_property.updated', IntellectualProperty>;
+  deleted: BaseEvent<'intellectual_property.deleted', { id: string }>;
+  granted: BaseEvent<'intellectual_property.granted', IntellectualProperty>;
+  expired: BaseEvent<'intellectual_property.expired', { id: string }>;
+  renewal_due: BaseEvent<'intellectual_property.renewal_due', { ip: IntellectualProperty; daysRemaining: number }>;
+  maintenance_fee_due: BaseEvent<'intellectual_property.maintenance_fee_due', { ip: IntellectualProperty; fee: { dueDate: Date; amount: number } }>;
 }
 
 export interface PatentEvents {
-  created: BaseEvent<'patent.created', Patent>
-  updated: BaseEvent<'patent.updated', Patent>
-  deleted: BaseEvent<'patent.deleted', { id: string }>
-  granted: BaseEvent<'patent.granted', Patent>
-  published: BaseEvent<'patent.published', Patent>
-  expired: BaseEvent<'patent.expired', { id: string }>
+  created: BaseEvent<'patent.created', Patent>;
+  updated: BaseEvent<'patent.updated', Patent>;
+  deleted: BaseEvent<'patent.deleted', { id: string }>;
+  granted: BaseEvent<'patent.granted', Patent>;
+  published: BaseEvent<'patent.published', Patent>;
+  expired: BaseEvent<'patent.expired', { id: string }>;
 }
 
 export interface TrademarkEvents {
-  created: BaseEvent<'trademark.created', Trademark>
-  updated: BaseEvent<'trademark.updated', Trademark>
-  deleted: BaseEvent<'trademark.deleted', { id: string }>
-  registered: BaseEvent<'trademark.registered', Trademark>
-  published: BaseEvent<'trademark.published', Trademark>
-  expired: BaseEvent<'trademark.expired', { id: string }>
-  renewal_due: BaseEvent<'trademark.renewal_due', { trademark: Trademark; daysRemaining: number }>
+  created: BaseEvent<'trademark.created', Trademark>;
+  updated: BaseEvent<'trademark.updated', Trademark>;
+  deleted: BaseEvent<'trademark.deleted', { id: string }>;
+  registered: BaseEvent<'trademark.registered', Trademark>;
+  published: BaseEvent<'trademark.published', Trademark>;
+  expired: BaseEvent<'trademark.expired', { id: string }>;
+  renewal_due: BaseEvent<'trademark.renewal_due', { trademark: Trademark; daysRemaining: number }>;
 }
 
 export interface CopyrightEvents {
-  created: BaseEvent<'copyright.created', Copyright>
-  updated: BaseEvent<'copyright.updated', Copyright>
-  deleted: BaseEvent<'copyright.deleted', { id: string }>
-  registered: BaseEvent<'copyright.registered', Copyright>
-  expired: BaseEvent<'copyright.expired', { id: string }>
+  created: BaseEvent<'copyright.created', Copyright>;
+  updated: BaseEvent<'copyright.updated', Copyright>;
+  deleted: BaseEvent<'copyright.deleted', { id: string }>;
+  registered: BaseEvent<'copyright.registered', Copyright>;
+  expired: BaseEvent<'copyright.expired', { id: string }>;
 }
 
 export interface LicenseEvents {
-  created: BaseEvent<'license.created', License>
-  updated: BaseEvent<'license.updated', License>
-  deleted: BaseEvent<'license.deleted', { id: string }>
-  terminated: BaseEvent<'license.terminated', { id: string; reason?: string }>
-  suspended: BaseEvent<'license.suspended', { id: string; reason?: string }>
-  resumed: BaseEvent<'license.resumed', License>
-  expiring_soon: BaseEvent<'license.expiring_soon', { license: License; daysRemaining: number }>
+  created: BaseEvent<'license.created', License>;
+  updated: BaseEvent<'license.updated', License>;
+  deleted: BaseEvent<'license.deleted', { id: string }>;
+  terminated: BaseEvent<'license.terminated', { id: string; reason?: string }>;
+  suspended: BaseEvent<'license.suspended', { id: string; reason?: string }>;
+  resumed: BaseEvent<'license.resumed', License>;
+  expiring_soon: BaseEvent<'license.expiring_soon', { license: License; daysRemaining: number }>;
 }
 
 export interface LegalEntityEvents {
-  created: BaseEvent<'legal_entity.created', LegalEntity>
-  updated: BaseEvent<'legal_entity.updated', LegalEntity>
-  deleted: BaseEvent<'legal_entity.deleted', { id: string }>
-  dissolved: BaseEvent<'legal_entity.dissolved', { id: string; dissolutionDate: Date }>
-  officer_added: BaseEvent<'legal_entity.officer_added', { entityId: string; officer: { name: string; role: string } }>
-  officer_removed: BaseEvent<'legal_entity.officer_removed', { entityId: string; officer: string }>
-  annual_report_due: BaseEvent<'legal_entity.annual_report_due', { entity: LegalEntity }>
+  created: BaseEvent<'legal_entity.created', LegalEntity>;
+  updated: BaseEvent<'legal_entity.updated', LegalEntity>;
+  deleted: BaseEvent<'legal_entity.deleted', { id: string }>;
+  dissolved: BaseEvent<'legal_entity.dissolved', { id: string; dissolutionDate: Date }>;
+  officer_added: BaseEvent<'legal_entity.officer_added', { entityId: string; officer: { name: string; role: string } }>;
+  officer_removed: BaseEvent<'legal_entity.officer_removed', { entityId: string; officer: string }>;
+  annual_report_due: BaseEvent<'legal_entity.annual_report_due', { entity: LegalEntity }>;
 }
 
 export interface LegalCaseEvents {
-  created: BaseEvent<'legal_case.created', LegalCase>
-  updated: BaseEvent<'legal_case.updated', LegalCase>
-  deleted: BaseEvent<'legal_case.deleted', { id: string }>
-  filed: BaseEvent<'legal_case.filed', LegalCase>
-  settled: BaseEvent<'legal_case.settled', { caseId: string; settlementAmount?: { amount: number; currency: string } }>
-  closed: BaseEvent<'legal_case.closed', { caseId: string; outcome?: string }>
-  key_date_approaching: BaseEvent<'legal_case.key_date_approaching', { case: LegalCase; event: string; date: Date; daysRemaining: number }>
+  created: BaseEvent<'legal_case.created', LegalCase>;
+  updated: BaseEvent<'legal_case.updated', LegalCase>;
+  deleted: BaseEvent<'legal_case.deleted', { id: string }>;
+  filed: BaseEvent<'legal_case.filed', LegalCase>;
+  settled: BaseEvent<'legal_case.settled', { caseId: string; settlementAmount?: { amount: number; currency: string } }>;
+  closed: BaseEvent<'legal_case.closed', { caseId: string; outcome?: string }>;
+  key_date_approaching: BaseEvent<'legal_case.key_date_approaching', { case: LegalCase; event: string; date: Date; daysRemaining: number }>;
 }
 
 export interface LegalDocumentEvents {
-  created: BaseEvent<'legal_document.created', LegalDocument>
-  updated: BaseEvent<'legal_document.updated', LegalDocument>
-  deleted: BaseEvent<'legal_document.deleted', { id: string }>
-  version_uploaded: BaseEvent<'legal_document.version_uploaded', { documentId: string; version: string }>
-  destruction_due: BaseEvent<'legal_document.destruction_due', { document: LegalDocument }>
+  created: BaseEvent<'legal_document.created', LegalDocument>;
+  updated: BaseEvent<'legal_document.updated', LegalDocument>;
+  deleted: BaseEvent<'legal_document.deleted', { id: string }>;
+  version_uploaded: BaseEvent<'legal_document.version_uploaded', { documentId: string; version: string }>;
+  destruction_due: BaseEvent<'legal_document.destruction_due', { document: LegalDocument }>;
 }
 
 export interface RegulationEvents {
-  created: BaseEvent<'regulation.created', Regulation>
-  updated: BaseEvent<'regulation.updated', Regulation>
-  deleted: BaseEvent<'regulation.deleted', { id: string }>
-  marked_applicable: BaseEvent<'regulation.marked_applicable', Regulation>
-  compliance_deadline_approaching: BaseEvent<'regulation.compliance_deadline_approaching', { regulation: Regulation; daysRemaining: number }>
+  created: BaseEvent<'regulation.created', Regulation>;
+  updated: BaseEvent<'regulation.updated', Regulation>;
+  deleted: BaseEvent<'regulation.deleted', { id: string }>;
+  marked_applicable: BaseEvent<'regulation.marked_applicable', Regulation>;
+  compliance_deadline_approaching: BaseEvent<'regulation.compliance_deadline_approaching', { regulation: Regulation; daysRemaining: number }>;
 }
 
 // =============================================================================
@@ -4070,213 +3971,135 @@ export interface RegulationEvents {
 // =============================================================================
 
 export interface ContractResource extends ContractActions {
-  on: <K extends keyof ContractEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ContractEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ContractEvents, TProxy = unknown>(event: K, handler: EventHandler<ContractEvents[K], TProxy>) => () => void;
 }
 
 export interface ContractTemplateResource extends ContractTemplateActions {
-  on: <K extends keyof ContractTemplateEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ContractTemplateEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ContractTemplateEvents, TProxy = unknown>(event: K, handler: EventHandler<ContractTemplateEvents[K], TProxy>) => () => void;
 }
 
 export interface ContractClauseResource extends ContractClauseActions {
-  on: <K extends keyof ContractClauseEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ContractClauseEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ContractClauseEvents, TProxy = unknown>(event: K, handler: EventHandler<ContractClauseEvents[K], TProxy>) => () => void;
 }
 
 export interface AmendmentResource extends AmendmentActions {
-  on: <K extends keyof AmendmentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AmendmentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AmendmentEvents, TProxy = unknown>(event: K, handler: EventHandler<AmendmentEvents[K], TProxy>) => () => void;
 }
 
 export interface SignatureResource extends SignatureActions {
-  on: <K extends keyof SignatureEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SignatureEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SignatureEvents, TProxy = unknown>(event: K, handler: EventHandler<SignatureEvents[K], TProxy>) => () => void;
 }
 
 export interface SignatureRequestResource extends SignatureRequestActions {
-  on: <K extends keyof SignatureRequestEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SignatureRequestEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SignatureRequestEvents, TProxy = unknown>(event: K, handler: EventHandler<SignatureRequestEvents[K], TProxy>) => () => void;
 }
 
 export interface AgreementResource extends AgreementActions {
-  on: <K extends keyof AgreementEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AgreementEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AgreementEvents, TProxy = unknown>(event: K, handler: EventHandler<AgreementEvents[K], TProxy>) => () => void;
 }
 
 export interface NDAResource extends NDAActions {
-  on: <K extends keyof NDAEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<NDAEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof NDAEvents, TProxy = unknown>(event: K, handler: EventHandler<NDAEvents[K], TProxy>) => () => void;
 }
 
 export interface TermsOfServiceResource extends TermsOfServiceActions {
-  on: <K extends keyof TermsOfServiceEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<TermsOfServiceEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof TermsOfServiceEvents, TProxy = unknown>(event: K, handler: EventHandler<TermsOfServiceEvents[K], TProxy>) => () => void;
 }
 
 export interface PrivacyPolicyResource extends PrivacyPolicyActions {
-  on: <K extends keyof PrivacyPolicyEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PrivacyPolicyEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PrivacyPolicyEvents, TProxy = unknown>(event: K, handler: EventHandler<PrivacyPolicyEvents[K], TProxy>) => () => void;
 }
 
 export interface ComplianceResource extends ComplianceActions {
-  on: <K extends keyof ComplianceEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ComplianceEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ComplianceEvents, TProxy = unknown>(event: K, handler: EventHandler<ComplianceEvents[K], TProxy>) => () => void;
 }
 
 export interface ComplianceFrameworkResource extends ComplianceFrameworkActions {
   on: <K extends keyof ComplianceFrameworkEvents, TProxy = unknown>(
     event: K,
     handler: EventHandler<ComplianceFrameworkEvents[K], TProxy>
-  ) => () => void
+  ) => () => void;
 }
 
 export interface ComplianceControlResource extends ComplianceControlActions {
-  on: <K extends keyof ComplianceControlEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ComplianceControlEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ComplianceControlEvents, TProxy = unknown>(event: K, handler: EventHandler<ComplianceControlEvents[K], TProxy>) => () => void;
 }
 
 export interface AuditResource extends AuditActions {
-  on: <K extends keyof AuditEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AuditEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AuditEvents, TProxy = unknown>(event: K, handler: EventHandler<AuditEvents[K], TProxy>) => () => void;
 }
 
 export interface AuditFindingResource extends AuditFindingActions {
-  on: <K extends keyof AuditFindingEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<AuditFindingEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof AuditFindingEvents, TProxy = unknown>(event: K, handler: EventHandler<AuditFindingEvents[K], TProxy>) => () => void;
 }
 
 export interface RiskResource extends RiskActions {
-  on: <K extends keyof RiskEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<RiskEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof RiskEvents, TProxy = unknown>(event: K, handler: EventHandler<RiskEvents[K], TProxy>) => () => void;
 }
 
 export interface RiskMitigationResource extends RiskMitigationActions {
-  on: <K extends keyof RiskMitigationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<RiskMitigationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof RiskMitigationEvents, TProxy = unknown>(event: K, handler: EventHandler<RiskMitigationEvents[K], TProxy>) => () => void;
 }
 
 export interface IncidentResource extends IncidentActions {
-  on: <K extends keyof IncidentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<IncidentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof IncidentEvents, TProxy = unknown>(event: K, handler: EventHandler<IncidentEvents[K], TProxy>) => () => void;
 }
 
 export interface DataProcessingAgreementResource extends DataProcessingAgreementActions {
   on: <K extends keyof DataProcessingAgreementEvents, TProxy = unknown>(
     event: K,
     handler: EventHandler<DataProcessingAgreementEvents[K], TProxy>
-  ) => () => void
+  ) => () => void;
 }
 
 export interface DataSubjectRequestResource extends DataSubjectRequestActions {
   on: <K extends keyof DataSubjectRequestEvents, TProxy = unknown>(
     event: K,
     handler: EventHandler<DataSubjectRequestEvents[K], TProxy>
-  ) => () => void
+  ) => () => void;
 }
 
 export interface ConsentResource extends ConsentActions {
-  on: <K extends keyof ConsentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ConsentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ConsentEvents, TProxy = unknown>(event: K, handler: EventHandler<ConsentEvents[K], TProxy>) => () => void;
 }
 
 export interface IntellectualPropertyResource extends IntellectualPropertyActions {
   on: <K extends keyof IntellectualPropertyEvents, TProxy = unknown>(
     event: K,
     handler: EventHandler<IntellectualPropertyEvents[K], TProxy>
-  ) => () => void
+  ) => () => void;
 }
 
 export interface PatentResource extends PatentActions {
-  on: <K extends keyof PatentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PatentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PatentEvents, TProxy = unknown>(event: K, handler: EventHandler<PatentEvents[K], TProxy>) => () => void;
 }
 
 export interface TrademarkResource extends TrademarkActions {
-  on: <K extends keyof TrademarkEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<TrademarkEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof TrademarkEvents, TProxy = unknown>(event: K, handler: EventHandler<TrademarkEvents[K], TProxy>) => () => void;
 }
 
 export interface CopyrightResource extends CopyrightActions {
-  on: <K extends keyof CopyrightEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<CopyrightEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof CopyrightEvents, TProxy = unknown>(event: K, handler: EventHandler<CopyrightEvents[K], TProxy>) => () => void;
 }
 
 export interface LicenseResource extends LicenseActions {
-  on: <K extends keyof LicenseEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<LicenseEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof LicenseEvents, TProxy = unknown>(event: K, handler: EventHandler<LicenseEvents[K], TProxy>) => () => void;
 }
 
 export interface LegalEntityResource extends LegalEntityActions {
-  on: <K extends keyof LegalEntityEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<LegalEntityEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof LegalEntityEvents, TProxy = unknown>(event: K, handler: EventHandler<LegalEntityEvents[K], TProxy>) => () => void;
 }
 
 export interface LegalCaseResource extends LegalCaseActions {
-  on: <K extends keyof LegalCaseEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<LegalCaseEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof LegalCaseEvents, TProxy = unknown>(event: K, handler: EventHandler<LegalCaseEvents[K], TProxy>) => () => void;
 }
 
 export interface LegalDocumentResource extends LegalDocumentActions {
-  on: <K extends keyof LegalDocumentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<LegalDocumentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof LegalDocumentEvents, TProxy = unknown>(event: K, handler: EventHandler<LegalDocumentEvents[K], TProxy>) => () => void;
 }
 
 export interface RegulationResource extends RegulationActions {
-  on: <K extends keyof RegulationEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<RegulationEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof RegulationEvents, TProxy = unknown>(event: K, handler: EventHandler<RegulationEvents[K], TProxy>) => () => void;
 }
 
 // =============================================================================
@@ -4314,65 +4137,65 @@ export interface RegulationResource extends RegulationActions {
  */
 export interface LegalProxy {
   /** Contract resources */
-  contracts: ContractResource
+  contracts: ContractResource;
   /** Contract template resources */
-  contractTemplates: ContractTemplateResource
+  contractTemplates: ContractTemplateResource;
   /** Contract clause resources */
-  contractClauses: ContractClauseResource
+  contractClauses: ContractClauseResource;
   /** Amendment resources */
-  amendments: AmendmentResource
+  amendments: AmendmentResource;
   /** Signature resources */
-  signatures: SignatureResource
+  signatures: SignatureResource;
   /** Signature request resources */
-  signatureRequests: SignatureRequestResource
+  signatureRequests: SignatureRequestResource;
   /** Agreement resources */
-  agreements: AgreementResource
+  agreements: AgreementResource;
   /** NDA resources */
-  ndas: NDAResource
+  ndas: NDAResource;
   /** Terms of Service resources */
-  termsOfService: TermsOfServiceResource
+  termsOfService: TermsOfServiceResource;
   /** Privacy Policy resources */
-  privacyPolicies: PrivacyPolicyResource
+  privacyPolicies: PrivacyPolicyResource;
   /** Compliance resources */
-  compliance: ComplianceResource
+  compliance: ComplianceResource;
   /** Compliance framework resources */
-  complianceFrameworks: ComplianceFrameworkResource
+  complianceFrameworks: ComplianceFrameworkResource;
   /** Compliance control resources */
-  complianceControls: ComplianceControlResource
+  complianceControls: ComplianceControlResource;
   /** Audit resources */
-  audits: AuditResource
+  audits: AuditResource;
   /** Audit finding resources */
-  auditFindings: AuditFindingResource
+  auditFindings: AuditFindingResource;
   /** Risk resources */
-  risks: RiskResource
+  risks: RiskResource;
   /** Risk mitigation resources */
-  riskMitigations: RiskMitigationResource
+  riskMitigations: RiskMitigationResource;
   /** Incident resources */
-  incidents: IncidentResource
+  incidents: IncidentResource;
   /** Data processing agreement resources */
-  dataProcessingAgreements: DataProcessingAgreementResource
+  dataProcessingAgreements: DataProcessingAgreementResource;
   /** Data subject request resources */
-  dataSubjectRequests: DataSubjectRequestResource
+  dataSubjectRequests: DataSubjectRequestResource;
   /** Consent resources */
-  consents: ConsentResource
+  consents: ConsentResource;
   /** Intellectual property resources */
-  intellectualProperty: IntellectualPropertyResource
+  intellectualProperty: IntellectualPropertyResource;
   /** Patent resources */
-  patents: PatentResource
+  patents: PatentResource;
   /** Trademark resources */
-  trademarks: TrademarkResource
+  trademarks: TrademarkResource;
   /** Copyright resources */
-  copyrights: CopyrightResource
+  copyrights: CopyrightResource;
   /** License resources */
-  licenses: LicenseResource
+  licenses: LicenseResource;
   /** Legal entity resources */
-  legalEntities: LegalEntityResource
+  legalEntities: LegalEntityResource;
   /** Legal case resources */
-  legalCases: LegalCaseResource
+  legalCases: LegalCaseResource;
   /** Legal document resources */
-  legalDocuments: LegalDocumentResource
+  legalDocuments: LegalDocumentResource;
   /** Regulation resources */
-  regulations: RegulationResource
+  regulations: RegulationResource;
 }
 
 // =============================================================================
@@ -4392,16 +4215,16 @@ export type LegalProvider =
   | 'vanta'
   | 'drata'
   | 'secureframe'
-  | 'custom'
+  | 'custom';
 
 /**
  * Provider configuration.
  */
 export interface LegalProviderConfig {
-  provider: LegalProvider
-  apiKey?: string
-  accessToken?: string
-  refreshToken?: string
-  baseUrl?: string
-  webhookSecret?: string
+  provider: LegalProvider;
+  apiKey?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  baseUrl?: string;
+  webhookSecret?: string;
 }

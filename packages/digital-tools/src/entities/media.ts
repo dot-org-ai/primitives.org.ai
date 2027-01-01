@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Image
@@ -259,7 +259,7 @@ export const Image: Noun = {
     'addedToAlbum',
     'removedFromAlbum',
   ],
-}
+};
 
 // =============================================================================
 // Video
@@ -556,7 +556,7 @@ export const Video: Noun = {
     'processingCompleted',
     'processingFailed',
   ],
-}
+};
 
 // =============================================================================
 // Audio
@@ -811,7 +811,7 @@ export const Audio: Noun = {
     'transcribed',
     'lyricsAdded',
   ],
-}
+};
 
 // =============================================================================
 // Screenshot
@@ -1008,7 +1008,7 @@ export const Screenshot: Noun = {
     'restored',
     'duplicated',
   ],
-}
+};
 
 // =============================================================================
 // Album
@@ -1189,7 +1189,7 @@ export const Album: Noun = {
     'merged',
     'split',
   ],
-}
+};
 
 // =============================================================================
 // MediaLibrary
@@ -1367,7 +1367,7 @@ export const MediaLibrary: Noun = {
     'archived',
     'deleted',
   ],
-}
+};
 
 // =============================================================================
 // Transcript
@@ -1517,20 +1517,7 @@ export const Transcript: Noun = {
     },
   },
 
-  actions: [
-    'generate',
-    'edit',
-    'format',
-    'export',
-    'search',
-    'translate',
-    'identify',
-    'timestamp',
-    'sync',
-    'review',
-    'approve',
-    'delete',
-  ],
+  actions: ['generate', 'edit', 'format', 'export', 'search', 'translate', 'identify', 'timestamp', 'sync', 'review', 'approve', 'delete'],
 
   events: [
     'generated',
@@ -1549,7 +1536,7 @@ export const Transcript: Noun = {
     'processingCompleted',
     'processingFailed',
   ],
-}
+};
 
 // =============================================================================
 // Caption
@@ -1686,19 +1673,7 @@ export const Caption: Noun = {
     },
   },
 
-  actions: [
-    'generate',
-    'upload',
-    'download',
-    'edit',
-    'sync',
-    'translate',
-    'export',
-    'validate',
-    'preview',
-    'delete',
-    'setDefault',
-  ],
+  actions: ['generate', 'upload', 'download', 'edit', 'sync', 'translate', 'export', 'validate', 'preview', 'delete', 'setDefault'],
 
   events: [
     'generated',
@@ -1716,7 +1691,7 @@ export const Caption: Noun = {
     'processingCompleted',
     'processingFailed',
   ],
-}
+};
 
 // =============================================================================
 // Export all entities as a collection
@@ -1734,7 +1709,7 @@ export const MediaEntities = {
   MediaLibrary,
   Transcript,
   Caption,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1744,4 +1719,4 @@ export const MediaCategories = {
   audio: ['Audio'],
   collections: ['Album', 'MediaLibrary'],
   text: ['Transcript', 'Caption'],
-} as const
+} as const;

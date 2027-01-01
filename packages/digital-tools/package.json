@@ -33,6 +33,13 @@
     "rpc.do": "^0.1.0",
     "zod": "^3.23.0"
   },
-  "keywords": ["ai", "tools", "agents", "humans", "primitives", "mcp"],
+  "keywords": [
+    "ai",
+    "tools",
+    "agents",
+    "humans",
+    "primitives",
+    "mcp"
+  ],
   "license": "MIT"
 }

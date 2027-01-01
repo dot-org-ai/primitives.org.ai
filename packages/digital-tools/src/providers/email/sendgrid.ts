@@ -16,10 +16,10 @@ import type {
   EmailData,
   EmailListOptions,
   PaginatedResult,
-} from '../types.js'
-import { defineProvider } from '../registry.js'
+} from '../types.js';
+import { defineProvider } from '../registry.js';
 
-const SENDGRID_API_URL = 'https://api.sendgrid.com/v3'
+const SENDGRID_API_URL = 'https://api.sendgrid.com/v3';
 
 /**
  * SendGrid provider info
@@ -33,49 +33,49 @@ export const sendgridInfo: ProviderInfo = {
   docsUrl: 'https://docs.sendgrid.com',
   requiredConfig: ['apiKey'],
   optionalConfig: ['defaultFrom', 'sandboxMode'],
-}
+};
 
 /**
  * Create SendGrid email provider
  */
 export function createSendGridProvider(config: ProviderConfig): EmailProvider {
-  let apiKey: string
-  let defaultFrom: string | undefined
+  let apiKey: string;
+  let defaultFrom: string | undefined;
 
   return {
     info: sendgridInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      apiKey = cfg.apiKey as string
-      defaultFrom = cfg.defaultFrom as string | undefined
+      apiKey = cfg.apiKey as string;
+      defaultFrom = cfg.defaultFrom as string | undefined;
 
       if (!apiKey) {
-        throw new Error('SendGrid API key is required')
+        throw new Error('SendGrid API key is required');
       }
     },
 
     async healthCheck(): Promise<ProviderHealth> {
-      const start = Date.now()
+      const start = Date.now();
       try {
         const response = await fetch(`${SENDGRID_API_URL}/scopes`, {
           headers: {
             Authorization: `Bearer ${apiKey}`,
           },
-        })
+        });
 
         return {
           healthy: response.ok,
           latencyMs: Date.now() - start,
           message: response.ok ? 'Connected' : `HTTP ${response.status}`,
           checkedAt: new Date(),
-        }
+        };
       } catch (error) {
         return {
           healthy: false,
           latencyMs: Date.now() - start,
           message: error instanceof Error ? error.message : 'Unknown error',
           checkedAt: new Date(),
-        }
+        };
       }
     },
 
@@ -84,12 +84,12 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
     },
 
     async send(options: SendEmailOptions): Promise<SendEmailResult> {
-      const from = options.from || defaultFrom
+      const from = options.from || defaultFrom;
       if (!from) {
         return {
           success: false,
           error: { code: 'MISSING_FROM', message: 'From address is required' },
-        }
+        };
       }
 
       const personalizations = [
@@ -98,7 +98,7 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
           ...(options.cc && { cc: options.cc.map((email) => ({ email })) }),
           ...(options.bcc && { bcc: options.bcc.map((email) => ({ email })) }),
         },
-      ]
+      ];
 
       const body: Record<string, unknown> = {
         personalizations,
@@ -108,10 +108,10 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
           ...(options.text ? [{ type: 'text/plain', value: options.text }] : []),
           ...(options.html ? [{ type: 'text/html', value: options.html }] : []),
         ],
-      }
+      };
 
       if (options.replyTo) {
-        body.reply_to = { email: options.replyTo }
+        body.reply_to = { email: options.replyTo };
       }
 
       if (options.attachments?.length) {
@@ -121,11 +121,11 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
           type: att.contentType,
           content_id: att.contentId,
           disposition: att.contentId ? 'inline' : 'attachment',
-        }))
+        }));
       }
 
       if (options.sendAt) {
-        body.send_at = Math.floor(options.sendAt.getTime() / 1000)
+        body.send_at = Math.floor(options.sendAt.getTime() / 1000);
       }
 
       if (options.trackOpens !== undefined || options.trackClicks !== undefined) {
@@ -136,15 +136,15 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
           ...(options.trackClicks !== undefined && {
             click_tracking: { enable: options.trackClicks },
           }),
-        }
+        };
       }
 
       if (options.tags?.length) {
-        body.categories = options.tags
+        body.categories = options.tags;
       }
 
       if (options.metadata) {
-        body.custom_args = options.metadata
+        body.custom_args = options.metadata;
       }
 
       try {
@@ -155,21 +155,21 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(body),
-        })
+        });
 
         if (response.ok || response.status === 202) {
-          const messageId = response.headers.get('X-Message-Id') || undefined
-          return { success: true, messageId }
+          const messageId = response.headers.get('X-Message-Id') || undefined;
+          return { success: true, messageId };
         }
 
-        const errorData = await response.json().catch(() => ({}))
+        const errorData = await response.json().catch(() => ({}));
         return {
           success: false,
           error: {
             code: `HTTP_${response.status}`,
             message: (errorData as any)?.errors?.[0]?.message || response.statusText,
           },
-        }
+        };
       } catch (error) {
         return {
           success: false,
@@ -177,20 +177,18 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
             code: 'NETWORK_ERROR',
             message: error instanceof Error ? error.message : 'Unknown error',
           },
-        }
+        };
       }
     },
 
     async sendBatch(emails: SendEmailOptions[]): Promise<SendEmailResult[]> {
       // SendGrid doesn't have a true batch endpoint, so we send in parallel
-      return Promise.all(emails.map((email) => this.send(email)))
+      return Promise.all(emails.map((email) => this.send(email)));
     },
-  }
+  };
 }
 
 /**
  * SendGrid provider definition
  */
-export const sendgridProvider = defineProvider(sendgridInfo, async (config) =>
-  createSendGridProvider(config)
-)
+export const sendgridProvider = defineProvider(sendgridInfo, async (config) => createSendGridProvider(config));

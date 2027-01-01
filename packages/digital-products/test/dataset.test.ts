@@ -4,13 +4,13 @@
  * Covers dataset creation.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { Dataset, registry } from '../src/index.js'
+import { describe, it, expect, beforeEach } from 'vitest';
+import { Dataset, registry } from '../src/index.js';
 
 describe('Dataset', () => {
   beforeEach(() => {
-    registry.clear()
-  })
+    registry.clear();
+  });
 
   describe('Dataset creation', () => {
     it('creates a dataset with basic config', () => {
@@ -19,12 +19,12 @@ describe('Dataset', () => {
         name: 'Movie Database',
         description: 'Movie information dataset',
         version: '2024.1',
-      })
+      });
 
-      expect(dataset.id).toBe('movies')
-      expect(dataset.name).toBe('Movie Database')
-      expect(dataset.type).toBe('dataset')
-    })
+      expect(dataset.id).toBe('movies');
+      expect(dataset.name).toBe('Movie Database');
+      expect(dataset.type).toBe('dataset');
+    });
 
     it('defaults format to json', () => {
       const dataset = Dataset({
@@ -32,10 +32,10 @@ describe('Dataset', () => {
         name: 'Default Format',
         description: 'Uses default format',
         version: '1.0.0',
-      })
+      });
 
-      expect(dataset.format).toBe('json')
-    })
+      expect(dataset.format).toBe('json');
+    });
 
     it('supports parquet format', () => {
       const dataset = Dataset({
@@ -44,10 +44,10 @@ describe('Dataset', () => {
         description: 'Parquet format',
         version: '1.0.0',
         format: 'parquet',
-      })
+      });
 
-      expect(dataset.format).toBe('parquet')
-    })
+      expect(dataset.format).toBe('parquet');
+    });
 
     it('supports csv format', () => {
       const dataset = Dataset({
@@ -56,10 +56,10 @@ describe('Dataset', () => {
         description: 'CSV format',
         version: '1.0.0',
         format: 'csv',
-      })
+      });
 
-      expect(dataset.format).toBe('csv')
-    })
+      expect(dataset.format).toBe('csv');
+    });
 
     it('creates a dataset with schema', () => {
       const dataset = Dataset({
@@ -73,11 +73,11 @@ describe('Dataset', () => {
           year: 'Release year (number)',
           rating: 'Average rating (number)',
         },
-      })
+      });
 
-      expect(dataset.schema?.id).toBe('Movie ID')
-      expect(dataset.schema?.title).toBe('Movie title')
-    })
+      expect(dataset.schema?.id).toBe('Movie ID');
+      expect(dataset.schema?.title).toBe('Movie title');
+    });
 
     it('creates a dataset with source', () => {
       const dataset = Dataset({
@@ -86,10 +86,10 @@ describe('Dataset', () => {
         description: 'Dataset with source',
         version: '1.0.0',
         source: 's3://datasets/movies.parquet',
-      })
+      });
 
-      expect(dataset.source).toBe('s3://datasets/movies.parquet')
-    })
+      expect(dataset.source).toBe('s3://datasets/movies.parquet');
+    });
 
     it('creates a dataset with size', () => {
       const dataset = Dataset({
@@ -98,10 +98,10 @@ describe('Dataset', () => {
         description: 'Dataset with size',
         version: '1.0.0',
         size: 1000000,
-      })
+      });
 
-      expect(dataset.size).toBe(1000000)
-    })
+      expect(dataset.size).toBe(1000000);
+    });
 
     it('creates a dataset with license', () => {
       const dataset = Dataset({
@@ -110,10 +110,10 @@ describe('Dataset', () => {
         description: 'Dataset with license',
         version: '1.0.0',
         license: 'CC-BY-4.0',
-      })
+      });
 
-      expect(dataset.license).toBe('CC-BY-4.0')
-    })
+      expect(dataset.license).toBe('CC-BY-4.0');
+    });
 
     it('defaults updateFrequency to static', () => {
       const dataset = Dataset({
@@ -121,10 +121,10 @@ describe('Dataset', () => {
         name: 'Static Dataset',
         description: 'Static dataset',
         version: '1.0.0',
-      })
+      });
 
-      expect(dataset.updateFrequency).toBe('static')
-    })
+      expect(dataset.updateFrequency).toBe('static');
+    });
 
     it('supports daily updateFrequency', () => {
       const dataset = Dataset({
@@ -133,10 +133,10 @@ describe('Dataset', () => {
         description: 'Updated daily',
         version: '1.0.0',
         updateFrequency: 'daily',
-      })
+      });
 
-      expect(dataset.updateFrequency).toBe('daily')
-    })
+      expect(dataset.updateFrequency).toBe('daily');
+    });
 
     it('registers dataset automatically', () => {
       Dataset({
@@ -144,10 +144,10 @@ describe('Dataset', () => {
         name: 'Auto Registered',
         description: 'Automatically registered',
         version: '1.0.0',
-      })
+      });
 
-      expect(registry.get('auto-registered')).toBeDefined()
-    })
+      expect(registry.get('auto-registered')).toBeDefined();
+    });
 
     it('creates a complete dataset definition', () => {
       const dataset = Dataset({
@@ -170,12 +170,12 @@ describe('Dataset', () => {
         updateFrequency: 'daily',
         tags: ['movies', 'entertainment'],
         metadata: { curator: 'Data Team' },
-      })
+      });
 
-      expect(dataset.id).toBe('complete-dataset')
-      expect(dataset.format).toBe('parquet')
-      expect(dataset.license).toBe('CC-BY-4.0')
-      expect(dataset.tags).toContain('movies')
-    })
-  })
-})
+      expect(dataset.id).toBe('complete-dataset');
+      expect(dataset.format).toBe('parquet');
+      expect(dataset.license).toBe('CC-BY-4.0');
+      expect(dataset.tags).toContain('movies');
+    });
+  });
+});

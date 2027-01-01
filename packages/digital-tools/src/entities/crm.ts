@@ -8,7 +8,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Lead Management
@@ -238,7 +238,7 @@ export const Lead: Noun = {
     'exported',
     'tagged',
   ],
-}
+};
 
 // =============================================================================
 // Deal/Opportunity Management
@@ -442,7 +442,7 @@ export const Deal: Noun = {
     'quoteCreated',
     'activityLogged',
   ],
-}
+};
 
 // =============================================================================
 // Account Management
@@ -696,7 +696,7 @@ export const Account: Noun = {
     'upgraded',
     'downgraded',
   ],
-}
+};
 
 // =============================================================================
 // Pipeline & Stage Management
@@ -768,32 +768,10 @@ export const Pipeline: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'activate',
-    'deactivate',
-    'setDefault',
-    'addStage',
-    'removeStage',
-    'reorderStages',
-    'clone',
-  ],
+  actions: ['create', 'update', 'delete', 'activate', 'deactivate', 'setDefault', 'addStage', 'removeStage', 'reorderStages', 'clone'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'activated',
-    'deactivated',
-    'setAsDefault',
-    'stageAdded',
-    'stageRemoved',
-    'stagesReordered',
-    'cloned',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'activated', 'deactivated', 'setAsDefault', 'stageAdded', 'stageRemoved', 'stagesReordered', 'cloned'],
+};
 
 /**
  * Stage entity
@@ -864,22 +842,10 @@ export const Stage: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'reorder',
-    'moveDeals',
-  ],
+  actions: ['create', 'update', 'delete', 'reorder', 'moveDeals'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'reordered',
-    'dealsMoved',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'reordered', 'dealsMoved'],
+};
 
 // =============================================================================
 // Activity Management
@@ -1044,7 +1010,7 @@ export const Activity: Noun = {
     'attendeeRemoved',
     'logged',
   ],
-}
+};
 
 // =============================================================================
 // Quote & Product Management
@@ -1236,7 +1202,7 @@ export const Quote: Noun = {
     'lineItemRemoved',
     'discountApplied',
   ],
-}
+};
 
 /**
  * QuoteLineItem entity
@@ -1298,7 +1264,7 @@ export const QuoteLineItem: Noun = {
   actions: ['create', 'update', 'delete', 'reorder'],
 
   events: ['created', 'updated', 'deleted', 'reordered'],
-}
+};
 
 /**
  * Product entity
@@ -1418,28 +1384,10 @@ export const Product: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'activate',
-    'deactivate',
-    'adjustPrice',
-    'updateStock',
-    'reorder',
-  ],
+  actions: ['create', 'update', 'delete', 'activate', 'deactivate', 'adjustPrice', 'updateStock', 'reorder'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'activated',
-    'deactivated',
-    'priceAdjusted',
-    'stockUpdated',
-    'reordered',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'activated', 'deactivated', 'priceAdjusted', 'stockUpdated', 'reordered'],
+};
 
 // =============================================================================
 // Export all CRM entities
@@ -1465,7 +1413,7 @@ export const CRMEntities = {
   Quote,
   QuoteLineItem,
   Product,
-}
+};
 
 /**
  * CRM Entity categories for organization
@@ -1478,4 +1426,4 @@ export const CRMCategories = {
   activities: ['Activity'],
   quotes: ['Quote', 'QuoteLineItem'],
   products: ['Product'],
-} as const
+} as const;

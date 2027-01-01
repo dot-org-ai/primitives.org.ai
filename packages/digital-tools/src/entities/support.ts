@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Support Ticket
@@ -235,7 +235,7 @@ export const SupportTicket: Noun = {
     'rated',
     'solved',
   ],
-}
+};
 
 /**
  * Ticket comment entity
@@ -337,26 +337,10 @@ export const TicketComment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'makePublic',
-    'makePrivate',
-    'addAttachment',
-    'removeAttachment',
-  ],
+  actions: ['create', 'edit', 'delete', 'makePublic', 'makePrivate', 'addAttachment', 'removeAttachment'],
 
-  events: [
-    'created',
-    'edited',
-    'deleted',
-    'madePublic',
-    'madePrivate',
-    'attachmentAdded',
-    'attachmentRemoved',
-  ],
-}
+  events: ['created', 'edited', 'deleted', 'madePublic', 'madePrivate', 'attachmentAdded', 'attachmentRemoved'],
+};
 
 // =============================================================================
 // Live Chat Conversation
@@ -538,7 +522,7 @@ export const Conversation: Noun = {
     'ticketCreated',
     'rated',
   ],
-}
+};
 
 /**
  * Conversation message entity
@@ -616,25 +600,10 @@ export const ConversationMessage: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'edit',
-    'delete',
-    'markRead',
-    'addAttachment',
-    'react',
-  ],
+  actions: ['send', 'edit', 'delete', 'markRead', 'addAttachment', 'react'],
 
-  events: [
-    'sent',
-    'delivered',
-    'read',
-    'edited',
-    'deleted',
-    'attachmentAdded',
-    'reacted',
-  ],
-}
+  events: ['sent', 'delivered', 'read', 'edited', 'deleted', 'attachmentAdded', 'reacted'],
+};
 
 // =============================================================================
 // Help Center / Knowledge Base
@@ -829,7 +798,7 @@ export const HelpArticle: Noun = {
     'markedHelpful',
     'markedNotHelpful',
   ],
-}
+};
 
 /**
  * Help category entity
@@ -922,26 +891,10 @@ export const HelpCategory: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'move',
-    'reorder',
-    'addArticle',
-    'removeArticle',
-  ],
+  actions: ['create', 'edit', 'delete', 'move', 'reorder', 'addArticle', 'removeArticle'],
 
-  events: [
-    'created',
-    'edited',
-    'deleted',
-    'moved',
-    'reordered',
-    'articleAdded',
-    'articleRemoved',
-  ],
-}
+  events: ['created', 'edited', 'deleted', 'moved', 'reordered', 'articleAdded', 'articleRemoved'],
+};
 
 /**
  * FAQ entity
@@ -1044,32 +997,10 @@ export const FAQ: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'publish',
-    'unpublish',
-    'archive',
-    'delete',
-    'reorder',
-    'markHelpful',
-    'markNotHelpful',
-    'view',
-  ],
+  actions: ['create', 'edit', 'publish', 'unpublish', 'archive', 'delete', 'reorder', 'markHelpful', 'markNotHelpful', 'view'],
 
-  events: [
-    'created',
-    'edited',
-    'published',
-    'unpublished',
-    'archived',
-    'deleted',
-    'reordered',
-    'viewed',
-    'markedHelpful',
-    'markedNotHelpful',
-  ],
-}
+  events: ['created', 'edited', 'published', 'unpublished', 'archived', 'deleted', 'reordered', 'viewed', 'markedHelpful', 'markedNotHelpful'],
+};
 
 // =============================================================================
 // Customer Feedback
@@ -1211,25 +1142,10 @@ export const SatisfactionRating: Noun = {
     },
   },
 
-  actions: [
-    'submit',
-    'update',
-    'review',
-    'followUp',
-    'dismiss',
-    'export',
-    'analyze',
-  ],
+  actions: ['submit', 'update', 'review', 'followUp', 'dismiss', 'export', 'analyze'],
 
-  events: [
-    'submitted',
-    'updated',
-    'reviewed',
-    'followedUp',
-    'dismissed',
-    'exported',
-  ],
-}
+  events: ['submitted', 'updated', 'reviewed', 'followedUp', 'dismissed', 'exported'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1254,7 +1170,7 @@ export const SupportEntities = {
 
   // Feedback
   SatisfactionRating,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1264,4 +1180,4 @@ export const SupportCategories = {
   liveChat: ['Conversation', 'ConversationMessage'],
   helpCenter: ['HelpArticle', 'HelpCategory', 'FAQ'],
   feedback: ['SatisfactionRating'],
-} as const
+} as const;

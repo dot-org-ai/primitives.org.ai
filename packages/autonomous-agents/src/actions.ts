@@ -7,13 +7,8 @@
  * @packageDocumentation
  */
 
-import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions'
-import type {
-  ApprovalRequest,
-  ApprovalResult,
-  ApprovalStatus,
-  NotificationOptions,
-} from './types.js'
+import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions';
+import type { ApprovalRequest, ApprovalResult, ApprovalStatus, NotificationOptions } from './types.js';
 
 /**
  * Execute a task using AI
@@ -27,20 +22,16 @@ import type {
  * })
  * ```
  */
-export async function doAction<TResult = unknown>(
-  task: string,
-  context?: unknown,
-  options?: AIGenerateOptions
-): Promise<TResult> {
+export async function doAction<TResult = unknown>(task: string, context?: unknown, options?: AIGenerateOptions): Promise<TResult> {
   const result = await generateObject({
     model: options?.model || 'sonnet',
     schema: options?.schema || { result: 'The result of the task' },
     system: options?.system || 'You are a helpful AI assistant. Execute tasks accurately and thoroughly.',
     prompt: `Task: ${task}\n\nContext: ${JSON.stringify(context || {})}`,
     temperature: options?.temperature ?? 0.7,
-  })
+  });
 
-  return (result.object as { result: TResult }).result || result.object as TResult
+  return (result.object as { result: TResult }).result || (result.object as TResult);
 }
 
 /**
@@ -56,11 +47,7 @@ export async function doAction<TResult = unknown>(
  * })
  * ```
  */
-export async function ask<TResult = unknown>(
-  question: string,
-  context?: unknown,
-  options?: AIGenerateOptions
-): Promise<TResult> {
+export async function ask<TResult = unknown>(question: string, context?: unknown, options?: AIGenerateOptions): Promise<TResult> {
   const result = await generateObject({
     model: options?.model || 'sonnet',
     schema: options?.schema || {
@@ -70,10 +57,10 @@ export async function ask<TResult = unknown>(
     system: options?.system || 'You are a knowledgeable AI assistant. Provide clear, accurate answers.',
     prompt: `Question: ${question}\n\nContext: ${JSON.stringify(context || {})}`,
     temperature: options?.temperature ?? 0.7,
-  })
+  });
 
-  const response = result.object as { answer: TResult; reasoning: string }
-  return response.answer
+  const response = result.object as { answer: TResult; reasoning: string };
+  return response.answer;
 }
 
 /**
@@ -89,11 +76,7 @@ export async function ask<TResult = unknown>(
  * )
  * ```
  */
-export async function decide<T extends string>(
-  options: T[],
-  context?: string,
-  settings?: AIGenerateOptions
-): Promise<T> {
+export async function decide<T extends string>(options: T[], context?: string, settings?: AIGenerateOptions): Promise<T> {
   const result = await generateObject({
     model: settings?.model || 'sonnet',
     schema: {
@@ -104,15 +87,15 @@ export async function decide<T extends string>(
     system: settings?.system || 'You are a strategic decision-maker. Evaluate options carefully and provide clear reasoning.',
     prompt: `Make a decision between these options:\n${options.map((o, i) => `${i + 1}. ${o}`).join('\n')}\n\nContext: ${context || 'No additional context'}`,
     temperature: settings?.temperature ?? 0.7,
-  })
+  });
 
   const response = result.object as unknown as {
-    decision: T
-    reasoning: string
-    confidence: number
-  }
+    decision: T;
+    reasoning: string;
+    confidence: number;
+  };
 
-  return response.decision
+  return response.decision;
 }
 
 /**
@@ -135,20 +118,16 @@ export async function decide<T extends string>(
  * }
  * ```
  */
-export async function approve<TResult = unknown>(
-  request: ApprovalRequest
-): Promise<ApprovalResult<TResult>> {
-  return executeApproval(request)
+export async function approve<TResult = unknown>(request: ApprovalRequest): Promise<ApprovalResult<TResult>> {
+  return executeApproval(request);
 }
 
 /**
  * Execute approval request (internal implementation)
  */
-export async function executeApproval<TResult = unknown>(
-  request: ApprovalRequest
-): Promise<ApprovalResult<TResult>> {
+export async function executeApproval<TResult = unknown>(request: ApprovalRequest): Promise<ApprovalResult<TResult>> {
   // Generate approval UI based on channel
-  const uiSchema = getApprovalUISchema(request.channel || 'web')
+  const uiSchema = getApprovalUISchema(request.channel || 'web');
 
   const result = await generateObject({
     model: 'sonnet',
@@ -167,7 +146,7 @@ Approver: ${request.approver || 'any authorized approver'}
 ${request.responseSchema ? `Expected response format:\n${JSON.stringify(request.responseSchema)}` : ''}
 
 Generate the appropriate UI/content to collect approval or rejection with optional notes.`,
-  })
+  });
 
   // In a real implementation, this would:
   // 1. Send the generated UI to the specified channel
@@ -179,7 +158,7 @@ Generate the appropriate UI/content to collect approval or rejection with option
     status: 'pending' as ApprovalStatus,
     response: undefined,
     timestamp: new Date(),
-  } as ApprovalResult<TResult>
+  } as ApprovalResult<TResult>;
 }
 
 /**
@@ -208,9 +187,9 @@ function getApprovalUISchema(channel: string): SimpleSchema {
       data: 'Structured data for custom implementation',
       instructions: 'Instructions for the approver',
     },
-  }
+  };
 
-  return schemas[channel] || schemas.custom!
+  return schemas[channel] || schemas.custom!;
 }
 
 /**
@@ -231,18 +210,16 @@ function getApprovalUISchema(channel: string): SimpleSchema {
  * })
  * ```
  */
-export async function generate<TResult = unknown>(
-  options: AIGenerateOptions
-): Promise<TResult> {
+export async function generate<TResult = unknown>(options: AIGenerateOptions): Promise<TResult> {
   const result = await generateObject({
     model: options.model || 'sonnet',
     schema: (options.schema || { result: 'Generated content' }) as SimpleSchema,
     system: options.system || 'You are a creative AI assistant. Generate high-quality content.',
     prompt: options.prompt || '',
     temperature: options.temperature ?? 0.8,
-  })
+  });
 
-  return result.object as TResult
+  return result.object as TResult;
 }
 
 /**
@@ -263,13 +240,11 @@ export async function generate<TResult = unknown>(
  * )
  * ```
  */
-export async function is(
-  value: unknown,
-  type: string | SimpleSchema
-): Promise<boolean> {
-  const schema = typeof type === 'string'
-    ? { isValid: `Is this value a valid ${type}? (boolean)`, reason: 'Explanation' }
-    : { isValid: 'Does this value match the schema? (boolean)', reason: 'Explanation' }
+export async function is(value: unknown, type: string | SimpleSchema): Promise<boolean> {
+  const schema =
+    typeof type === 'string'
+      ? { isValid: `Is this value a valid ${type}? (boolean)`, reason: 'Explanation' }
+      : { isValid: 'Does this value match the schema? (boolean)', reason: 'Explanation' };
 
   const result = await generateObject({
     model: 'sonnet',
@@ -277,9 +252,9 @@ export async function is(
     system: 'You are a type validator. Determine if the value matches the expected type or schema.',
     prompt: `Value: ${JSON.stringify(value)}\n\nExpected type: ${typeof type === 'string' ? type : JSON.stringify(type)}`,
     temperature: 0,
-  })
+  });
 
-  return (result.object as unknown as { isValid: boolean; reason: string }).isValid
+  return (result.object as unknown as { isValid: boolean; reason: string }).isValid;
 }
 
 /**
@@ -299,16 +274,10 @@ export async function is(
  * ```
  */
 export async function notify(options: NotificationOptions): Promise<void> {
-  const {
-    message,
-    channel = 'web',
-    recipients = [],
-    priority = 'medium',
-    data = {},
-  } = options
+  const { message, channel = 'web', recipients = [], priority = 'medium', data = {} } = options;
 
   // Generate channel-specific notification format
-  const notificationSchema = getNotificationSchema(channel)
+  const notificationSchema = getNotificationSchema(channel);
 
   const result = await generateObject({
     model: 'sonnet',
@@ -323,10 +292,10 @@ Additional data:
 ${JSON.stringify(data, null, 2)}
 
 Generate the appropriate ${channel} notification format.`,
-  })
+  });
 
   // In a real implementation, this would send via the specified channel
-  console.log(`[Notification] [${channel}] ${message}`, result.object)
+  console.log(`[Notification] [${channel}] ${message}`, result.object);
 }
 
 /**
@@ -355,12 +324,12 @@ function getNotificationSchema(channel: string): SimpleSchema {
       format: 'Custom notification format',
       content: 'Notification content',
     },
-  }
+  };
 
-  return schemas[channel] || schemas.custom!
+  return schemas[channel] || schemas.custom!;
 }
 
 /**
  * Export the 'do' function with an alias to avoid keyword conflict
  */
-export { doAction as do }
+export { doAction as do };

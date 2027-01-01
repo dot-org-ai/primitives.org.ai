@@ -7,16 +7,9 @@
  * @module tool/payments
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource } from '@/core/rpc';
 
-import type { PaymentMethodType } from '@/core/entities'
+import type { PaymentMethodType } from '@/core/entities';
 
 // Re-export core types for payments contexts
 export type {
@@ -42,7 +35,7 @@ export type {
   PaymentMethod,
   PaymentMethodType,
   Address,
-} from '@/core/entities'
+} from '@/core/entities';
 
 // =============================================================================
 // Payment
@@ -51,7 +44,7 @@ export type {
 /**
  * Payment status.
  */
-export type PaymentStatus = 'pending' | 'processing' | 'succeeded' | 'failed' | 'cancelled' | 'refunded'
+export type PaymentStatus = 'pending' | 'processing' | 'succeeded' | 'failed' | 'cancelled' | 'refunded';
 
 // PaymentMethodType is re-exported from core/entities
 
@@ -78,70 +71,70 @@ export type PaymentStatus = 'pending' | 'processing' | 'succeeded' | 'failed' | 
  */
 export interface Payment {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Amount in smallest currency unit (e.g., cents) */
-  amount: number
+  amount: number;
 
   /** Currency code (lowercase) */
-  currency: string
+  currency: string;
 
   /** Payment status */
-  status: PaymentStatus
+  status: PaymentStatus;
 
   /** Customer ID */
-  customerId?: string
+  customerId?: string;
 
   /** Payment method details */
   paymentMethod?: {
-    id?: string
-    type: PaymentMethodType
-    brand?: string
-    last4?: string
-    bankName?: string
-    expiryMonth?: number
-    expiryYear?: number
-  }
+    id?: string;
+    type: PaymentMethodType;
+    brand?: string;
+    last4?: string;
+    bankName?: string;
+    expiryMonth?: number;
+    expiryYear?: number;
+  };
 
   /** Payment description */
-  description?: string
+  description?: string;
 
   /** Statement descriptor */
-  statementDescriptor?: string
+  statementDescriptor?: string;
 
   /** Related invoice ID */
-  invoiceId?: string
+  invoiceId?: string;
 
   /** Related subscription ID */
-  subscriptionId?: string
+  subscriptionId?: string;
 
   /** Receipt URL */
-  receiptUrl?: string
+  receiptUrl?: string;
 
   /** Failure reason */
-  failureReason?: string
+  failureReason?: string;
 
   /** Failure code */
-  failureCode?: string
+  failureCode?: string;
 
   /** Refund amount (if partially or fully refunded) */
-  refundedAmount?: number
+  refundedAmount?: number;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider ID */
-  externalId?: string
+  externalId?: string;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type PaymentInput = Input<Payment>
-export type PaymentOutput = Output<Payment>
+export type PaymentInput = Input<Payment>;
+export type PaymentOutput = Output<Payment>;
 
 // =============================================================================
 // Invoice
@@ -150,19 +143,19 @@ export type PaymentOutput = Output<Payment>
 /**
  * Invoice status.
  */
-export type InvoiceStatus = 'draft' | 'open' | 'paid' | 'void' | 'uncollectible'
+export type InvoiceStatus = 'draft' | 'open' | 'paid' | 'void' | 'uncollectible';
 
 /**
  * Invoice line item.
  */
 export interface InvoiceLineItem {
-  id?: string
-  description: string
-  quantity: number
-  unitAmount?: number
-  amount: number
-  productId?: string
-  priceId?: string
+  id?: string;
+  description: string;
+  quantity: number;
+  unitAmount?: number;
+  amount: number;
+  productId?: string;
+  priceId?: string;
 }
 
 /**
@@ -188,103 +181,103 @@ export interface InvoiceLineItem {
  */
 export interface Invoice {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Invoice number */
-  number?: string
+  number?: string;
 
   /** Customer ID */
-  customerId: string
+  customerId: string;
 
   /** Invoice status */
-  status: InvoiceStatus
+  status: InvoiceStatus;
 
   /** Subtotal before tax/discounts */
-  subtotal: number
+  subtotal: number;
 
   /** Tax amount */
-  tax?: number
+  tax?: number;
 
   /** Discount amount */
-  discount?: number
+  discount?: number;
 
   /** Total amount */
-  total: number
+  total: number;
 
   /** Amount paid */
-  amountPaid?: number
+  amountPaid?: number;
 
   /** Amount due */
-  amountDue?: number
+  amountDue?: number;
 
   /** Currency code */
-  currency: string
+  currency: string;
 
   /** Line items */
-  lineItems: InvoiceLineItem[]
+  lineItems: InvoiceLineItem[];
 
   /** Due date */
-  dueDate?: Date
+  dueDate?: Date;
 
   /** Period start */
-  periodStart?: Date
+  periodStart?: Date;
 
   /** Period end */
-  periodEnd?: Date
+  periodEnd?: Date;
 
   /** Related subscription ID */
-  subscriptionId?: string
+  subscriptionId?: string;
 
   /** Payment intent/ID */
-  paymentId?: string
+  paymentId?: string;
 
   /** Invoice PDF URL */
-  pdfUrl?: string
+  pdfUrl?: string;
 
   /** Hosted invoice URL */
-  hostedUrl?: string
+  hostedUrl?: string;
 
   /** Collection method */
-  collectionMethod?: 'charge_automatically' | 'send_invoice'
+  collectionMethod?: 'charge_automatically' | 'send_invoice';
 
   /** Memo/notes */
-  memo?: string
+  memo?: string;
 
   /** Footer text */
-  footer?: string
+  footer?: string;
 
   /** Billing address */
   billingAddress?: {
-    name?: string
-    line1?: string
-    line2?: string
-    city?: string
-    state?: string
-    postalCode?: string
-    country?: string
-  }
+    name?: string;
+    line1?: string;
+    line2?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+  };
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External provider ID */
-  externalId?: string
+  externalId?: string;
 
   /** Paid timestamp */
-  paidAt?: Date
+  paidAt?: Date;
 
   /** Voided timestamp */
-  voidedAt?: Date
+  voidedAt?: Date;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type InvoiceInput = Input<Invoice>
-export type InvoiceOutput = Output<Invoice>
+export type InvoiceInput = Input<Invoice>;
+export type InvoiceOutput = Output<Invoice>;
 
 // =============================================================================
 // Customer - Re-exported from core/entities
@@ -308,51 +301,51 @@ export type InvoiceOutput = Output<Invoice>
 
 export interface PaymentActions extends CRUDResource<Payment, PaymentInput> {
   /** Create a payment intent */
-  createIntent: Action<{ amount: number; currency: string; customerId?: string; metadata?: Record<string, unknown> }, Payment>
+  createIntent: Action<{ amount: number; currency: string; customerId?: string; metadata?: Record<string, unknown> }, Payment>;
 
   /** Confirm a payment */
-  confirm: Action<{ id: string; paymentMethodId?: string }, Payment>
+  confirm: Action<{ id: string; paymentMethodId?: string }, Payment>;
 
   /** Cancel a payment */
-  cancel: Action<{ id: string; reason?: string }, Payment>
+  cancel: Action<{ id: string; reason?: string }, Payment>;
 
   /** Capture a payment (for auth-only payments) */
-  capture: Action<{ id: string; amount?: number }, Payment>
+  capture: Action<{ id: string; amount?: number }, Payment>;
 
   /** Refund a payment */
-  refund: Action<{ id: string; amount?: number; reason?: string }, Refund>
+  refund: Action<{ id: string; amount?: number; reason?: string }, Refund>;
 
   /** Get payment by external ID */
-  getByExternalId: Action<{ externalId: string }, Payment>
+  getByExternalId: Action<{ externalId: string }, Payment>;
 }
 
 export interface InvoiceActions extends CRUDResource<Invoice, InvoiceInput> {
   /** Finalize a draft invoice */
-  finalize: Action<{ id: string }, Invoice>
+  finalize: Action<{ id: string }, Invoice>;
 
   /** Send invoice to customer */
-  send: Action<{ id: string }, Invoice>
+  send: Action<{ id: string }, Invoice>;
 
   /** Pay invoice */
-  pay: Action<{ id: string; paymentMethodId?: string }, Invoice>
+  pay: Action<{ id: string; paymentMethodId?: string }, Invoice>;
 
   /** Void invoice */
-  void: Action<{ id: string }, Invoice>
+  void: Action<{ id: string }, Invoice>;
 
   /** Mark as uncollectible */
-  markUncollectible: Action<{ id: string }, Invoice>
+  markUncollectible: Action<{ id: string }, Invoice>;
 
   /** Add line item */
-  addLineItem: Action<{ id: string; lineItem: InvoiceLineItem }, Invoice>
+  addLineItem: Action<{ id: string; lineItem: InvoiceLineItem }, Invoice>;
 
   /** Remove line item */
-  removeLineItem: Action<{ id: string; lineItemId: string }, Invoice>
+  removeLineItem: Action<{ id: string; lineItemId: string }, Invoice>;
 
   /** Get PDF */
-  getPdf: Action<{ id: string }, { url: string }>
+  getPdf: Action<{ id: string }, { url: string }>;
 
   /** Get upcoming invoice preview */
-  getUpcoming: Action<{ customerId: string; subscriptionId?: string }, Invoice>
+  getUpcoming: Action<{ customerId: string; subscriptionId?: string }, Invoice>;
 }
 
 // CustomerActions is re-exported from core/entities
@@ -367,15 +360,15 @@ export interface InvoiceActions extends CRUDResource<Invoice, InvoiceInput> {
  * Refund record.
  */
 export interface Refund {
-  id: string
-  paymentId: string
-  amount: number
-  currency: string
-  status: 'pending' | 'succeeded' | 'failed' | 'cancelled'
-  reason?: 'duplicate' | 'fraudulent' | 'requested_by_customer' | 'other'
-  failureReason?: string
-  metadata?: Record<string, unknown>
-  createdAt: Date
+  id: string;
+  paymentId: string;
+  amount: number;
+  currency: string;
+  status: 'pending' | 'succeeded' | 'failed' | 'cancelled';
+  reason?: 'duplicate' | 'fraudulent' | 'requested_by_customer' | 'other';
+  failureReason?: string;
+  metadata?: Record<string, unknown>;
+  createdAt: Date;
 }
 
 // =============================================================================
@@ -383,24 +376,24 @@ export interface Refund {
 // =============================================================================
 
 export interface PaymentEvents {
-  created: BaseEvent<'payment.created', Payment>
-  updated: BaseEvent<'payment.updated', Payment>
-  succeeded: BaseEvent<'payment.succeeded', Payment>
-  failed: BaseEvent<'payment.failed', { paymentId: string; reason: string; code?: string }>
-  cancelled: BaseEvent<'payment.cancelled', { paymentId: string; reason?: string }>
-  refunded: BaseEvent<'payment.refunded', { paymentId: string; refund: Refund }>
-  captured: BaseEvent<'payment.captured', Payment>
+  created: BaseEvent<'payment.created', Payment>;
+  updated: BaseEvent<'payment.updated', Payment>;
+  succeeded: BaseEvent<'payment.succeeded', Payment>;
+  failed: BaseEvent<'payment.failed', { paymentId: string; reason: string; code?: string }>;
+  cancelled: BaseEvent<'payment.cancelled', { paymentId: string; reason?: string }>;
+  refunded: BaseEvent<'payment.refunded', { paymentId: string; refund: Refund }>;
+  captured: BaseEvent<'payment.captured', Payment>;
 }
 
 export interface InvoiceEvents {
-  created: BaseEvent<'invoice.created', Invoice>
-  updated: BaseEvent<'invoice.updated', Invoice>
-  finalized: BaseEvent<'invoice.finalized', Invoice>
-  sent: BaseEvent<'invoice.sent', Invoice>
-  paid: BaseEvent<'invoice.paid', Invoice>
-  voided: BaseEvent<'invoice.voided', { invoiceId: string }>
-  marked_uncollectible: BaseEvent<'invoice.marked_uncollectible', { invoiceId: string }>
-  payment_failed: BaseEvent<'invoice.payment_failed', { invoiceId: string; error: string }>
+  created: BaseEvent<'invoice.created', Invoice>;
+  updated: BaseEvent<'invoice.updated', Invoice>;
+  finalized: BaseEvent<'invoice.finalized', Invoice>;
+  sent: BaseEvent<'invoice.sent', Invoice>;
+  paid: BaseEvent<'invoice.paid', Invoice>;
+  voided: BaseEvent<'invoice.voided', { invoiceId: string }>;
+  marked_uncollectible: BaseEvent<'invoice.marked_uncollectible', { invoiceId: string }>;
+  payment_failed: BaseEvent<'invoice.payment_failed', { invoiceId: string; error: string }>;
 }
 
 // CustomerEvents is re-exported from core/entities
@@ -412,17 +405,11 @@ export interface InvoiceEvents {
 // =============================================================================
 
 export interface PaymentResource extends PaymentActions {
-  on: <K extends keyof PaymentEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<PaymentEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof PaymentEvents, TProxy = unknown>(event: K, handler: EventHandler<PaymentEvents[K], TProxy>) => () => void;
 }
 
 export interface InvoiceResource extends InvoiceActions {
-  on: <K extends keyof InvoiceEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<InvoiceEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof InvoiceEvents, TProxy = unknown>(event: K, handler: EventHandler<InvoiceEvents[K], TProxy>) => () => void;
 }
 
 // CustomerResource is re-exported from core/entities
@@ -446,25 +433,25 @@ export interface InvoiceResource extends InvoiceActions {
  */
 export interface PaymentsProxy {
   /** Payment resources */
-  payments: PaymentResource
+  payments: PaymentResource;
   /** Invoice resources */
-  invoices: InvoiceResource
+  invoices: InvoiceResource;
   /** Customer resources (from core) */
-  customers: import('@/core/entities').CustomerResource
+  customers: import('@/core/entities').CustomerResource;
   /** Subscription resources (from core) */
-  subscriptions: import('@/core/entities').SubscriptionResource
+  subscriptions: import('@/core/entities').SubscriptionResource;
 }
 
 // =============================================================================
 // Provider Types
 // =============================================================================
 
-export type PaymentsProvider = 'stripe' | 'paddle' | 'chargebee' | 'recurly' | 'braintree' | 'square'
+export type PaymentsProvider = 'stripe' | 'paddle' | 'chargebee' | 'recurly' | 'braintree' | 'square';
 
 export interface PaymentsProviderConfig {
-  provider: PaymentsProvider
-  secretKey?: string
-  publishableKey?: string
-  webhookSecret?: string
-  apiVersion?: string
+  provider: PaymentsProvider;
+  secretKey?: string;
+  publishableKey?: string;
+  webhookSecret?: string;
+  apiVersion?: string;
 }

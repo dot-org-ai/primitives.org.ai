@@ -8,14 +8,7 @@
  * @module tool/base
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource } from '@/core/rpc';
 
 // =============================================================================
 // Tool - Base Interface
@@ -24,12 +17,12 @@ import type {
 /**
  * Tool type.
  */
-export type ToolType = 'function' | 'api' | 'integration' | 'utility' | 'workflow'
+export type ToolType = 'function' | 'api' | 'integration' | 'utility' | 'workflow';
 
 /**
  * Tool status.
  */
-export type ToolStatus = 'available' | 'unavailable' | 'degraded' | 'maintenance'
+export type ToolStatus = 'available' | 'unavailable' | 'degraded' | 'maintenance';
 
 /**
  * Capability that agents and humans can use.
@@ -54,62 +47,62 @@ export type ToolStatus = 'available' | 'unavailable' | 'degraded' | 'maintenance
  */
 export interface Tool {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Tool name */
-  name: string
+  name: string;
 
   /** Tool type */
-  type: ToolType
+  type: ToolType;
 
   /** Current status */
-  status: ToolStatus
+  status: ToolStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Provider package name */
-  provider?: string
+  provider?: string;
 
   /** Available actions */
-  actions?: string[]
+  actions?: string[];
 
   /** Required scopes/permissions */
-  scopes?: string[]
+  scopes?: string[];
 
   /** Configuration schema */
-  configSchema?: Record<string, unknown>
+  configSchema?: Record<string, unknown>;
 
   /** Rate limits */
   rateLimits?: {
-    requests?: number
-    window?: string
-  }
+    requests?: number;
+    window?: string;
+  };
 
   /** Icon URL */
-  iconUrl?: string
+  iconUrl?: string;
 
   /** Documentation URL */
-  docsUrl?: string
+  docsUrl?: string;
 
   /** Version */
-  version?: string
+  version?: string;
 
   /** Owner business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ToolInput = Input<Tool>
-export type ToolOutput = Output<Tool>
+export type ToolInput = Input<Tool>;
+export type ToolOutput = Output<Tool>;
 
 // =============================================================================
 // Tool Connection
@@ -118,54 +111,54 @@ export type ToolOutput = Output<Tool>
 /**
  * Connection status.
  */
-export type ConnectionStatus = 'connected' | 'disconnected' | 'error' | 'expired'
+export type ConnectionStatus = 'connected' | 'disconnected' | 'error' | 'expired';
 
 /**
  * A user's connection to a tool (OAuth, API key, etc.).
  */
 export interface ToolConnection {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Tool ID */
-  toolId: string
+  toolId: string;
 
   /** User/business ID */
-  ownerId: string
+  ownerId: string;
 
   /** Connection status */
-  status: ConnectionStatus
+  status: ConnectionStatus;
 
   /** Connection name/label */
-  name?: string
+  name?: string;
 
   /** Authentication type */
-  authType: 'oauth2' | 'api_key' | 'basic' | 'token' | 'custom'
+  authType: 'oauth2' | 'api_key' | 'basic' | 'token' | 'custom';
 
   /** Granted scopes */
-  scopes?: string[]
+  scopes?: string[];
 
   /** Token expiration */
-  expiresAt?: Date
+  expiresAt?: Date;
 
   /** Last used */
-  lastUsedAt?: Date
+  lastUsedAt?: Date;
 
   /** Error message (if status is error) */
-  error?: string
+  error?: string;
 
   /** Custom configuration */
-  config?: Record<string, unknown>
+  config?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ToolConnectionInput = Input<ToolConnection>
-export type ToolConnectionOutput = Output<ToolConnection>
+export type ToolConnectionInput = Input<ToolConnection>;
+export type ToolConnectionOutput = Output<ToolConnection>;
 
 // =============================================================================
 // Tool Actions
@@ -173,33 +166,33 @@ export type ToolConnectionOutput = Output<ToolConnection>
 
 export interface ToolActions extends CRUDResource<Tool, ToolInput> {
   /** Check tool availability */
-  check: Action<{ id: string }, { available: boolean; latency?: number }>
+  check: Action<{ id: string }, { available: boolean; latency?: number }>;
 
   /** Get tool configuration */
-  getConfig: Action<{ id: string }, Record<string, unknown>>
+  getConfig: Action<{ id: string }, Record<string, unknown>>;
 
   /** Update tool configuration */
-  updateConfig: Action<{ id: string; config: Record<string, unknown> }, Tool>
+  updateConfig: Action<{ id: string; config: Record<string, unknown> }, Tool>;
 
   /** Get available actions */
-  getActions: Action<{ id: string }, ToolActionDefinition[]>
+  getActions: Action<{ id: string }, ToolActionDefinition[]>;
 
   /** Execute a tool action */
-  execute: Action<{ id: string; action: string; input: unknown }, unknown>
+  execute: Action<{ id: string; action: string; input: unknown }, unknown>;
 }
 
 export interface ToolConnectionActions extends CRUDResource<ToolConnection, ToolConnectionInput> {
   /** Connect to a tool (start OAuth flow, etc.) */
-  connect: Action<{ toolId: string; config?: Record<string, unknown> }, { authUrl?: string; connection?: ToolConnection }>
+  connect: Action<{ toolId: string; config?: Record<string, unknown> }, { authUrl?: string; connection?: ToolConnection }>;
 
   /** Disconnect from a tool */
-  disconnect: Action<{ id: string }, void>
+  disconnect: Action<{ id: string }, void>;
 
   /** Refresh token */
-  refresh: Action<{ id: string }, ToolConnection>
+  refresh: Action<{ id: string }, ToolConnection>;
 
   /** Test connection */
-  test: Action<{ id: string }, { connected: boolean; error?: string }>
+  test: Action<{ id: string }, { connected: boolean; error?: string }>;
 }
 
 // =============================================================================
@@ -210,11 +203,11 @@ export interface ToolConnectionActions extends CRUDResource<ToolConnection, Tool
  * Tool action definition.
  */
 export interface ToolActionDefinition {
-  name: string
-  description?: string
-  input?: Record<string, unknown>
-  output?: Record<string, unknown>
-  examples?: Array<{ input: unknown; output: unknown }>
+  name: string;
+  description?: string;
+  input?: Record<string, unknown>;
+  output?: Record<string, unknown>;
+  examples?: Array<{ input: unknown; output: unknown }>;
 }
 
 // =============================================================================
@@ -222,23 +215,23 @@ export interface ToolActionDefinition {
 // =============================================================================
 
 export interface ToolEvents {
-  created: BaseEvent<'tool.created', Tool>
-  updated: BaseEvent<'tool.updated', Tool>
-  deleted: BaseEvent<'tool.deleted', { id: string }>
-  status_changed: BaseEvent<'tool.status_changed', { toolId: string; oldStatus: ToolStatus; newStatus: ToolStatus }>
-  executed: BaseEvent<'tool.executed', { toolId: string; action: string; input: unknown; output: unknown; duration: number }>
-  error: BaseEvent<'tool.error', { toolId: string; action: string; error: string }>
+  created: BaseEvent<'tool.created', Tool>;
+  updated: BaseEvent<'tool.updated', Tool>;
+  deleted: BaseEvent<'tool.deleted', { id: string }>;
+  status_changed: BaseEvent<'tool.status_changed', { toolId: string; oldStatus: ToolStatus; newStatus: ToolStatus }>;
+  executed: BaseEvent<'tool.executed', { toolId: string; action: string; input: unknown; output: unknown; duration: number }>;
+  error: BaseEvent<'tool.error', { toolId: string; action: string; error: string }>;
 }
 
 export interface ToolConnectionEvents {
-  created: BaseEvent<'tool_connection.created', ToolConnection>
-  updated: BaseEvent<'tool_connection.updated', ToolConnection>
-  deleted: BaseEvent<'tool_connection.deleted', { id: string }>
-  connected: BaseEvent<'tool_connection.connected', ToolConnection>
-  disconnected: BaseEvent<'tool_connection.disconnected', { id: string }>
-  refreshed: BaseEvent<'tool_connection.refreshed', ToolConnection>
-  expired: BaseEvent<'tool_connection.expired', { id: string }>
-  error: BaseEvent<'tool_connection.error', { id: string; error: string }>
+  created: BaseEvent<'tool_connection.created', ToolConnection>;
+  updated: BaseEvent<'tool_connection.updated', ToolConnection>;
+  deleted: BaseEvent<'tool_connection.deleted', { id: string }>;
+  connected: BaseEvent<'tool_connection.connected', ToolConnection>;
+  disconnected: BaseEvent<'tool_connection.disconnected', { id: string }>;
+  refreshed: BaseEvent<'tool_connection.refreshed', ToolConnection>;
+  expired: BaseEvent<'tool_connection.expired', { id: string }>;
+  error: BaseEvent<'tool_connection.error', { id: string; error: string }>;
 }
 
 // =============================================================================
@@ -246,15 +239,9 @@ export interface ToolConnectionEvents {
 // =============================================================================
 
 export interface ToolResource extends ToolActions {
-  on: <K extends keyof ToolEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ToolEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ToolEvents, TProxy = unknown>(event: K, handler: EventHandler<ToolEvents[K], TProxy>) => () => void;
 }
 
 export interface ToolConnectionResource extends ToolConnectionActions {
-  on: <K extends keyof ToolConnectionEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ToolConnectionEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ToolConnectionEvents, TProxy = unknown>(event: K, handler: EventHandler<ToolConnectionEvents[K], TProxy>) => () => void;
 }

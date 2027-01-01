@@ -11,7 +11,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Presentation
@@ -414,7 +414,7 @@ export const Presentation: Noun = {
     'synced',
     'viewed',
   ],
-}
+};
 
 // =============================================================================
 // Slide
@@ -452,17 +452,7 @@ export const Slide: Noun = {
       type: 'string',
       optional: true,
       description: 'Slide layout type',
-      examples: [
-        'title',
-        'title-content',
-        'section-header',
-        'two-column',
-        'comparison',
-        'blank',
-        'content',
-        'title-only',
-        'picture',
-      ],
+      examples: ['title', 'title-content', 'section-header', 'two-column', 'comparison', 'blank', 'content', 'title-only', 'picture'],
     },
     masterSlideId: {
       type: 'string',
@@ -668,7 +658,7 @@ export const Slide: Noun = {
     'thumbnailGenerated',
     'sectionCreated',
   ],
-}
+};
 
 // =============================================================================
 // SlideElement
@@ -701,21 +691,7 @@ export const SlideElement: Noun = {
     type: {
       type: 'string',
       description: 'Element type',
-      examples: [
-        'text',
-        'textbox',
-        'image',
-        'shape',
-        'chart',
-        'table',
-        'video',
-        'audio',
-        'embed',
-        'line',
-        'arrow',
-        'group',
-        'smartart',
-      ],
+      examples: ['text', 'textbox', 'image', 'shape', 'chart', 'table', 'video', 'audio', 'embed', 'line', 'arrow', 'group', 'smartart'],
     },
     subtype: {
       type: 'string',
@@ -1051,7 +1027,7 @@ export const SlideElement: Noun = {
     'copied',
     'pasted',
   ],
-}
+};
 
 // =============================================================================
 // SpeakerNotes
@@ -1141,20 +1117,7 @@ export const SpeakerNotes: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'clear',
-    'format',
-    'addCue',
-    'removeCue',
-    'setTiming',
-    'addKeyPoint',
-    'addQuestion',
-    'print',
-    'export',
-  ],
+  actions: ['create', 'edit', 'delete', 'clear', 'format', 'addCue', 'removeCue', 'setTiming', 'addKeyPoint', 'addQuestion', 'print', 'export'],
 
   events: [
     'created',
@@ -1170,7 +1133,7 @@ export const SpeakerNotes: Noun = {
     'printed',
     'exported',
   ],
-}
+};
 
 // =============================================================================
 // Animation
@@ -1196,20 +1159,7 @@ export const Animation: Noun = {
     effect: {
       type: 'string',
       description: 'Animation effect name',
-      examples: [
-        'fade',
-        'fly',
-        'wipe',
-        'split',
-        'shape',
-        'wheel',
-        'zoom',
-        'bounce',
-        'spin',
-        'grow',
-        'shrink',
-        'pulse',
-      ],
+      examples: ['fade', 'fly', 'wipe', 'split', 'shape', 'wheel', 'zoom', 'bounce', 'spin', 'grow', 'shrink', 'pulse'],
     },
     variant: {
       type: 'string',
@@ -1305,37 +1255,10 @@ export const Animation: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'duplicate',
-    'reorder',
-    'play',
-    'pause',
-    'stop',
-    'reset',
-    'preview',
-    'setTiming',
-    'setEffect',
-    'setTrigger',
-  ],
+  actions: ['create', 'edit', 'delete', 'duplicate', 'reorder', 'play', 'pause', 'stop', 'reset', 'preview', 'setTiming', 'setEffect', 'setTrigger'],
 
-  events: [
-    'created',
-    'edited',
-    'deleted',
-    'duplicated',
-    'reordered',
-    'played',
-    'paused',
-    'stopped',
-    'reset',
-    'timingSet',
-    'effectSet',
-    'triggerSet',
-  ],
-}
+  events: ['created', 'edited', 'deleted', 'duplicated', 'reordered', 'played', 'paused', 'stopped', 'reset', 'timingSet', 'effectSet', 'triggerSet'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1350,11 +1273,11 @@ export const PresentationEntities = {
   SlideElement,
   SpeakerNotes,
   Animation,
-}
+};
 
 /**
  * Entity categories for organization
  */
 export const PresentationCategories = {
   presentations: ['Presentation', 'Slide', 'SlideElement', 'SpeakerNotes', 'Animation'],
-} as const
+} as const;

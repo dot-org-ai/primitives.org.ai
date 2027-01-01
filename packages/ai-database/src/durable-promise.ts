@@ -8,7 +8,7 @@
  * @packageDocumentation
  */
 
-import type { Action, MemoryProvider } from './memory-provider.js'
+import type { Action, MemoryProvider } from './memory-provider.js';
 
 // =============================================================================
 // Types
@@ -22,41 +22,41 @@ import type { Action, MemoryProvider } from './memory-provider.js'
  * - flex: Discount for variable latency (cost savings)
  * - batch: Maximum discount, 24h SLA (50% savings)
  */
-export type ExecutionPriority = 'priority' | 'standard' | 'flex' | 'batch'
+export type ExecutionPriority = 'priority' | 'standard' | 'flex' | 'batch';
 
 /**
  * Options for creating a DurablePromise
  */
 export interface DurablePromiseOptions<T = unknown> {
   /** Method identifier (e.g., 'ai.generate', 'db.get', 'api.fetch') */
-  method: string
+  method: string;
 
   /** Arguments passed to the method */
-  args?: unknown[]
+  args?: unknown[];
 
   /** The executor function that performs the actual work */
-  executor: () => Promise<T>
+  executor: () => Promise<T>;
 
   /** Execution priority tier (defaults to context or 'standard') */
-  priority?: ExecutionPriority
+  priority?: ExecutionPriority;
 
   /** Concurrency key for queue grouping */
-  concurrencyKey?: string
+  concurrencyKey?: string;
 
   /** Defer execution until this time (for batch windows) */
-  deferUntil?: Date
+  deferUntil?: Date;
 
   /** Action IDs this promise depends on (must complete first) */
-  dependsOn?: string[]
+  dependsOn?: string[];
 
   /** Actor identifier (who initiated this operation) */
-  actor?: string
+  actor?: string;
 
   /** Additional metadata */
-  meta?: Record<string, unknown>
+  meta?: Record<string, unknown>;
 
   /** Provider instance (if not using context) */
-  provider?: MemoryProvider
+  provider?: MemoryProvider;
 }
 
 /**
@@ -64,24 +64,24 @@ export interface DurablePromiseOptions<T = unknown> {
  */
 export interface DurablePromiseResult<T> {
   /** The resolved value */
-  value: T
+  value: T;
   /** The underlying Action record */
-  action: Action
+  action: Action;
   /** Total execution time in ms */
-  duration: number
+  duration: number;
 }
 
 /**
  * Internal state for promise resolution
  */
 interface PromiseState<T> {
-  status: 'pending' | 'resolved' | 'rejected'
-  value?: T
-  error?: Error
+  status: 'pending' | 'resolved' | 'rejected';
+  value?: T;
+  error?: Error;
   resolvers: Array<{
-    resolve: (value: T | PromiseLike<T>) => void
-    reject: (reason?: unknown) => void
-  }>
+    resolve: (value: T | PromiseLike<T>) => void;
+    reject: (reason?: unknown) => void;
+  }>;
 }
 
 // =============================================================================
@@ -89,31 +89,28 @@ interface PromiseState<T> {
 // =============================================================================
 
 interface ExecutionContext {
-  priority: ExecutionPriority
-  provider?: MemoryProvider
-  concurrencyKey?: string
-  actor?: string
-  batchWindow?: number
-  onFlush?: () => Promise<void>
+  priority: ExecutionPriority;
+  provider?: MemoryProvider;
+  concurrencyKey?: string;
+  actor?: string;
+  batchWindow?: number;
+  onFlush?: () => Promise<void>;
 }
 
-const contextStack: ExecutionContext[] = []
+const contextStack: ExecutionContext[] = [];
 
 /**
  * Get the current execution context
  */
 export function getCurrentContext(): ExecutionContext | undefined {
-  return contextStack[contextStack.length - 1]
+  return contextStack[contextStack.length - 1];
 }
 
 /**
  * Run code within an execution context
  */
-export async function withContext<T>(
-  context: Partial<ExecutionContext>,
-  fn: () => Promise<T>
-): Promise<T> {
-  const parent = getCurrentContext()
+export async function withContext<T>(context: Partial<ExecutionContext>, fn: () => Promise<T>): Promise<T> {
+  const parent = getCurrentContext();
   const merged: ExecutionContext = {
     priority: context.priority ?? parent?.priority ?? 'standard',
     provider: context.provider ?? parent?.provider,
@@ -121,13 +118,13 @@ export async function withContext<T>(
     actor: context.actor ?? parent?.actor,
     batchWindow: context.batchWindow ?? parent?.batchWindow,
     onFlush: context.onFlush ?? parent?.onFlush,
-  }
+  };
 
-  contextStack.push(merged)
+  contextStack.push(merged);
   try {
-    return await fn()
+    return await fn();
   } finally {
-    contextStack.pop()
+    contextStack.pop();
   }
 }
 
@@ -143,9 +140,9 @@ export function setDefaultContext(context: Partial<ExecutionContext>): void {
       actor: context.actor,
       batchWindow: context.batchWindow,
       onFlush: context.onFlush,
-    })
+    });
   } else {
-    Object.assign(contextStack[0]!, context)
+    Object.assign(contextStack[0]!, context);
   }
 }
 
@@ -154,7 +151,7 @@ export function setDefaultContext(context: Partial<ExecutionContext>): void {
 // =============================================================================
 
 /** Symbol to identify DurablePromise instances */
-export const DURABLE_PROMISE_SYMBOL = Symbol.for('ai-database.DurablePromise')
+export const DURABLE_PROMISE_SYMBOL = Symbol.for('ai-database.DurablePromise');
 
 /**
  * A Promise-like class that persists its state as an Action
@@ -176,51 +173,51 @@ export const DURABLE_PROMISE_SYMBOL = Symbol.for('ai-database.DurablePromise')
  * ```
  */
 export class DurablePromise<T> implements PromiseLike<T> {
-  readonly [DURABLE_PROMISE_SYMBOL] = true
+  readonly [DURABLE_PROMISE_SYMBOL] = true;
 
   /** The Action ID backing this promise */
-  readonly actionId: string
+  readonly actionId: string;
 
   /** The method being executed */
-  readonly method: string
+  readonly method: string;
 
   /** The execution priority */
-  readonly priority: ExecutionPriority
+  readonly priority: ExecutionPriority;
 
   /** Dependencies that must complete first */
-  readonly dependsOn: string[]
+  readonly dependsOn: string[];
 
   private readonly state: PromiseState<T> = {
     status: 'pending',
     resolvers: [],
-  }
+  };
 
-  private action: Action | null = null
-  private provider: MemoryProvider | null = null
-  private executor: (() => Promise<T>) | null = null
-  private startTime: number = Date.now()
+  private action: Action | null = null;
+  private provider: MemoryProvider | null = null;
+  private executor: (() => Promise<T>) | null = null;
+  private startTime: number = Date.now();
 
   constructor(options: DurablePromiseOptions<T>) {
-    const context = getCurrentContext()
+    const context = getCurrentContext();
 
-    this.method = options.method
-    this.priority = options.priority ?? context?.priority ?? 'standard'
-    this.dependsOn = options.dependsOn ?? []
-    this.provider = options.provider ?? context?.provider ?? null
-    this.executor = options.executor
-    this.actionId = crypto.randomUUID()
+    this.method = options.method;
+    this.priority = options.priority ?? context?.priority ?? 'standard';
+    this.dependsOn = options.dependsOn ?? [];
+    this.provider = options.provider ?? context?.provider ?? null;
+    this.executor = options.executor;
+    this.actionId = crypto.randomUUID();
 
     // Create the action immediately if we have a provider
     if (this.provider) {
-      this.initializeAction(options)
+      this.initializeAction(options);
     } else {
       // Defer action creation but start execution
-      this.executeDirectly()
+      this.executeDirectly();
     }
   }
 
   private async initializeAction(options: DurablePromiseOptions<T>): Promise<void> {
-    if (!this.provider) return
+    if (!this.provider) return;
 
     try {
       // Create the action record
@@ -237,145 +234,143 @@ export class DurablePromise<T> implements PromiseLike<T> {
           dependsOn: this.dependsOn,
         },
         meta: options.meta,
-      })
+      });
 
       // Override the generated ID with our pre-generated one
       // (This allows us to return actionId synchronously)
-      ;(this.action as { id: string }).id = this.actionId
+      (this.action as { id: string }).id = this.actionId;
 
       // Check if we should defer execution
       if (this.priority === 'batch') {
         // Register with the batch scheduler instead of executing immediately
-        const scheduler = getBatchScheduler()
+        const scheduler = getBatchScheduler();
         if (scheduler) {
-          scheduler.enqueue(this as DurablePromise<unknown>)
-          return
+          scheduler.enqueue(this as DurablePromise<unknown>);
+          return;
         }
       }
 
       // Check dependencies
       if (this.dependsOn.length > 0) {
-        await this.waitForDependencies()
+        await this.waitForDependencies();
       }
 
       // Execute
-      await this.execute()
+      await this.execute();
     } catch (error) {
-      this.reject(error as Error)
+      this.reject(error as Error);
     }
   }
 
   private parseActionVerb(method: string): string {
     // Extract verb from method like 'ai.generate' -> 'generate'
-    const parts = method.split('.')
-    return parts[parts.length - 1] || 'process'
+    const parts = method.split('.');
+    return parts[parts.length - 1] || 'process';
   }
 
   private async waitForDependencies(): Promise<void> {
-    if (!this.provider || this.dependsOn.length === 0) return
+    if (!this.provider || this.dependsOn.length === 0) return;
 
     // Poll for dependency completion
-    const checkInterval = 100 // ms
-    const maxWait = 24 * 60 * 60 * 1000 // 24 hours
+    const checkInterval = 100; // ms
+    const maxWait = 24 * 60 * 60 * 1000; // 24 hours
 
-    const startWait = Date.now()
+    const startWait = Date.now();
 
     while (Date.now() - startWait < maxWait) {
       const pending = await this.provider.listActions({
         status: 'pending',
-      })
+      });
 
       const active = await this.provider.listActions({
         status: 'active',
-      })
+      });
 
-      const blockedBy = [...pending, ...active]
-        .filter((a) => this.dependsOn.includes(a.id))
-        .map((a) => a.id)
+      const blockedBy = [...pending, ...active].filter((a) => this.dependsOn.includes(a.id)).map((a) => a.id);
 
       if (blockedBy.length === 0) {
         // All dependencies resolved
-        return
+        return;
       }
 
       // Wait before checking again
-      await new Promise((resolve) => setTimeout(resolve, checkInterval))
+      await new Promise((resolve) => setTimeout(resolve, checkInterval));
     }
 
-    throw new Error(`Timeout waiting for dependencies: ${this.dependsOn.join(', ')}`)
+    throw new Error(`Timeout waiting for dependencies: ${this.dependsOn.join(', ')}`);
   }
 
   private async execute(): Promise<void> {
     if (!this.executor) {
-      throw new Error('No executor provided')
+      throw new Error('No executor provided');
     }
 
     try {
       // Mark as active
       if (this.provider && this.action) {
-        await this.provider.updateAction(this.actionId, { status: 'active' })
+        await this.provider.updateAction(this.actionId, { status: 'active' });
       }
 
       // Execute the actual work
-      const result = await this.executor()
+      const result = await this.executor();
 
       // Mark as completed
       if (this.provider && this.action) {
         await this.provider.updateAction(this.actionId, {
           status: 'completed',
           result: { value: result as unknown as Record<string, unknown> },
-        })
+        });
       }
 
-      this.resolve(result)
+      this.resolve(result);
     } catch (error) {
       // Mark as failed
       if (this.provider && this.action) {
         await this.provider.updateAction(this.actionId, {
           status: 'failed',
           error: (error as Error).message,
-        })
+        });
       }
 
-      this.reject(error as Error)
+      this.reject(error as Error);
     }
   }
 
   private async executeDirectly(): Promise<void> {
     if (!this.executor) {
-      throw new Error('No executor provided')
+      throw new Error('No executor provided');
     }
 
     try {
-      const result = await this.executor()
-      this.resolve(result)
+      const result = await this.executor();
+      this.resolve(result);
     } catch (error) {
-      this.reject(error as Error)
+      this.reject(error as Error);
     }
   }
 
   private resolve(value: T): void {
-    if (this.state.status !== 'pending') return
+    if (this.state.status !== 'pending') return;
 
-    this.state.status = 'resolved'
-    this.state.value = value
+    this.state.status = 'resolved';
+    this.state.value = value;
 
     for (const { resolve } of this.state.resolvers) {
-      resolve(value)
+      resolve(value);
     }
-    this.state.resolvers = []
+    this.state.resolvers = [];
   }
 
   private reject(error: Error): void {
-    if (this.state.status !== 'pending') return
+    if (this.state.status !== 'pending') return;
 
-    this.state.status = 'rejected'
-    this.state.error = error
+    this.state.status = 'rejected';
+    this.state.error = error;
 
     for (const { reject } of this.state.resolvers) {
-      reject(error)
+      reject(error);
     }
-    this.state.resolvers = []
+    this.state.resolvers = [];
   }
 
   /**
@@ -389,47 +384,45 @@ export class DurablePromise<T> implements PromiseLike<T> {
       const handleResolve = (value: T) => {
         if (onfulfilled) {
           try {
-            resolve(onfulfilled(value))
+            resolve(onfulfilled(value));
           } catch (e) {
-            reject(e)
+            reject(e);
           }
         } else {
-          resolve(value as unknown as TResult1)
+          resolve(value as unknown as TResult1);
         }
-      }
+      };
 
       const handleReject = (error: unknown) => {
         if (onrejected) {
           try {
-            resolve(onrejected(error))
+            resolve(onrejected(error));
           } catch (e) {
-            reject(e)
+            reject(e);
           }
         } else {
-          reject(error)
+          reject(error);
         }
-      }
+      };
 
       if (this.state.status === 'resolved') {
-        handleResolve(this.state.value!)
+        handleResolve(this.state.value!);
       } else if (this.state.status === 'rejected') {
-        handleReject(this.state.error)
+        handleReject(this.state.error);
       } else {
         this.state.resolvers.push({
           resolve: handleResolve as (value: T | PromiseLike<T>) => void,
           reject: handleReject,
-        })
+        });
       }
-    })
+    });
   }
 
   /**
    * Catch handler
    */
-  catch<TResult = never>(
-    onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null
-  ): Promise<T | TResult> {
-    return this.then(null, onrejected)
+  catch<TResult = never>(onrejected?: ((reason: unknown) => TResult | PromiseLike<TResult>) | null): Promise<T | TResult> {
+    return this.then(null, onrejected);
   }
 
   /**
@@ -438,47 +431,47 @@ export class DurablePromise<T> implements PromiseLike<T> {
   finally(onfinally?: (() => void) | null): Promise<T> {
     return this.then(
       (value) => {
-        onfinally?.()
-        return value
+        onfinally?.();
+        return value;
       },
       (reason) => {
-        onfinally?.()
-        throw reason
+        onfinally?.();
+        throw reason;
       }
-    )
+    );
   }
 
   /**
    * Get the current status
    */
   get status(): Action['status'] {
-    if (this.action) return this.action.status
-    if (this.state.status === 'resolved') return 'completed'
-    if (this.state.status === 'rejected') return 'failed'
-    return 'pending'
+    if (this.action) return this.action.status;
+    if (this.state.status === 'resolved') return 'completed';
+    if (this.state.status === 'rejected') return 'failed';
+    return 'pending';
   }
 
   /**
    * Get the underlying Action (if available)
    */
   async getAction(): Promise<Action | null> {
-    if (this.action) return this.action
-    if (!this.provider) return null
-    return this.provider.getAction(this.actionId)
+    if (this.action) return this.action;
+    if (!this.provider) return null;
+    return this.provider.getAction(this.actionId);
   }
 
   /**
    * Get the result with full metadata
    */
   async getResult(): Promise<DurablePromiseResult<T>> {
-    const value = await this
-    const action = await this.getAction()
+    const value = await this;
+    const action = await this.getAction();
 
     return {
       value,
       action: action!,
       duration: Date.now() - this.startTime,
-    }
+    };
   }
 
   /**
@@ -486,14 +479,14 @@ export class DurablePromise<T> implements PromiseLike<T> {
    */
   async cancel(): Promise<void> {
     if (this.state.status !== 'pending') {
-      throw new Error('Cannot cancel a resolved or rejected promise')
+      throw new Error('Cannot cancel a resolved or rejected promise');
     }
 
     if (this.provider) {
-      await this.provider.cancelAction(this.actionId)
+      await this.provider.cancelAction(this.actionId);
     }
 
-    this.reject(new Error('Promise cancelled'))
+    this.reject(new Error('Promise cancelled'));
   }
 
   /**
@@ -501,17 +494,17 @@ export class DurablePromise<T> implements PromiseLike<T> {
    */
   async retry(): Promise<this> {
     if (this.state.status !== 'rejected') {
-      throw new Error('Can only retry failed promises')
+      throw new Error('Can only retry failed promises');
     }
 
     if (this.provider) {
-      await this.provider.retryAction(this.actionId)
+      await this.provider.retryAction(this.actionId);
     }
 
     // Re-execute
-    this.state.status = 'pending'
-    await this.execute()
-    return this
+    this.state.status = 'pending';
+    await this.execute();
+    return this;
   }
 }
 
@@ -524,7 +517,7 @@ export function isDurablePromise(value: unknown): value is DurablePromise<unknow
     value !== null &&
     DURABLE_PROMISE_SYMBOL in value &&
     (value as Record<symbol, unknown>)[DURABLE_PROMISE_SYMBOL] === true
-  )
+  );
 }
 
 /**
@@ -539,27 +532,27 @@ export function durable<T>(
     method,
     executor,
     ...options,
-  })
+  });
 }
 
 // =============================================================================
 // Batch Scheduler Singleton
 // =============================================================================
 
-let batchScheduler: BatchScheduler | null = null
+let batchScheduler: BatchScheduler | null = null;
 
 /**
  * Get the global batch scheduler
  */
 export function getBatchScheduler(): BatchScheduler | null {
-  return batchScheduler
+  return batchScheduler;
 }
 
 /**
  * Set the global batch scheduler
  */
 export function setBatchScheduler(scheduler: BatchScheduler | null): void {
-  batchScheduler = scheduler
+  batchScheduler = scheduler;
 }
 
 // =============================================================================
@@ -572,11 +565,11 @@ export function setBatchScheduler(scheduler: BatchScheduler | null): void {
  */
 export interface BatchScheduler {
   /** Add a promise to the batch queue */
-  enqueue(promise: DurablePromise<unknown>): void
+  enqueue(promise: DurablePromise<unknown>): void;
 
   /** Flush all pending batches */
-  flush(): Promise<void>
+  flush(): Promise<void>;
 
   /** Get count of pending promises */
-  readonly pending: number
+  readonly pending: number;
 }

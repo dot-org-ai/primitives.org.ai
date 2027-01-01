@@ -7,9 +7,7 @@ const inter = Inter({
   subsets: ['latin'],
 });
 
-const baseUrl = process.env.NEXT_PUBLIC_BASE_URL
-  ? new URL(process.env.NEXT_PUBLIC_BASE_URL)
-  : new URL('https://primitives.org.ai');
+const baseUrl = process.env.NEXT_PUBLIC_BASE_URL ? new URL(process.env.NEXT_PUBLIC_BASE_URL) : new URL('https://primitives.org.ai');
 
 export const metadata: Metadata = {
   metadataBase: baseUrl,
@@ -17,7 +15,8 @@ export const metadata: Metadata = {
     default: 'Primitives.org.ai',
     template: '%s | Primitives.org.ai',
   },
-  description: 'The fundamental abstractions for building AI-native software. Functions, Databases, Workflows, Agents, Products, Services, and Businesses.',
+  description:
+    'The fundamental abstractions for building AI-native software. Functions, Databases, Workflows, Agents, Products, Services, and Businesses.',
   keywords: ['AI', 'primitives', 'functions', 'agents', 'workflows', 'AI-native', 'business-as-code', 'services-as-software'],
   authors: [{ name: 'Primitives.org.ai' }],
   creator: 'Primitives.org.ai',
@@ -58,8 +57,8 @@ export const metadata: Metadata = {
 
 export default function Layout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={inter.className} suppressHydrationWarning>
-      <body className="flex flex-col min-h-screen">
+    <html lang='en' className={inter.className} suppressHydrationWarning>
+      <body className='flex flex-col min-h-screen'>
         <RootProvider>{children}</RootProvider>
       </body>
     </html>

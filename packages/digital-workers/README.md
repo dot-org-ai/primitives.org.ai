@@ -8,16 +8,17 @@ Abstract interface for organizing digital work, independent of whether AI or hum
 
 ### Why This Abstraction Matters
 
-When building AI-powered systems, you face a fundamental question: *who should do this task?* Sometimes it's an AI agent operating autonomously. Sometimes it requires human judgment. Often it's a mix of both.
+When building AI-powered systems, you face a fundamental question: _who should do this task?_ Sometimes it's an AI agent operating autonomously. Sometimes it requires human judgment. Often it's a mix of both.
 
 `digital-workers` lets you define work in terms of **what** needs to happen, not **who** does it:
 
 ```typescript
 // This workflow doesn't care if alice is an AI agent or a human
-await worker$.approve('Deploy v2.0 to production', alice, { via: 'slack' })
+await worker$.approve('Deploy v2.0 to production', alice, { via: 'slack' });
 ```
 
 The same Worker interface works whether `alice` is:
+
 - A human product manager who gets a Slack notification
 - An AI agent that evaluates deployment criteria autonomously
 - A supervised AI that escalates to humans for high-risk decisions
@@ -70,7 +71,7 @@ A **Worker** is the unified interface for any entity that can perform work—whe
 A **Worker** is the common interface for both AI agents and humans:
 
 ```typescript
-import type { Worker } from 'digital-workers'
+import type { Worker } from 'digital-workers';
 
 const alice: Worker = {
   id: 'user_alice',
@@ -82,7 +83,7 @@ const alice: Worker = {
     slack: { workspace: 'acme', user: 'U123' },
     phone: '+1-555-1234',
   },
-}
+};
 
 const codeReviewer: Worker = {
   id: 'agent_reviewer',
@@ -93,7 +94,7 @@ const codeReviewer: Worker = {
     api: { endpoint: 'https://api.internal/reviewer', auth: 'bearer' },
     webhook: { url: 'https://hooks.internal/reviewer' },
   },
-}
+};
 ```
 
 ### Contacts
@@ -101,10 +102,10 @@ const codeReviewer: Worker = {
 Workers have **contacts** that define how they can be reached:
 
 ```typescript
-import type { Contacts } from 'digital-workers'
+import type { Contacts } from 'digital-workers';
 
 const contacts: Contacts = {
-  email: 'team@company.com',                    // Simple string
+  email: 'team@company.com', // Simple string
   slack: { workspace: 'acme', channel: '#eng' }, // Config object
   phone: { number: '+1-555-0000', voice: 'en-US' },
   sms: '+1-555-0001',
@@ -114,7 +115,7 @@ const contacts: Contacts = {
   web: { url: 'https://dashboard.company.com', pushEnabled: true },
   api: { endpoint: 'https://api.company.com', auth: 'bearer' },
   webhook: { url: 'https://hooks.company.com/events' },
-}
+};
 ```
 
 ### Team
@@ -122,7 +123,7 @@ const contacts: Contacts = {
 **Teams** group workers with shared contacts:
 
 ```typescript
-import { Team } from 'digital-workers'
+import { Team } from 'digital-workers';
 
 const engineering = Team({
   id: 'team_eng',
@@ -133,7 +134,7 @@ const engineering = Team({
     email: 'eng@company.com',
   },
   lead: alice,
-})
+});
 ```
 
 ## Worker Actions
@@ -143,29 +144,25 @@ Worker actions are durable workflow actions with Actor/Object semantics that int
 ### Using with Workflows (Recommended)
 
 ```typescript
-import { Workflow } from 'ai-workflows'
-import { registerWorkerActions, withWorkers } from 'digital-workers'
+import { Workflow } from 'ai-workflows';
+import { registerWorkerActions, withWorkers } from 'digital-workers';
 
-const workflow = Workflow($ => {
-  registerWorkerActions($)
-  const worker$ = withWorkers($)
+const workflow = Workflow(($) => {
+  registerWorkerActions($);
+  const worker$ = withWorkers($);
 
   $.on.Expense.submitted(async (expense) => {
     // Notify finance team
-    await worker$.notify(finance, `New expense: ${expense.amount}`)
+    await worker$.notify(finance, `New expense: ${expense.amount}`);
 
     // Request approval from manager
-    const approval = await worker$.approve(
-      `Expense: $${expense.amount} for ${expense.description}`,
-      manager,
-      { via: 'slack' }
-    )
+    const approval = await worker$.approve(`Expense: $${expense.amount} for ${expense.description}`, manager, { via: 'slack' });
 
     if (approval.approved) {
-      await worker$.notify(expense.submitter, 'Your expense was approved!')
+      await worker$.notify(expense.submitter, 'Your expense was approved!');
     }
-  })
-})
+  });
+});
 ```
 
 ### Direct Workflow Integration
@@ -190,40 +187,32 @@ await $.send('Worker.notified', { ... })
 
 ```typescript
 await worker$.notify(target, 'Message content', {
-  via: 'slack',           // Channel to use
-  priority: 'urgent',     // 'low' | 'normal' | 'high' | 'urgent'
-})
+  via: 'slack', // Channel to use
+  priority: 'urgent', // 'low' | 'normal' | 'high' | 'urgent'
+});
 ```
 
 #### ask - Request information
 
 ```typescript
-const result = await worker$.ask<Priority>(
-  target,
-  'What priority should this be?',
-  {
-    via: 'slack',
-    schema: { priority: 'low | normal | high' },
-  }
-)
-console.log(result.answer) // { priority: 'high' }
+const result = await worker$.ask<Priority>(target, 'What priority should this be?', {
+  via: 'slack',
+  schema: { priority: 'low | normal | high' },
+});
+console.log(result.answer); // { priority: 'high' }
 ```
 
 #### approve - Request approval
 
 ```typescript
-const result = await worker$.approve(
-  'Deploy v2.0 to production',
-  manager,
-  {
-    via: 'slack',
-    context: { version: '2.0', environment: 'production' },
-    timeout: 3600000, // 1 hour
-  }
-)
+const result = await worker$.approve('Deploy v2.0 to production', manager, {
+  via: 'slack',
+  context: { version: '2.0', environment: 'production' },
+  timeout: 3600000, // 1 hour
+});
 
 if (result.approved) {
-  console.log(`Approved by ${result.approvedBy?.name}`)
+  console.log(`Approved by ${result.approvedBy?.name}`);
 }
 ```
 
@@ -234,11 +223,11 @@ const result = await worker$.decide({
   options: ['React', 'Vue', 'Svelte'],
   context: 'Choosing a frontend framework for our new project',
   criteria: ['DX', 'Performance', 'Ecosystem'],
-})
+});
 
-console.log(result.choice)     // 'React'
-console.log(result.reasoning)  // 'React offers the best ecosystem...'
-console.log(result.confidence) // 0.85
+console.log(result.choice); // 'React'
+console.log(result.reasoning); // 'React offers the best ecosystem...'
+console.log(result.confidence); // 0.85
 ```
 
 ## Standalone Functions
@@ -272,48 +261,46 @@ await decide.prioritize(['Task 1', 'Task 2', 'Task 3'])
 ### Role Definition
 
 ```typescript
-import { Role } from 'digital-workers'
+import { Role } from 'digital-workers';
 
 const engineer = Role({
   name: 'Software Engineer',
   description: 'Builds and maintains software',
   responsibilities: ['Write code', 'Review PRs', 'Fix bugs'],
   skills: ['TypeScript', 'React', 'Node.js'],
-})
+});
 ```
 
 ### Goals & KPIs
 
 ```typescript
-import { Goals, kpis, okrs } from 'digital-workers'
+import { Goals, kpis, okrs } from 'digital-workers';
 
 const teamGoals = Goals({
   shortTerm: ['Ship v2.0', 'Reduce tech debt'],
   longTerm: ['100% test coverage'],
-  metrics: [
-    { name: 'Velocity', current: 42, target: 50, unit: 'points' },
-  ],
-})
+  metrics: [{ name: 'Velocity', current: 42, target: 50, unit: 'points' }],
+});
 ```
 
 ### Content Generation
 
 ```typescript
-import { generate } from 'digital-workers'
+import { generate } from 'digital-workers';
 
 const result = await generate('Write a product description', {
   type: 'text',
   instructions: 'Keep it under 100 words',
-})
+});
 ```
 
 ### Type Validation
 
 ```typescript
-import { is } from 'digital-workers'
+import { is } from 'digital-workers';
 
-const result = await is('hello@example.com', 'email')
-console.log(result.valid) // true
+const result = await is('hello@example.com', 'email');
+console.log(result.valid); // true
 ```
 
 ## Type Reference

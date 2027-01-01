@@ -9,118 +9,114 @@
  * but can also be run manually for verification.
  */
 
-import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const __dirname = dirname(fileURLToPath(import.meta.url))
-const rootDir = join(__dirname, '..')
-const packagesDir = join(rootDir, 'packages')
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const rootDir = join(__dirname, '..');
+const packagesDir = join(rootDir, 'packages');
 
 interface PackageJson {
-  name: string
-  version: string
-  dependencies?: Record<string, string>
-  devDependencies?: Record<string, string>
-  peerDependencies?: Record<string, string>
+  name: string;
+  version: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
 }
 
 function getPackages(): string[] {
-  return readdirSync(packagesDir).filter(name => {
-    const pkgPath = join(packagesDir, name)
-    return statSync(pkgPath).isDirectory() &&
-           statSync(join(pkgPath, 'package.json')).isFile()
-  })
+  return readdirSync(packagesDir).filter((name) => {
+    const pkgPath = join(packagesDir, name);
+    return statSync(pkgPath).isDirectory() && statSync(join(pkgPath, 'package.json')).isFile();
+  });
 }
 
 function readPackageJson(pkgDir: string): PackageJson {
-  const pkgJsonPath = join(pkgDir, 'package.json')
-  return JSON.parse(readFileSync(pkgJsonPath, 'utf-8'))
+  const pkgJsonPath = join(pkgDir, 'package.json');
+  return JSON.parse(readFileSync(pkgJsonPath, 'utf-8'));
 }
 
 function writePackageJson(pkgDir: string, pkg: PackageJson): void {
-  const pkgJsonPath = join(pkgDir, 'package.json')
-  writeFileSync(pkgJsonPath, JSON.stringify(pkg, null, 2) + '\n')
+  const pkgJsonPath = join(pkgDir, 'package.json');
+  writeFileSync(pkgJsonPath, JSON.stringify(pkg, null, 2) + '\n');
 }
 
-function replaceWorkspaceProtocol(
-  deps: Record<string, string> | undefined,
-  versionMap: Map<string, string>
-): Record<string, string> | undefined {
-  if (!deps) return deps
+function replaceWorkspaceProtocol(deps: Record<string, string> | undefined, versionMap: Map<string, string>): Record<string, string> | undefined {
+  if (!deps) return deps;
 
-  const result: Record<string, string> = {}
+  const result: Record<string, string> = {};
   for (const [name, version] of Object.entries(deps)) {
     if (version.startsWith('workspace:')) {
-      const actualVersion = versionMap.get(name)
+      const actualVersion = versionMap.get(name);
       if (!actualVersion) {
-        throw new Error(`Could not find version for workspace dependency: ${name}`)
+        throw new Error(`Could not find version for workspace dependency: ${name}`);
       }
       // workspace:* -> actual version, workspace:^ -> ^version
-      const prefix = version.replace('workspace:', '').replace('*', '')
-      result[name] = prefix + actualVersion
+      const prefix = version.replace('workspace:', '').replace('*', '');
+      result[name] = prefix + actualVersion;
     } else {
-      result[name] = version
+      result[name] = version;
     }
   }
-  return result
+  return result;
 }
 
 function main() {
-  console.log('Preparing packages for publish...\n')
+  console.log('Preparing packages for publish...\n');
 
-  const packages = getPackages()
-  const versionMap = new Map<string, string>()
+  const packages = getPackages();
+  const versionMap = new Map<string, string>();
 
   // First pass: collect all package versions
   for (const pkgName of packages) {
-    const pkgDir = join(packagesDir, pkgName)
-    const pkg = readPackageJson(pkgDir)
-    versionMap.set(pkg.name, pkg.version)
-    console.log(`Found: ${pkg.name}@${pkg.version}`)
+    const pkgDir = join(packagesDir, pkgName);
+    const pkg = readPackageJson(pkgDir);
+    versionMap.set(pkg.name, pkg.version);
+    console.log(`Found: ${pkg.name}@${pkg.version}`);
   }
 
-  console.log('\nReplacing workspace:* dependencies...\n')
+  console.log('\nReplacing workspace:* dependencies...\n');
 
   // Second pass: replace workspace:* with actual versions
   for (const pkgName of packages) {
-    const pkgDir = join(packagesDir, pkgName)
-    const pkg = readPackageJson(pkgDir)
+    const pkgDir = join(packagesDir, pkgName);
+    const pkg = readPackageJson(pkgDir);
 
-    let modified = false
+    let modified = false;
 
-    const newDeps = replaceWorkspaceProtocol(pkg.dependencies, versionMap)
+    const newDeps = replaceWorkspaceProtocol(pkg.dependencies, versionMap);
     if (JSON.stringify(newDeps) !== JSON.stringify(pkg.dependencies)) {
-      pkg.dependencies = newDeps
-      modified = true
+      pkg.dependencies = newDeps;
+      modified = true;
     }
 
-    const newDevDeps = replaceWorkspaceProtocol(pkg.devDependencies, versionMap)
+    const newDevDeps = replaceWorkspaceProtocol(pkg.devDependencies, versionMap);
     if (JSON.stringify(newDevDeps) !== JSON.stringify(pkg.devDependencies)) {
-      pkg.devDependencies = newDevDeps
-      modified = true
+      pkg.devDependencies = newDevDeps;
+      modified = true;
     }
 
-    const newPeerDeps = replaceWorkspaceProtocol(pkg.peerDependencies, versionMap)
+    const newPeerDeps = replaceWorkspaceProtocol(pkg.peerDependencies, versionMap);
     if (JSON.stringify(newPeerDeps) !== JSON.stringify(pkg.peerDependencies)) {
-      pkg.peerDependencies = newPeerDeps
-      modified = true
+      pkg.peerDependencies = newPeerDeps;
+      modified = true;
     }
 
     if (modified) {
-      writePackageJson(pkgDir, pkg)
-      console.log(`Updated: ${pkg.name}`)
+      writePackageJson(pkgDir, pkg);
+      console.log(`Updated: ${pkg.name}`);
       if (pkg.dependencies) {
         for (const [dep, ver] of Object.entries(pkg.dependencies)) {
           if (versionMap.has(dep)) {
-            console.log(`  - ${dep}: ${ver}`)
+            console.log(`  - ${dep}: ${ver}`);
           }
         }
       }
     }
   }
 
-  console.log('\nDone!')
+  console.log('\nDone!');
 }
 
-main()
+main();

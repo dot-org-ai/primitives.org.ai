@@ -51,31 +51,31 @@
 // Core Types - Always exported directly
 // =============================================================================
 
-export * from '@/core/index'
+export * from '@/core/index';
 
 // =============================================================================
 // Organizational Types
 // =============================================================================
 
-export * from '@/org/index'
+export * from '@/org/index';
 
 // =============================================================================
 // Application Types
 // =============================================================================
 
-export * from '@/app/index'
+export * from '@/app/index';
 
 // =============================================================================
 // Business Types
 // =============================================================================
 
-export * from '@/business/index'
+export * from '@/business/index';
 
 // =============================================================================
 // Product Types
 // =============================================================================
 
-export * from '@/product/index'
+export * from '@/product/index';
 
 // =============================================================================
 // Service Types
@@ -106,19 +106,19 @@ export type {
   // Resources
   ServiceResource,
   SaaSResource,
-} from '@/service/index'
+} from '@/service/index';
 
 // =============================================================================
 // Site Types
 // =============================================================================
 
-export * from '@/site/index'
+export * from '@/site/index';
 
 // =============================================================================
 // Tool Types (CRM, Payments)
 // =============================================================================
 
-export * from '@/tool/index'
+export * from '@/tool/index';
 
 // =============================================================================
 // Domain-Specific Types - Available via submodule imports
@@ -138,19 +138,19 @@ export * from '@/tool/index'
 // import type { Metric, Dashboard } from 'primitives.org.ai/analytics'
 
 // Re-export Proxy interfaces for unified access
-export type { FinanceProxy } from '@/finance/index'
-export type { HRProxy } from '@/hr/index'
-export type { SalesProxy } from '@/sales/index'
-export type { OpsProxy } from '@/ops/index'
-export type { LegalProxy } from '@/legal/index'
-export type { MarketingProxy } from '@/marketing/index'
-export type { SupportProxy } from '@/support/index'
-export type { AuthProxy } from '@/auth/index'
-export type { CollabProxy } from '@/collab/index'
-export type { AnalyticsProxy } from '@/analytics/index'
-export type { EquityProxy } from '@/equity/index'
-export type { EngineeringProxy } from '@/engineering/index'
-export type { GovernanceProxy } from '@/governance/index'
+export type { FinanceProxy } from '@/finance/index';
+export type { HRProxy } from '@/hr/index';
+export type { SalesProxy } from '@/sales/index';
+export type { OpsProxy } from '@/ops/index';
+export type { LegalProxy } from '@/legal/index';
+export type { MarketingProxy } from '@/marketing/index';
+export type { SupportProxy } from '@/support/index';
+export type { AuthProxy } from '@/auth/index';
+export type { CollabProxy } from '@/collab/index';
+export type { AnalyticsProxy } from '@/analytics/index';
+export type { EquityProxy } from '@/equity/index';
+export type { EngineeringProxy } from '@/engineering/index';
+export type { GovernanceProxy } from '@/governance/index';
 
 // =============================================================================
 // Version
@@ -159,7 +159,7 @@ export type { GovernanceProxy } from '@/governance/index'
 /**
  * Package version
  */
-export const VERSION = '0.1.0'
+export const VERSION = '0.1.0';
 
 // =============================================================================
 // Type Utilities
@@ -178,7 +178,7 @@ export const VERSION = '0.1.0'
  * ```
  */
 export function createResource<T>(implementation: T): T {
-  return implementation
+  return implementation;
 }
 
 /**
@@ -192,10 +192,8 @@ export function createResource<T>(implementation: T): T {
  * })
  * ```
  */
-export function defineAction<TInput, TOutput>(
-  handler: (input: TInput) => Promise<TOutput>
-): (input: TInput) => Promise<TOutput> {
-  return handler
+export function defineAction<TInput, TOutput>(handler: (input: TInput) => Promise<TOutput>): (input: TInput) => Promise<TOutput> {
+  return handler;
 }
 
 /**
@@ -213,5 +211,5 @@ export function defineAction<TInput, TOutput>(
 export function defineEventHandler<TEvent, TProxy = unknown>(
   handler: (event: TEvent, context: import('@/core/rpc').ExecutionContext<TProxy>) => void | Promise<void>
 ): (event: TEvent, context: import('@/core/rpc').ExecutionContext<TProxy>) => void | Promise<void> {
-  return handler
+  return handler;
 }

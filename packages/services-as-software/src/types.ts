@@ -2,73 +2,66 @@
  * Core types for services-as-software
  */
 
-import type { AIFunctionDefinition, JSONSchema as AIJSONSchema } from 'ai-functions'
+import type { AIFunctionDefinition, JSONSchema as AIJSONSchema } from 'ai-functions';
 
 // Re-export JSONSchema for use in this package
-export type JSONSchema = AIJSONSchema
+export type JSONSchema = AIJSONSchema;
 
 // Use Promise for RPC interface definitions
-type RpcPromise<T> = Promise<T>
+type RpcPromise<T> = Promise<T>;
 
 /**
  * Pricing models for services
  */
-export type PricingModel =
-  | 'free'
-  | 'fixed'
-  | 'per-use'
-  | 'subscription'
-  | 'tiered'
-  | 'usage-based'
-  | 'custom'
+export type PricingModel = 'free' | 'fixed' | 'per-use' | 'subscription' | 'tiered' | 'usage-based' | 'custom';
 
 /**
  * Billing intervals for subscriptions
  */
-export type BillingInterval = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom'
+export type BillingInterval = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 
 /**
  * Service status
  */
-export type ServiceStatus = 'active' | 'inactive' | 'deprecated' | 'beta' | 'alpha'
+export type ServiceStatus = 'active' | 'inactive' | 'deprecated' | 'beta' | 'alpha';
 
 /**
  * Order status
  */
-export type OrderStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'
+export type OrderStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled';
 
 /**
  * Subscription status
  */
-export type SubscriptionStatus = 'active' | 'paused' | 'cancelled' | 'expired' | 'pending'
+export type SubscriptionStatus = 'active' | 'paused' | 'cancelled' | 'expired' | 'pending';
 
 /**
  * Currency code (ISO 4217)
  */
-export type Currency = 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY' | string
+export type Currency = 'USD' | 'EUR' | 'GBP' | 'JPY' | 'CNY' | string;
 
 /**
  * Pricing configuration
  */
 export interface PricingConfig {
   /** Pricing model type */
-  model: PricingModel
+  model: PricingModel;
   /** Base price (for fixed or subscription) */
-  basePrice?: number
+  basePrice?: number;
   /** Currency code */
-  currency?: Currency
+  currency?: Currency;
   /** Price per unit (for per-use or usage-based) */
-  pricePerUnit?: number
+  pricePerUnit?: number;
   /** Billing interval (for subscriptions) */
-  interval?: BillingInterval
+  interval?: BillingInterval;
   /** Usage tiers (for tiered pricing) */
-  tiers?: PricingTier[]
+  tiers?: PricingTier[];
   /** Free tier limits */
   freeTier?: {
-    requests?: number
-    units?: number
-    resetInterval?: BillingInterval
-  }
+    requests?: number;
+    units?: number;
+    resetInterval?: BillingInterval;
+  };
 }
 
 /**
@@ -76,13 +69,13 @@ export interface PricingConfig {
  */
 export interface PricingTier {
   /** Starting quantity for this tier */
-  from: number
+  from: number;
   /** Ending quantity (exclusive) - undefined means no upper limit */
-  to?: number
+  to?: number;
   /** Price per unit in this tier */
-  pricePerUnit: number
+  pricePerUnit: number;
   /** Fixed price for this tier */
-  fixedPrice?: number
+  fixedPrice?: number;
 }
 
 /**
@@ -90,28 +83,28 @@ export interface PricingTier {
  */
 export interface EndpointDefinition<TInput = unknown, TOutput = unknown> {
   /** Endpoint name */
-  name: string
+  name: string;
   /** Description of what this endpoint does */
-  description?: string
+  description?: string;
   /** HTTP method (for REST endpoints) */
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
   /** Path pattern (e.g., '/users/:id') */
-  path?: string
+  path?: string;
   /** Input schema */
-  input?: JSONSchema
+  input?: JSONSchema;
   /** Output schema */
-  output?: JSONSchema
+  output?: JSONSchema;
   /** Handler function */
-  handler: (input: TInput, context?: ServiceContext) => TOutput | Promise<TOutput>
+  handler: (input: TInput, context?: ServiceContext) => TOutput | Promise<TOutput>;
   /** Pricing specific to this endpoint */
-  pricing?: PricingConfig
+  pricing?: PricingConfig;
   /** Rate limiting */
   rateLimit?: {
-    requests: number
-    window: number // milliseconds
-  }
+    requests: number;
+    window: number; // milliseconds
+  };
   /** Whether authentication is required */
-  requiresAuth?: boolean
+  requiresAuth?: boolean;
 }
 
 /**
@@ -119,17 +112,17 @@ export interface EndpointDefinition<TInput = unknown, TOutput = unknown> {
  */
 export interface ServiceContext {
   /** Customer/user ID */
-  customerId?: string
+  customerId?: string;
   /** Subscription ID */
-  subscriptionId?: string
+  subscriptionId?: string;
   /** Request ID for tracing */
-  requestId: string
+  requestId: string;
   /** Request metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
   /** Entitlements for this customer */
-  entitlements: string[]
+  entitlements: string[];
   /** Usage tracking */
-  usage?: UsageTracker
+  usage?: UsageTracker;
 }
 
 /**
@@ -137,9 +130,9 @@ export interface ServiceContext {
  */
 export interface UsageTracker {
   /** Track a usage event */
-  track(event: UsageEvent): Promise<void>
+  track(event: UsageEvent): Promise<void>;
   /** Get current usage for a customer */
-  get(customerId: string, period?: { start: Date; end: Date }): Promise<Usage>
+  get(customerId: string, period?: { start: Date; end: Date }): Promise<Usage>;
 }
 
 /**
@@ -147,15 +140,15 @@ export interface UsageTracker {
  */
 export interface UsageEvent {
   /** Customer ID */
-  customerId: string
+  customerId: string;
   /** Endpoint or resource that was used */
-  resource: string
+  resource: string;
   /** Quantity used */
-  quantity: number
+  quantity: number;
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
   /** Timestamp */
-  timestamp?: Date
+  timestamp?: Date;
 }
 
 /**
@@ -163,15 +156,15 @@ export interface UsageEvent {
  */
 export interface Usage {
   /** Customer ID */
-  customerId: string
+  customerId: string;
   /** Usage by resource */
-  byResource: Record<string, number>
+  byResource: Record<string, number>;
   /** Total usage */
-  total: number
+  total: number;
   /** Period start */
-  periodStart: Date
+  periodStart: Date;
   /** Period end */
-  periodEnd: Date
+  periodEnd: Date;
 }
 
 /**
@@ -179,31 +172,31 @@ export interface Usage {
  */
 export interface ServiceDefinition {
   /** Service name */
-  name: string
+  name: string;
   /** Service version */
-  version: string
+  version: string;
   /** Description */
-  description?: string
+  description?: string;
   /** Service status */
-  status?: ServiceStatus
+  status?: ServiceStatus;
   /** Service endpoints */
-  endpoints: EndpointDefinition[]
+  endpoints: EndpointDefinition[];
   /** Default pricing configuration */
-  pricing?: PricingConfig
+  pricing?: PricingConfig;
   /** Service-level functions (AI tools) */
-  functions?: AIFunctionDefinition[]
+  functions?: AIFunctionDefinition[];
   /** Event handlers */
-  events?: Record<string, EventHandler>
+  events?: Record<string, EventHandler>;
   /** Scheduled tasks */
-  scheduled?: ScheduledTask[]
+  scheduled?: ScheduledTask[];
   /** Subscription plans */
-  plans?: SubscriptionPlan[]
+  plans?: SubscriptionPlan[];
   /** Entitlement definitions */
-  entitlements?: EntitlementDefinition[]
+  entitlements?: EntitlementDefinition[];
   /** KPI definitions */
-  kpis?: KPIDefinition[]
+  kpis?: KPIDefinition[];
   /** OKR definitions */
-  okrs?: OKRDefinition[]
+  okrs?: OKRDefinition[];
 }
 
 /**
@@ -211,13 +204,13 @@ export interface ServiceDefinition {
  */
 export interface EventHandler<TPayload = unknown> {
   /** Event name/pattern */
-  event: string
+  event: string;
   /** Handler function */
-  handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>
+  handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>;
   /** Whether to retry on failure */
-  retry?: boolean
+  retry?: boolean;
   /** Max retry attempts */
-  maxRetries?: number
+  maxRetries?: number;
 }
 
 /**
@@ -225,13 +218,13 @@ export interface EventHandler<TPayload = unknown> {
  */
 export interface ScheduledTask<TInput = unknown> {
   /** Task name */
-  name: string
+  name: string;
   /** Cron expression or interval */
-  schedule: string
+  schedule: string;
   /** Task handler */
-  handler: (input?: TInput, context?: ServiceContext) => void | Promise<void>
+  handler: (input?: TInput, context?: ServiceContext) => void | Promise<void>;
   /** Whether task is enabled */
-  enabled?: boolean
+  enabled?: boolean;
 }
 
 /**
@@ -239,21 +232,21 @@ export interface ScheduledTask<TInput = unknown> {
  */
 export interface SubscriptionPlan {
   /** Plan ID */
-  id: string
+  id: string;
   /** Plan name */
-  name: string
+  name: string;
   /** Description */
-  description?: string
+  description?: string;
   /** Pricing configuration */
-  pricing: PricingConfig
+  pricing: PricingConfig;
   /** Entitlements included */
-  entitlements: string[]
+  entitlements: string[];
   /** Features included */
-  features: string[]
+  features: string[];
   /** Usage limits */
-  limits?: Record<string, number>
+  limits?: Record<string, number>;
   /** Trial period (days) */
-  trialDays?: number
+  trialDays?: number;
 }
 
 /**
@@ -261,15 +254,15 @@ export interface SubscriptionPlan {
  */
 export interface EntitlementDefinition {
   /** Entitlement ID */
-  id: string
+  id: string;
   /** Human-readable name */
-  name: string
+  name: string;
   /** Description */
-  description?: string
+  description?: string;
   /** Resource type this entitlement grants access to */
-  resource?: string
+  resource?: string;
   /** Actions permitted */
-  actions?: string[]
+  actions?: string[];
 }
 
 /**
@@ -277,19 +270,19 @@ export interface EntitlementDefinition {
  */
 export interface KPIDefinition {
   /** KPI ID */
-  id: string
+  id: string;
   /** KPI name */
-  name: string
+  name: string;
   /** Description */
-  description?: string
+  description?: string;
   /** How to calculate this KPI */
-  calculate: () => Promise<number | string>
+  calculate: () => Promise<number | string>;
   /** Target value */
-  target?: number | string
+  target?: number | string;
   /** Unit of measurement */
-  unit?: string
+  unit?: string;
   /** Update frequency */
-  updateInterval?: BillingInterval
+  updateInterval?: BillingInterval;
 }
 
 /**
@@ -297,15 +290,15 @@ export interface KPIDefinition {
  */
 export interface OKRDefinition {
   /** OKR ID */
-  id: string
+  id: string;
   /** Objective statement */
-  objective: string
+  objective: string;
   /** Key results */
-  keyResults: KeyResult[]
+  keyResults: KeyResult[];
   /** Quarter or time period */
-  period?: string
+  period?: string;
   /** Owner */
-  owner?: string
+  owner?: string;
 }
 
 /**
@@ -313,15 +306,15 @@ export interface OKRDefinition {
  */
 export interface KeyResult {
   /** Key result description */
-  description: string
+  description: string;
   /** How to measure this result */
-  measure: () => Promise<number>
+  measure: () => Promise<number>;
   /** Target value */
-  target: number
+  target: number;
   /** Current value */
-  current?: number
+  current?: number;
   /** Unit of measurement */
-  unit?: string
+  unit?: string;
 }
 
 /**
@@ -329,25 +322,25 @@ export interface KeyResult {
  */
 export interface Order<TProduct = unknown> {
   /** Order ID */
-  id: string
+  id: string;
   /** Customer ID */
-  customerId: string
+  customerId: string;
   /** Product or service being ordered */
-  product: TProduct
+  product: TProduct;
   /** Quantity */
-  quantity: number
+  quantity: number;
   /** Total price */
-  total: number
+  total: number;
   /** Currency */
-  currency: Currency
+  currency: Currency;
   /** Order status */
-  status: OrderStatus
+  status: OrderStatus;
   /** Created timestamp */
-  createdAt: Date
+  createdAt: Date;
   /** Updated timestamp */
-  updatedAt: Date
+  updatedAt: Date;
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -355,21 +348,21 @@ export interface Order<TProduct = unknown> {
  */
 export interface Quote<TProduct = unknown> {
   /** Quote ID */
-  id: string
+  id: string;
   /** Customer ID */
-  customerId: string
+  customerId: string;
   /** Product or service being quoted */
-  product: TProduct
+  product: TProduct;
   /** Quantity */
-  quantity: number
+  quantity: number;
   /** Quoted price */
-  price: number
+  price: number;
   /** Currency */
-  currency: Currency
+  currency: Currency;
   /** Valid until */
-  expiresAt: Date
+  expiresAt: Date;
   /** Quote metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -377,23 +370,23 @@ export interface Quote<TProduct = unknown> {
  */
 export interface Subscription {
   /** Subscription ID */
-  id: string
+  id: string;
   /** Customer ID */
-  customerId: string
+  customerId: string;
   /** Plan ID */
-  planId: string
+  planId: string;
   /** Subscription status */
-  status: SubscriptionStatus
+  status: SubscriptionStatus;
   /** Current period start */
-  currentPeriodStart: Date
+  currentPeriodStart: Date;
   /** Current period end */
-  currentPeriodEnd: Date
+  currentPeriodEnd: Date;
   /** Cancel at period end */
-  cancelAtPeriodEnd?: boolean
+  cancelAtPeriodEnd?: boolean;
   /** Trial end date */
-  trialEnd?: Date
+  trialEnd?: Date;
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -401,19 +394,19 @@ export interface Subscription {
  */
 export interface Notification {
   /** Notification ID */
-  id: string
+  id: string;
   /** Recipient(s) */
-  to: string | string[]
+  to: string | string[];
   /** Subject */
-  subject: string
+  subject: string;
   /** Message body */
-  body: string
+  body: string;
   /** Channel (email, slack, sms, etc.) */
-  channel: string
+  channel: string;
   /** Priority */
-  priority?: 'low' | 'normal' | 'high' | 'urgent'
+  priority?: 'low' | 'normal' | 'high' | 'urgent';
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -421,40 +414,40 @@ export interface Notification {
  */
 export interface ServiceClient {
   /** Ask a question to the service */
-  ask(question: string, context?: unknown): RpcPromise<string>
+  ask(question: string, context?: unknown): RpcPromise<string>;
 
   /** Deliver results */
-  deliver(orderId: string, results: unknown): RpcPromise<void>
+  deliver(orderId: string, results: unknown): RpcPromise<void>;
 
   /** Execute a task */
-  do(action: string, input?: unknown): RpcPromise<unknown>
+  do(action: string, input?: unknown): RpcPromise<unknown>;
 
   /** Generate content */
-  generate(prompt: string, options?: unknown): RpcPromise<unknown>
+  generate(prompt: string, options?: unknown): RpcPromise<unknown>;
 
   /** Type checking/validation */
-  is(value: unknown, type: string | JSONSchema): RpcPromise<boolean>
+  is(value: unknown, type: string | JSONSchema): RpcPromise<boolean>;
 
   /** Send notification */
-  notify(notification: Notification): RpcPromise<void>
+  notify(notification: Notification): RpcPromise<void>;
 
   /** Place an order */
-  order<TProduct>(product: TProduct, quantity: number): RpcPromise<Order<TProduct>>
+  order<TProduct>(product: TProduct, quantity: number): RpcPromise<Order<TProduct>>;
 
   /** Request a quote */
-  quote<TProduct>(product: TProduct, quantity: number): RpcPromise<Quote<TProduct>>
+  quote<TProduct>(product: TProduct, quantity: number): RpcPromise<Quote<TProduct>>;
 
   /** Subscribe to a plan */
-  subscribe(planId: string): RpcPromise<Subscription>
+  subscribe(planId: string): RpcPromise<Subscription>;
 
   /** Get entitlements */
-  entitlements(): RpcPromise<string[]>
+  entitlements(): RpcPromise<string[]>;
 
   /** Get KPIs */
-  kpis(): RpcPromise<Record<string, number | string>>
+  kpis(): RpcPromise<Record<string, number | string>>;
 
   /** Get OKRs */
-  okrs(): RpcPromise<OKRDefinition[]>
+  okrs(): RpcPromise<OKRDefinition[]>;
 }
 
 /**
@@ -462,38 +455,25 @@ export interface ServiceClient {
  */
 export interface Service extends ServiceClient {
   /** Service definition */
-  definition: ServiceDefinition
+  definition: ServiceDefinition;
 
   /** Call an endpoint directly */
-  call<TInput, TOutput>(
-    endpoint: string,
-    input: TInput,
-    context?: ServiceContext
-  ): RpcPromise<TOutput>
+  call<TInput, TOutput>(endpoint: string, input: TInput, context?: ServiceContext): RpcPromise<TOutput>;
 
   /** Register an event handler */
-  on<TPayload>(
-    event: string,
-    handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>
-  ): void
+  on<TPayload>(event: string, handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>): void;
 
   /** Schedule a recurring task */
-  every(
-    schedule: string,
-    handler: (context?: ServiceContext) => void | Promise<void>
-  ): void
+  every(schedule: string, handler: (context?: ServiceContext) => void | Promise<void>): void;
 
   /** Add a queue processor */
-  queue<TJob>(
-    name: string,
-    handler: (job: TJob, context?: ServiceContext) => void | Promise<void>
-  ): void
+  queue<TJob>(name: string, handler: (job: TJob, context?: ServiceContext) => void | Promise<void>): void;
 
   /** Get service as RPC target */
-  asRPC(): unknown
+  asRPC(): unknown;
 
   /** Get service as API routes */
-  asAPI(): unknown
+  asAPI(): unknown;
 }
 
 /**
@@ -501,22 +481,22 @@ export interface Service extends ServiceClient {
  */
 export interface Provider {
   /** Provider name */
-  name: string
+  name: string;
 
   /** Base URL */
-  baseUrl: string
+  baseUrl: string;
 
   /** Authentication configuration */
   auth?: {
-    type: 'api-key' | 'oauth' | 'jwt' | 'basic'
-    credentials: Record<string, string>
-  }
+    type: 'api-key' | 'oauth' | 'jwt' | 'basic';
+    credentials: Record<string, string>;
+  };
 
   /** Available services */
-  services: string[]
+  services: string[];
 
   /** Get a service client */
-  service<T extends ServiceClient>(serviceName: string): T
+  service<T extends ServiceClient>(serviceName: string): T;
 }
 
 /**
@@ -524,20 +504,20 @@ export interface Provider {
  */
 export interface ClientConfig {
   /** Service URL or provider */
-  url?: string
+  url?: string;
 
   /** Provider instance */
-  provider?: Provider
+  provider?: Provider;
 
   /** Authentication */
   auth?: {
-    type: 'api-key' | 'oauth' | 'jwt' | 'basic'
-    credentials: Record<string, string>
-  }
+    type: 'api-key' | 'oauth' | 'jwt' | 'basic';
+    credentials: Record<string, string>;
+  };
 
   /** Custom headers */
-  headers?: Record<string, string>
+  headers?: Record<string, string>;
 
   /** Timeout (milliseconds) */
-  timeout?: number
+  timeout?: number;
 }

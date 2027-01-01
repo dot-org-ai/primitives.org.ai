@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Wiki
@@ -243,7 +243,7 @@ export const WikiPage: Noun = {
     'shared',
     'reverted',
   ],
-}
+};
 
 /**
  * WikiSpace entity
@@ -359,30 +359,10 @@ export const WikiSpace: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'configure',
-    'archive',
-    'restore',
-    'delete',
-    'invite',
-    'removeMember',
-    'setPermissions',
-    'export',
-  ],
+  actions: ['create', 'configure', 'archive', 'restore', 'delete', 'invite', 'removeMember', 'setPermissions', 'export'],
 
-  events: [
-    'created',
-    'configured',
-    'archived',
-    'restored',
-    'deleted',
-    'memberJoined',
-    'memberLeft',
-    'memberRemoved',
-    'exported',
-  ],
-}
+  events: ['created', 'configured', 'archived', 'restored', 'deleted', 'memberJoined', 'memberLeft', 'memberRemoved', 'exported'],
+};
 
 /**
  * WikiRevision entity
@@ -445,7 +425,7 @@ export const WikiRevision: Noun = {
   actions: ['view', 'restore', 'compare', 'revert', 'export'],
 
   events: ['created', 'viewed', 'restored', 'compared', 'reverted'],
-}
+};
 
 // =============================================================================
 // Knowledge Base
@@ -681,7 +661,7 @@ export const Article: Noun = {
     'translated',
     'reported',
   ],
-}
+};
 
 /**
  * KnowledgeBase entity
@@ -825,32 +805,10 @@ export const KnowledgeBase: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'configure',
-    'archive',
-    'restore',
-    'delete',
-    'addEditor',
-    'removeEditor',
-    'export',
-    'import',
-    'rebuildIndex',
-  ],
+  actions: ['create', 'configure', 'archive', 'restore', 'delete', 'addEditor', 'removeEditor', 'export', 'import', 'rebuildIndex'],
 
-  events: [
-    'created',
-    'configured',
-    'archived',
-    'restored',
-    'deleted',
-    'editorAdded',
-    'editorRemoved',
-    'exported',
-    'imported',
-    'indexRebuilt',
-  ],
-}
+  events: ['created', 'configured', 'archived', 'restored', 'deleted', 'editorAdded', 'editorRemoved', 'exported', 'imported', 'indexRebuilt'],
+};
 
 // =============================================================================
 // Glossary
@@ -956,30 +914,10 @@ export const Glossary: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'configure',
-    'addTerm',
-    'removeTerm',
-    'export',
-    'import',
-    'merge',
-    'archive',
-    'delete',
-  ],
+  actions: ['create', 'configure', 'addTerm', 'removeTerm', 'export', 'import', 'merge', 'archive', 'delete'],
 
-  events: [
-    'created',
-    'configured',
-    'termAdded',
-    'termRemoved',
-    'exported',
-    'imported',
-    'merged',
-    'archived',
-    'deleted',
-  ],
-}
+  events: ['created', 'configured', 'termAdded', 'termRemoved', 'exported', 'imported', 'merged', 'archived', 'deleted'],
+};
 
 /**
  * GlossaryTerm entity
@@ -1124,30 +1062,10 @@ export const GlossaryTerm: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'publish',
-    'unpublish',
-    'deprecate',
-    'delete',
-    'translate',
-    'link',
-    'unlink',
-  ],
+  actions: ['create', 'edit', 'publish', 'unpublish', 'deprecate', 'delete', 'translate', 'link', 'unlink'],
 
-  events: [
-    'created',
-    'edited',
-    'published',
-    'unpublished',
-    'deprecated',
-    'deleted',
-    'translated',
-    'linked',
-    'viewed',
-  ],
-}
+  events: ['created', 'edited', 'published', 'unpublished', 'deprecated', 'deleted', 'translated', 'linked', 'viewed'],
+};
 
 // =============================================================================
 // Search
@@ -1258,29 +1176,10 @@ export const SearchIndex: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'build',
-    'update',
-    'rebuild',
-    'optimize',
-    'clear',
-    'delete',
-    'search',
-    'suggest',
-  ],
+  actions: ['create', 'build', 'update', 'rebuild', 'optimize', 'clear', 'delete', 'search', 'suggest'],
 
-  events: [
-    'created',
-    'built',
-    'updated',
-    'rebuilt',
-    'optimized',
-    'cleared',
-    'deleted',
-    'searched',
-  ],
-}
+  events: ['created', 'built', 'updated', 'rebuilt', 'optimized', 'cleared', 'deleted', 'searched'],
+};
 
 // =============================================================================
 // Supporting Entities
@@ -1377,28 +1276,10 @@ export const Tag: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'merge',
-    'split',
-    'rename',
-    'link',
-    'unlink',
-  ],
+  actions: ['create', 'edit', 'delete', 'merge', 'split', 'rename', 'link', 'unlink'],
 
-  events: [
-    'created',
-    'edited',
-    'deleted',
-    'merged',
-    'split',
-    'renamed',
-    'applied',
-    'removed',
-  ],
-}
+  events: ['created', 'edited', 'deleted', 'merged', 'split', 'renamed', 'applied', 'removed'],
+};
 
 /**
  * Category entity
@@ -1485,26 +1366,10 @@ export const Category: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'edit',
-    'delete',
-    'move',
-    'merge',
-    'archive',
-    'restore',
-  ],
+  actions: ['create', 'edit', 'delete', 'move', 'merge', 'archive', 'restore'],
 
-  events: [
-    'created',
-    'edited',
-    'deleted',
-    'moved',
-    'merged',
-    'archived',
-    'restored',
-  ],
-}
+  events: ['created', 'edited', 'deleted', 'moved', 'merged', 'archived', 'restored'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1533,7 +1398,7 @@ export const KnowledgeEntities = {
   // Supporting
   Tag,
   Category,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1544,4 +1409,4 @@ export const KnowledgeCategories = {
   glossary: ['Glossary', 'GlossaryTerm'],
   search: ['SearchIndex'],
   organization: ['Tag', 'Category'],
-} as const
+} as const;

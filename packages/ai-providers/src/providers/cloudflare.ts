@@ -7,25 +7,25 @@
  * @packageDocumentation
  */
 
-import type { EmbeddingModel } from 'ai'
+import type { EmbeddingModel } from 'ai';
 
 /**
  * Default Cloudflare embedding model
  */
-export const DEFAULT_CF_EMBEDDING_MODEL = '@cf/baai/bge-m3'
+export const DEFAULT_CF_EMBEDDING_MODEL = '@cf/baai/bge-m3';
 
 /**
  * Cloudflare Workers AI configuration
  */
 export interface CloudflareConfig {
   /** Cloudflare Account ID */
-  accountId?: string
+  accountId?: string;
   /** Cloudflare API Token */
-  apiToken?: string
+  apiToken?: string;
   /** AI Gateway (optional) */
-  gateway?: string
+  gateway?: string;
   /** Base URL override */
-  baseUrl?: string
+  baseUrl?: string;
 }
 
 /**
@@ -35,71 +35,63 @@ function getCloudflareConfig(): CloudflareConfig {
   return {
     accountId: typeof process !== 'undefined' ? process.env?.CLOUDFLARE_ACCOUNT_ID : undefined,
     apiToken: typeof process !== 'undefined' ? process.env?.CLOUDFLARE_API_TOKEN : undefined,
-    gateway: typeof process !== 'undefined' ? process.env?.CLOUDFLARE_AI_GATEWAY : undefined
-  }
+    gateway: typeof process !== 'undefined' ? process.env?.CLOUDFLARE_AI_GATEWAY : undefined,
+  };
 }
 
 /**
  * Cloudflare embedding model implementation (AI SDK v5 compatible)
  */
 class CloudflareEmbeddingModel {
-  readonly specificationVersion = 'v2' as const
-  readonly modelId: string
-  readonly provider = 'cloudflare'
-  readonly maxEmbeddingsPerCall = 100
-  readonly supportsParallelCalls = true
+  readonly specificationVersion = 'v2' as const;
+  readonly modelId: string;
+  readonly provider = 'cloudflare';
+  readonly maxEmbeddingsPerCall = 100;
+  readonly supportsParallelCalls = true;
 
-  private config: CloudflareConfig
-  private ai?: Ai // Cloudflare AI binding (when running in Workers)
+  private config: CloudflareConfig;
+  private ai?: Ai; // Cloudflare AI binding (when running in Workers)
 
-  constructor(
-    modelId: string = DEFAULT_CF_EMBEDDING_MODEL,
-    config: CloudflareConfig = {},
-    ai?: Ai
-  ) {
-    this.modelId = modelId
-    this.config = { ...getCloudflareConfig(), ...config }
-    this.ai = ai
+  constructor(modelId: string = DEFAULT_CF_EMBEDDING_MODEL, config: CloudflareConfig = {}, ai?: Ai) {
+    this.modelId = modelId;
+    this.config = { ...getCloudflareConfig(), ...config };
+    this.ai = ai;
   }
 
-  async doEmbed(options: {
-    values: string[]
-    abortSignal?: AbortSignal
-    headers?: Record<string, string>
-  }): Promise<{
-    embeddings: number[][]
-    usage?: { tokens: number }
-    response?: { headers?: Record<string, string>; body?: unknown }
+  async doEmbed(options: { values: string[]; abortSignal?: AbortSignal; headers?: Record<string, string> }): Promise<{
+    embeddings: number[][];
+    usage?: { tokens: number };
+    response?: { headers?: Record<string, string>; body?: unknown };
   }> {
-    const { values, abortSignal, headers } = options
+    const { values, abortSignal, headers } = options;
 
     // If running in Cloudflare Workers with AI binding
     if (this.ai) {
-      return this.embedWithBinding(values)
+      return this.embedWithBinding(values);
     }
 
     // Otherwise use REST API
-    return this.embedWithRest(values, abortSignal, headers)
+    return this.embedWithRest(values, abortSignal, headers);
   }
 
   private async embedWithBinding(values: string[]): Promise<{
-    embeddings: number[][]
-    usage?: { tokens: number }
+    embeddings: number[][];
+    usage?: { tokens: number };
   }> {
-    const embeddings: number[][] = []
+    const embeddings: number[][] = [];
 
     // Cloudflare AI binding processes one at a time or in batches depending on model
     for (const text of values) {
-      const result = await this.ai!.run(this.modelId as BaseAiTextEmbeddingsModels, {
-        text
-      }) as { data?: number[][] }
+      const result = (await this.ai!.run(this.modelId as BaseAiTextEmbeddingsModels, {
+        text,
+      })) as { data?: number[][] };
 
       if (result.data && Array.isArray(result.data) && result.data[0]) {
-        embeddings.push(result.data[0])
+        embeddings.push(result.data[0]);
       }
     }
 
-    return { embeddings }
+    return { embeddings };
   }
 
   private async embedWithRest(
@@ -107,57 +99,56 @@ class CloudflareEmbeddingModel {
     abortSignal?: AbortSignal,
     headers?: Record<string, string>
   ): Promise<{
-    embeddings: number[][]
-    usage?: { tokens: number }
-    response?: { headers?: Record<string, string>; body?: unknown }
+    embeddings: number[][];
+    usage?: { tokens: number };
+    response?: { headers?: Record<string, string>; body?: unknown };
   }> {
-    const { accountId, apiToken, gateway, baseUrl } = this.config
+    const { accountId, apiToken, gateway, baseUrl } = this.config;
 
     if (!accountId || !apiToken) {
-      throw new Error(
-        'Cloudflare credentials required. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN environment variables.'
-      )
+      throw new Error('Cloudflare credentials required. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN environment variables.');
     }
 
-    const url = baseUrl ||
+    const url =
+      baseUrl ||
       (gateway
         ? `https://gateway.ai.cloudflare.com/v1/${accountId}/${gateway}/workers-ai/${this.modelId}`
-        : `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${this.modelId}`)
+        : `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${this.modelId}`);
 
-    const embeddings: number[][] = []
+    const embeddings: number[][] = [];
 
     // Process in batches (some models have limits)
     for (const text of values) {
       const response = await fetch(url, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${apiToken}`,
+          Authorization: `Bearer ${apiToken}`,
           'Content-Type': 'application/json',
-          ...headers
+          ...headers,
         },
         body: JSON.stringify({ text }),
-        signal: abortSignal
-      })
+        signal: abortSignal,
+      });
 
       if (!response.ok) {
-        const error = await response.text()
-        throw new Error(`Cloudflare AI error: ${response.status} ${error}`)
+        const error = await response.text();
+        throw new Error(`Cloudflare AI error: ${response.status} ${error}`);
       }
 
-      const result = await response.json() as {
-        success: boolean
-        result?: { data: number[][] }
-        errors?: Array<{ message: string }>
-      }
+      const result = (await response.json()) as {
+        success: boolean;
+        result?: { data: number[][] };
+        errors?: Array<{ message: string }>;
+      };
 
       if (!result.success || !result.result || !result.result.data[0]) {
-        throw new Error(`Cloudflare AI error: ${result.errors?.[0]?.message || 'Unknown error'}`)
+        throw new Error(`Cloudflare AI error: ${result.errors?.[0]?.message || 'Unknown error'}`);
       }
 
-      embeddings.push(result.result.data[0])
+      embeddings.push(result.result.data[0]);
     }
 
-    return { embeddings }
+    return { embeddings };
   }
 }
 
@@ -176,12 +167,8 @@ class CloudflareEmbeddingModel {
  * const model = cloudflareEmbedding('@cf/baai/bge-m3', {}, env.AI)
  * ```
  */
-export function cloudflareEmbedding(
-  modelId: string = DEFAULT_CF_EMBEDDING_MODEL,
-  config: CloudflareConfig = {},
-  ai?: Ai
-): EmbeddingModel<string> {
-  return new CloudflareEmbeddingModel(modelId, config, ai) as unknown as EmbeddingModel<string>
+export function cloudflareEmbedding(modelId: string = DEFAULT_CF_EMBEDDING_MODEL, config: CloudflareConfig = {}, ai?: Ai): EmbeddingModel<string> {
+  return new CloudflareEmbeddingModel(modelId, config, ai) as unknown as EmbeddingModel<string>;
 }
 
 /**
@@ -196,13 +183,13 @@ export const cloudflare = {
   /**
    * Alias for embedding
    */
-  textEmbeddingModel: cloudflareEmbedding
-}
+  textEmbeddingModel: cloudflareEmbedding,
+};
 
 // Type definitions for Cloudflare AI binding
 declare global {
   interface Ai {
-    run<T = unknown>(model: string, inputs: unknown): Promise<T>
+    run<T = unknown>(model: string, inputs: unknown): Promise<T>;
   }
 
   type BaseAiTextEmbeddingsModels =
@@ -210,7 +197,7 @@ declare global {
     | '@cf/baai/bge-base-en-v1.5'
     | '@cf/baai/bge-large-en-v1.5'
     | '@cf/baai/bge-m3'
-    | (string & {})
+    | (string & {});
 }
 
-export type { CloudflareEmbeddingModel }
+export type { CloudflareEmbeddingModel };

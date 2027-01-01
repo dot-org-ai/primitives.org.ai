@@ -13,7 +13,7 @@ import type {
   SubscriptionPlan,
   ServiceContext,
   JSONSchema,
-} from './types.js'
+} from './types.js';
 
 /**
  * Ask a question (helper for creating ask endpoints)
@@ -29,15 +29,10 @@ import type {
  * })
  * ```
  */
-export function ask(
-  handler: (question: string, context?: unknown, serviceContext?: ServiceContext) => Promise<string>
-) {
-  return async (
-    input: { question: string; context?: unknown },
-    serviceContext?: ServiceContext
-  ): Promise<string> => {
-    return handler(input.question, input.context, serviceContext)
-  }
+export function ask(handler: (question: string, context?: unknown, serviceContext?: ServiceContext) => Promise<string>) {
+  return async (input: { question: string; context?: unknown }, serviceContext?: ServiceContext): Promise<string> => {
+    return handler(input.question, input.context, serviceContext);
+  };
 }
 
 /**
@@ -54,15 +49,10 @@ export function ask(
  * })
  * ```
  */
-export function deliver(
-  handler: (orderId: string, results: unknown, context?: ServiceContext) => Promise<void>
-) {
-  return async (
-    input: { orderId: string; results: unknown },
-    context?: ServiceContext
-  ): Promise<void> => {
-    return handler(input.orderId, input.results, context)
-  }
+export function deliver(handler: (orderId: string, results: unknown, context?: ServiceContext) => Promise<void>) {
+  return async (input: { orderId: string; results: unknown }, context?: ServiceContext): Promise<void> => {
+    return handler(input.orderId, input.results, context);
+  };
 }
 
 /**
@@ -83,15 +73,10 @@ export function deliver(
  * })
  * ```
  */
-export function do_(
-  handler: (action: string, input?: unknown, context?: ServiceContext) => Promise<unknown>
-) {
-  return async (
-    input: { action: string; input?: unknown },
-    context?: ServiceContext
-  ): Promise<unknown> => {
-    return handler(input.action, input.input, context)
-  }
+export function do_(handler: (action: string, input?: unknown, context?: ServiceContext) => Promise<unknown>) {
+  return async (input: { action: string; input?: unknown }, context?: ServiceContext): Promise<unknown> => {
+    return handler(input.action, input.input, context);
+  };
 }
 
 /**
@@ -108,15 +93,10 @@ export function do_(
  * })
  * ```
  */
-export function generate(
-  handler: (prompt: string, options?: unknown, context?: ServiceContext) => Promise<unknown>
-) {
-  return async (
-    input: { prompt: string; options?: unknown },
-    context?: ServiceContext
-  ): Promise<unknown> => {
-    return handler(input.prompt, input.options, context)
-  }
+export function generate(handler: (prompt: string, options?: unknown, context?: ServiceContext) => Promise<unknown>) {
+  return async (input: { prompt: string; options?: unknown }, context?: ServiceContext): Promise<unknown> => {
+    return handler(input.prompt, input.options, context);
+  };
 }
 
 /**
@@ -133,15 +113,10 @@ export function generate(
  * })
  * ```
  */
-export function is(
-  handler: (value: unknown, type: string | JSONSchema, context?: ServiceContext) => Promise<boolean>
-) {
-  return async (
-    input: { value: unknown; type: string | JSONSchema },
-    context?: ServiceContext
-  ): Promise<boolean> => {
-    return handler(input.value, input.type, context)
-  }
+export function is(handler: (value: unknown, type: string | JSONSchema, context?: ServiceContext) => Promise<boolean>) {
+  return async (input: { value: unknown; type: string | JSONSchema }, context?: ServiceContext): Promise<boolean> => {
+    return handler(input.value, input.type, context);
+  };
 }
 
 /**
@@ -158,12 +133,10 @@ export function is(
  * })
  * ```
  */
-export function notify(
-  handler: (notification: Notification, context?: ServiceContext) => Promise<void>
-) {
+export function notify(handler: (notification: Notification, context?: ServiceContext) => Promise<void>) {
   return async (input: Notification, context?: ServiceContext): Promise<void> => {
-    return handler(input, context)
-  }
+    return handler(input, context);
+  };
 }
 
 /**
@@ -176,10 +149,8 @@ export function notify(
  * }))
  * ```
  */
-export function on<TPayload>(
-  handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>
-) {
-  return handler
+export function on<TPayload>(handler: (payload: TPayload, context?: ServiceContext) => void | Promise<void>) {
+  return handler;
 }
 
 /**
@@ -206,15 +177,10 @@ export function on<TPayload>(
  * })
  * ```
  */
-export function order<TProduct>(
-  handler: (product: TProduct, quantity: number, context?: ServiceContext) => Promise<Order<TProduct>>
-) {
-  return async (
-    input: { product: TProduct; quantity: number },
-    context?: ServiceContext
-  ): Promise<Order<TProduct>> => {
-    return handler(input.product, input.quantity, context)
-  }
+export function order<TProduct>(handler: (product: TProduct, quantity: number, context?: ServiceContext) => Promise<Order<TProduct>>) {
+  return async (input: { product: TProduct; quantity: number }, context?: ServiceContext): Promise<Order<TProduct>> => {
+    return handler(input.product, input.quantity, context);
+  };
 }
 
 /**
@@ -227,10 +193,8 @@ export function order<TProduct>(
  * }))
  * ```
  */
-export function queue<TJob>(
-  handler: (job: TJob, context?: ServiceContext) => void | Promise<void>
-) {
-  return handler
+export function queue<TJob>(handler: (job: TJob, context?: ServiceContext) => void | Promise<void>) {
+  return handler;
 }
 
 /**
@@ -255,15 +219,10 @@ export function queue<TJob>(
  * })
  * ```
  */
-export function quote<TProduct>(
-  handler: (product: TProduct, quantity: number, context?: ServiceContext) => Promise<Quote<TProduct>>
-) {
-  return async (
-    input: { product: TProduct; quantity: number },
-    context?: ServiceContext
-  ): Promise<Quote<TProduct>> => {
-    return handler(input.product, input.quantity, context)
-  }
+export function quote<TProduct>(handler: (product: TProduct, quantity: number, context?: ServiceContext) => Promise<Quote<TProduct>>) {
+  return async (input: { product: TProduct; quantity: number }, context?: ServiceContext): Promise<Quote<TProduct>> => {
+    return handler(input.product, input.quantity, context);
+  };
 }
 
 /**
@@ -287,12 +246,10 @@ export function quote<TProduct>(
  * })
  * ```
  */
-export function subscribe(
-  handler: (planId: string, context?: ServiceContext) => Promise<Subscription>
-) {
+export function subscribe(handler: (planId: string, context?: ServiceContext) => Promise<Subscription>) {
   return async (input: { planId: string }, context?: ServiceContext): Promise<Subscription> => {
-    return handler(input.planId, context)
-  }
+    return handler(input.planId, context);
+  };
 }
 
 /**
@@ -306,7 +263,7 @@ export function subscribe(
  * ```
  */
 export function every(handler: (context?: ServiceContext) => void | Promise<void>) {
-  return handler
+  return handler;
 }
 
 /**
@@ -324,8 +281,8 @@ export function every(handler: (context?: ServiceContext) => void | Promise<void
  */
 export function entitlements(handler: (context?: ServiceContext) => Promise<string[]>) {
   return async (_input: unknown, context?: ServiceContext): Promise<string[]> => {
-    return handler(context)
-  }
+    return handler(context);
+  };
 }
 
 /**
@@ -347,8 +304,8 @@ export function entitlements(handler: (context?: ServiceContext) => Promise<stri
  */
 export function kpis(handler: (context?: ServiceContext) => Promise<Record<string, number | string>>) {
   return async (_input: unknown, context?: ServiceContext): Promise<Record<string, number | string>> => {
-    return handler(context)
-  }
+    return handler(context);
+  };
 }
 
 /**
@@ -377,8 +334,8 @@ export function kpis(handler: (context?: ServiceContext) => Promise<Record<strin
  */
 export function okrs(handler: (context?: ServiceContext) => Promise<OKRDefinition[]>) {
   return async (_input: unknown, context?: ServiceContext): Promise<OKRDefinition[]> => {
-    return handler(context)
-  }
+    return handler(context);
+  };
 }
 
 /**
@@ -406,7 +363,7 @@ export function okrs(handler: (context?: ServiceContext) => Promise<OKRDefinitio
  * ```
  */
 export function Plan(plan: SubscriptionPlan): SubscriptionPlan {
-  return plan
+  return plan;
 }
 
 /**
@@ -427,7 +384,7 @@ export function Plan(plan: SubscriptionPlan): SubscriptionPlan {
  * ```
  */
 export function KPI(kpi: KPIDefinition): KPIDefinition {
-  return kpi
+  return kpi;
 }
 
 /**
@@ -452,7 +409,7 @@ export function KPI(kpi: KPIDefinition): KPIDefinition {
  * ```
  */
 export function OKR(okr: OKRDefinition): OKRDefinition {
-  return okr
+  return okr;
 }
 
 /**
@@ -470,5 +427,5 @@ export function OKR(okr: OKRDefinition): OKRDefinition {
  * ```
  */
 export function Entitlement(entitlement: EntitlementDefinition): EntitlementDefinition {
-  return entitlement
+  return entitlement;
 }

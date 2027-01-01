@@ -8,28 +8,16 @@
  */
 
 // Export core types
-export * from './types.js'
+export * from './types.js';
 
 // Export experiment functionality
-export { Experiment, createVariantsFromGrid } from './experiment.js'
+export { Experiment, createVariantsFromGrid } from './experiment.js';
 
 // Export cartesian product utilities
-export {
-  cartesian,
-  cartesianFilter,
-  cartesianSample,
-  cartesianCount,
-  cartesianWithLabels,
-} from './cartesian.js'
+export { cartesian, cartesianFilter, cartesianSample, cartesianCount, cartesianWithLabels } from './cartesian.js';
 
 // Export decision making utilities
-export {
-  decide,
-  decideWeighted,
-  decideEpsilonGreedy,
-  decideThompsonSampling,
-  decideUCB,
-} from './decide.js'
+export { decide, decideWeighted, decideEpsilonGreedy, decideThompsonSampling, decideUCB } from './decide.js';
 
 // Export tracking utilities
 export {
@@ -41,4 +29,4 @@ export {
   createMemoryBackend,
   createBatchBackend,
   createFileBackend,
-} from './tracking.js'
+} from './tracking.js';

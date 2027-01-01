@@ -34,7 +34,7 @@
  * @packageDocumentation
  */
 
-export { DB } from './schema.js'
+export { DB } from './schema.js';
 export type {
   // Thing types (mdxld-based)
   ThingFlat,
@@ -103,14 +103,11 @@ export type {
   // Client Interfaces
   DBClient,
   DBClientExtended,
-} from './schema.js'
+} from './schema.js';
 
 // Export CreateEventOptions and CreateActionOptions from types.ts
 // (the schema.js versions are for EventsAPI/ActionsAPI, these are for DBClientExtended)
-export type {
-  CreateEventOptions,
-  CreateActionOptions,
-} from './types.js'
+export type { CreateEventOptions, CreateActionOptions } from './types.js';
 
 export {
   // Thing conversion utilities
@@ -136,13 +133,9 @@ export {
   resolveUrl,
   resolveShortUrl,
   parseUrl,
-} from './schema.js'
+} from './schema.js';
 
-export {
-  MemoryProvider,
-  createMemoryProvider,
-  Semaphore,
-} from './memory-provider.js'
+export { MemoryProvider, createMemoryProvider, Semaphore } from './memory-provider.js';
 
 export type {
   // Note: Event, Action, Artifact now exported from schema.js (types.ts)
@@ -151,10 +144,10 @@ export type {
   Action as MemoryAction,
   Artifact as MemoryArtifact,
   MemoryProviderOptions,
-} from './memory-provider.js'
+} from './memory-provider.js';
 
 // Event/Action/Artifact types for @mdxdb adapters (simple event sourcing style)
-export type { Event, Action, Artifact } from './schema.js'
+export type { Event, Action, Artifact } from './schema.js';
 
 // Promise pipelining exports
 export {
@@ -167,15 +160,9 @@ export {
   wrapEntityOperations,
   DB_PROMISE_SYMBOL,
   RAW_DB_PROMISE_SYMBOL,
-} from './ai-promise-db.js'
+} from './ai-promise-db.js';
 
-export type {
-  DBPromiseOptions,
-  ForEachOptions,
-  ForEachResult,
-  ForEachProgress,
-  ForEachErrorAction,
-} from './ai-promise-db.js'
+export type { DBPromiseOptions, ForEachOptions, ForEachResult, ForEachProgress, ForEachErrorAction } from './ai-promise-db.js';
 
 // Authorization (FGA/RBAC) exports
 export type {
@@ -212,7 +199,7 @@ export type {
 
   // Engine interface
   AuthorizationEngine,
-} from './authorization.js'
+} from './authorization.js';
 
 export {
   // Standard definitions
@@ -246,7 +233,7 @@ export {
   AssignmentNoun,
   PermissionNoun,
   AuthorizationNouns,
-} from './authorization.js'
+} from './authorization.js';
 
 // Document Database Types (for @mdxdb adapters)
 // These are environment-agnostic types that work in any runtime
@@ -279,7 +266,7 @@ export type {
   ViewRelationshipMutation,
   ViewSyncResult,
   ViewManager,
-} from './types.js'
+} from './types.js';
 
 // =============================================================================
 // Durable Promise - Time-agnostic execution
@@ -298,40 +285,16 @@ export {
   // Batch scheduler
   getBatchScheduler,
   setBatchScheduler,
-} from './durable-promise.js'
+} from './durable-promise.js';
 
-export type {
-  ExecutionPriority,
-  DurablePromiseOptions,
-  DurablePromiseResult,
-  BatchScheduler,
-} from './durable-promise.js'
+export type { ExecutionPriority, DurablePromiseOptions, DurablePromiseResult, BatchScheduler } from './durable-promise.js';
 
 // Execution queue for priority-based scheduling
-export {
-  ExecutionQueue,
-  createExecutionQueue,
-  getDefaultQueue,
-  setDefaultQueue,
-} from './execution-queue.js'
+export { ExecutionQueue, createExecutionQueue, getDefaultQueue, setDefaultQueue } from './execution-queue.js';
 
-export type {
-  ExecutionQueueOptions,
-  QueueStats,
-  BatchSubmission,
-  BatchProvider,
-  BatchRequest,
-  BatchStatus,
-  BatchResult,
-} from './execution-queue.js'
+export type { ExecutionQueueOptions, QueueStats, BatchSubmission, BatchProvider, BatchRequest, BatchStatus, BatchResult } from './execution-queue.js';
 
 // ClickHouse-backed durable provider
-export {
-  ClickHouseDurableProvider,
-  createClickHouseDurableProvider,
-} from './durable-clickhouse.js'
+export { ClickHouseDurableProvider, createClickHouseDurableProvider } from './durable-clickhouse.js';
 
-export type {
-  ClickHouseExecutor,
-  ClickHouseDurableConfig,
-} from './durable-clickhouse.js'
+export type { ClickHouseExecutor, ClickHouseDurableConfig } from './durable-clickhouse.js';

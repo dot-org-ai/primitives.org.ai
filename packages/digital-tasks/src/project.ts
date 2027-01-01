@@ -36,16 +36,8 @@
  * @packageDocumentation
  */
 
-import type {
-  Task,
-  AnyTask,
-  TaskStatus,
-  TaskPriority,
-  WorkerRef,
-  CreateTaskOptions,
-  FunctionDefinition,
-} from './types.js'
-import { createTask as createBaseTask } from './task.js'
+import type { Task, AnyTask, TaskStatus, TaskPriority, WorkerRef, CreateTaskOptions, FunctionDefinition } from './types.js';
+import { createTask as createBaseTask } from './task.js';
 
 // ============================================================================
 // Execution Mode Types
@@ -54,50 +46,47 @@ import { createTask as createBaseTask } from './task.js'
 /**
  * How tasks should be executed relative to each other
  */
-export type ExecutionMode = 'parallel' | 'sequential'
+export type ExecutionMode = 'parallel' | 'sequential';
 
 /**
  * Task node in a workflow - can be a single task or a group
  */
-export type TaskNode =
-  | TaskDefinition
-  | ParallelGroup
-  | SequentialGroup
+export type TaskNode = TaskDefinition | ParallelGroup | SequentialGroup;
 
 /**
  * Function type for the DSL
  */
-export type FunctionType = 'code' | 'generative' | 'agentic' | 'human'
+export type FunctionType = 'code' | 'generative' | 'agentic' | 'human';
 
 /**
  * A single task definition
  */
 export interface TaskDefinition {
-  __type: 'task'
-  title: string
-  description?: string
-  functionType?: FunctionType
-  priority?: TaskPriority
-  assignTo?: WorkerRef
-  tags?: string[]
-  subtasks?: TaskNode[]
-  metadata?: Record<string, unknown>
+  __type: 'task';
+  title: string;
+  description?: string;
+  functionType?: FunctionType;
+  priority?: TaskPriority;
+  assignTo?: WorkerRef;
+  tags?: string[];
+  subtasks?: TaskNode[];
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * A group of tasks that can run in parallel
  */
 export interface ParallelGroup {
-  __type: 'parallel'
-  tasks: TaskNode[]
+  __type: 'parallel';
+  tasks: TaskNode[];
 }
 
 /**
  * A group of tasks that must run sequentially
  */
 export interface SequentialGroup {
-  __type: 'sequential'
-  tasks: TaskNode[]
+  __type: 'sequential';
+  tasks: TaskNode[];
 }
 
 // ============================================================================
@@ -107,52 +96,47 @@ export interface SequentialGroup {
 /**
  * Project status
  */
-export type ProjectStatus =
-  | 'draft'
-  | 'active'
-  | 'paused'
-  | 'completed'
-  | 'cancelled'
+export type ProjectStatus = 'draft' | 'active' | 'paused' | 'completed' | 'cancelled';
 
 /**
  * Project definition
  */
 export interface Project {
   /** Unique project ID */
-  id: string
+  id: string;
   /** Project name */
-  name: string
+  name: string;
   /** Project description */
-  description?: string
+  description?: string;
   /** Project status */
-  status: ProjectStatus
+  status: ProjectStatus;
   /** Root task nodes */
-  tasks: TaskNode[]
+  tasks: TaskNode[];
   /** Default execution mode for top-level tasks */
-  defaultMode?: ExecutionMode
+  defaultMode?: ExecutionMode;
   /** Project owner */
-  owner?: WorkerRef
+  owner?: WorkerRef;
   /** Project tags */
-  tags?: string[]
+  tags?: string[];
   /** Created timestamp */
-  createdAt: Date
+  createdAt: Date;
   /** Updated timestamp */
-  updatedAt: Date
+  updatedAt: Date;
   /** Project metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
  * Options for creating a project
  */
 export interface CreateProjectOptions {
-  name: string
-  description?: string
-  tasks?: TaskNode[]
-  defaultMode?: ExecutionMode
-  owner?: WorkerRef
-  tags?: string[]
-  metadata?: Record<string, unknown>
+  name: string;
+  description?: string;
+  tasks?: TaskNode[];
+  defaultMode?: ExecutionMode;
+  owner?: WorkerRef;
+  tags?: string[];
+  metadata?: Record<string, unknown>;
 }
 
 // ============================================================================
@@ -174,15 +158,12 @@ export interface CreateProjectOptions {
  * })
  * ```
  */
-export function task(
-  title: string,
-  options?: Partial<Omit<TaskDefinition, '__type' | 'title'>>
-): TaskDefinition {
+export function task(title: string, options?: Partial<Omit<TaskDefinition, '__type' | 'title'>>): TaskDefinition {
   return {
     __type: 'task',
     title,
     ...options,
-  }
+  };
 }
 
 /**
@@ -201,7 +182,7 @@ export function parallel(...tasks: TaskNode[]): ParallelGroup {
   return {
     __type: 'parallel',
     tasks,
-  }
+  };
 }
 
 /**
@@ -220,7 +201,7 @@ export function sequential(...tasks: TaskNode[]): SequentialGroup {
   return {
     __type: 'sequential',
     tasks,
-  }
+  };
 }
 
 // ============================================================================
@@ -231,7 +212,7 @@ export function sequential(...tasks: TaskNode[]): SequentialGroup {
  * Generate a unique project ID
  */
 function generateProjectId(): string {
-  return `proj_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+  return `proj_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
 /**
@@ -260,7 +241,7 @@ function generateProjectId(): string {
  * ```
  */
 export function createProject(options: CreateProjectOptions): Project {
-  const now = new Date()
+  const now = new Date();
   return {
     id: generateProjectId(),
     name: options.name,
@@ -273,7 +254,7 @@ export function createProject(options: CreateProjectOptions): Project {
     createdAt: now,
     updatedAt: now,
     metadata: options.metadata,
-  }
+  };
 }
 
 // ============================================================================
@@ -301,23 +282,23 @@ export function createProject(options: CreateProjectOptions): Project {
  * ```
  */
 export function workflow(name: string, description?: string) {
-  const tasks: TaskNode[] = []
+  const tasks: TaskNode[] = [];
 
   const builder = {
     /**
      * Add tasks that can run in parallel
      */
     parallel(...nodes: TaskNode[]) {
-      tasks.push(parallel(...nodes))
-      return builder
+      tasks.push(parallel(...nodes));
+      return builder;
     },
 
     /**
      * Add tasks that must run sequentially
      */
     sequential(...nodes: TaskNode[]) {
-      tasks.push(sequential(...nodes))
-      return builder
+      tasks.push(sequential(...nodes));
+      return builder;
     },
 
     /**
@@ -325,19 +306,19 @@ export function workflow(name: string, description?: string) {
      */
     then(...nodes: TaskNode[]) {
       if (nodes.length === 1) {
-        tasks.push(nodes[0])
+        tasks.push(nodes[0]);
       } else {
-        tasks.push(sequential(...nodes))
+        tasks.push(sequential(...nodes));
       }
-      return builder
+      return builder;
     },
 
     /**
      * Add a task (alias for then)
      */
     task(title: string, options?: Partial<Omit<TaskDefinition, '__type' | 'title'>>) {
-      tasks.push(task(title, options))
-      return builder
+      tasks.push(task(title, options));
+      return builder;
     },
 
     /**
@@ -349,11 +330,11 @@ export function workflow(name: string, description?: string) {
         description,
         tasks,
         ...options,
-      })
+      });
     },
-  }
+  };
 
-  return builder
+  return builder;
 }
 
 // ============================================================================
@@ -363,26 +344,17 @@ export function workflow(name: string, description?: string) {
 /**
  * Flatten task nodes into actual Task objects with dependencies
  */
-export async function materializeProject(
-  project: Project
-): Promise<{ project: Project; tasks: AnyTask[] }> {
-  const tasks: AnyTask[] = []
-  let taskIndex = 0
+export async function materializeProject(project: Project): Promise<{ project: Project; tasks: AnyTask[] }> {
+  const tasks: AnyTask[] = [];
+  let taskIndex = 0;
 
-  async function processNode(
-    node: TaskNode,
-    parentId?: string,
-    previousIds: string[] = [],
-    mode: ExecutionMode = 'sequential'
-  ): Promise<string[]> {
+  async function processNode(node: TaskNode, parentId?: string, previousIds: string[] = [], mode: ExecutionMode = 'sequential'): Promise<string[]> {
     if (node.__type === 'task') {
-      const taskDef = node as TaskDefinition
-      const taskId = `${project.id}_task_${taskIndex++}`
+      const taskDef = node as TaskDefinition;
+      const taskId = `${project.id}_task_${taskIndex++}`;
 
       // Create dependencies based on mode (as string array for CreateTaskOptions)
-      const dependencies = mode === 'sequential' && previousIds.length > 0
-        ? previousIds
-        : undefined
+      const dependencies = mode === 'sequential' && previousIds.length > 0 ? previousIds : undefined;
 
       // Create a FunctionDefinition from the task definition
       // Default to generative function type for DSL tasks
@@ -392,7 +364,7 @@ export async function materializeProject(
         description: taskDef.description,
         args: {},
         output: 'string',
-      } as FunctionDefinition
+      } as FunctionDefinition;
 
       const newTask = await createBaseTask({
         function: functionDef,
@@ -406,59 +378,59 @@ export async function materializeProject(
           ...taskDef.metadata,
           _taskNodeIndex: taskIndex - 1,
         },
-      })
+      });
 
       // Override the generated ID with our predictable one
-      ;(newTask as AnyTask).id = taskId
-      tasks.push(newTask as AnyTask)
+      (newTask as AnyTask).id = taskId;
+      tasks.push(newTask as AnyTask);
 
       // Process subtasks
       if (taskDef.subtasks && taskDef.subtasks.length > 0) {
-        let subtaskPrevIds: string[] = []
+        let subtaskPrevIds: string[] = [];
         for (const subtask of taskDef.subtasks) {
-          subtaskPrevIds = await processNode(subtask, taskId, subtaskPrevIds, 'sequential')
+          subtaskPrevIds = await processNode(subtask, taskId, subtaskPrevIds, 'sequential');
         }
       }
 
-      return [taskId]
+      return [taskId];
     }
 
     if (node.__type === 'parallel') {
-      const group = node as ParallelGroup
-      const allIds: string[] = []
+      const group = node as ParallelGroup;
+      const allIds: string[] = [];
 
       // All tasks in parallel group can start simultaneously
       // They don't depend on each other, only on previousIds
       for (const child of group.tasks) {
-        const childIds = await processNode(child, parentId, previousIds, 'parallel')
-        allIds.push(...childIds)
+        const childIds = await processNode(child, parentId, previousIds, 'parallel');
+        allIds.push(...childIds);
       }
 
-      return allIds
+      return allIds;
     }
 
     if (node.__type === 'sequential') {
-      const group = node as SequentialGroup
-      let currentPrevIds = previousIds
+      const group = node as SequentialGroup;
+      let currentPrevIds = previousIds;
 
       // Each task depends on the previous one
       for (const child of group.tasks) {
-        currentPrevIds = await processNode(child, parentId, currentPrevIds, 'sequential')
+        currentPrevIds = await processNode(child, parentId, currentPrevIds, 'sequential');
       }
 
-      return currentPrevIds
+      return currentPrevIds;
     }
 
-    return []
+    return [];
   }
 
   // Process all root-level tasks
-  let previousIds: string[] = []
+  let previousIds: string[] = [];
   for (const node of project.tasks) {
-    previousIds = await processNode(node, undefined, previousIds, project.defaultMode || 'sequential')
+    previousIds = await processNode(node, undefined, previousIds, project.defaultMode || 'sequential');
   }
 
-  return { project, tasks }
+  return { project, tasks };
 }
 
 // ============================================================================
@@ -469,103 +441,97 @@ export async function materializeProject(
  * Get all tasks that depend on a given task (dependants)
  */
 export function getDependants(taskId: string, allTasks: AnyTask[]): AnyTask[] {
-  return allTasks.filter(t =>
-    t.dependencies?.some(d => d.taskId === taskId && d.type === 'blocked_by')
-  )
+  return allTasks.filter((t) => t.dependencies?.some((d) => d.taskId === taskId && d.type === 'blocked_by'));
 }
 
 /**
  * Get all tasks that a given task depends on (dependencies)
  */
 export function getDependencies(task: AnyTask, allTasks: AnyTask[]): AnyTask[] {
-  if (!task.dependencies) return []
+  if (!task.dependencies) return [];
 
-  const depIds = task.dependencies
-    .filter(d => d.type === 'blocked_by')
-    .map(d => d.taskId)
+  const depIds = task.dependencies.filter((d) => d.type === 'blocked_by').map((d) => d.taskId);
 
-  return allTasks.filter(t => depIds.includes(t.id))
+  return allTasks.filter((t) => depIds.includes(t.id));
 }
 
 /**
  * Get tasks that are ready to execute (no unsatisfied dependencies)
  */
 export function getReadyTasks(allTasks: AnyTask[]): AnyTask[] {
-  return allTasks.filter(t => {
-    if (t.status !== 'queued' && t.status !== 'pending') return false
+  return allTasks.filter((t) => {
+    if (t.status !== 'queued' && t.status !== 'pending') return false;
 
-    if (!t.dependencies || t.dependencies.length === 0) return true
+    if (!t.dependencies || t.dependencies.length === 0) return true;
 
-    return t.dependencies
-      .filter(d => d.type === 'blocked_by')
-      .every(d => d.satisfied)
-  })
+    return t.dependencies.filter((d) => d.type === 'blocked_by').every((d) => d.satisfied);
+  });
 }
 
 /**
  * Check if a task graph has cycles
  */
 export function hasCycles(allTasks: AnyTask[]): boolean {
-  const visited = new Set<string>()
-  const recStack = new Set<string>()
+  const visited = new Set<string>();
+  const recStack = new Set<string>();
 
   function dfs(taskId: string): boolean {
-    visited.add(taskId)
-    recStack.add(taskId)
+    visited.add(taskId);
+    recStack.add(taskId);
 
-    const task = allTasks.find(t => t.id === taskId)
+    const task = allTasks.find((t) => t.id === taskId);
     if (task?.dependencies) {
       for (const dep of task.dependencies) {
         if (dep.type === 'blocked_by') {
           if (!visited.has(dep.taskId)) {
-            if (dfs(dep.taskId)) return true
+            if (dfs(dep.taskId)) return true;
           } else if (recStack.has(dep.taskId)) {
-            return true
+            return true;
           }
         }
       }
     }
 
-    recStack.delete(taskId)
-    return false
+    recStack.delete(taskId);
+    return false;
   }
 
   for (const task of allTasks) {
     if (!visited.has(task.id)) {
-      if (dfs(task.id)) return true
+      if (dfs(task.id)) return true;
     }
   }
 
-  return false
+  return false;
 }
 
 /**
  * Sort tasks by their dependencies (tasks with no dependencies first)
  */
 export function sortTasks(allTasks: AnyTask[]): AnyTask[] {
-  const result: AnyTask[] = []
-  const visited = new Set<string>()
+  const result: AnyTask[] = [];
+  const visited = new Set<string>();
 
   function visit(task: AnyTask) {
-    if (visited.has(task.id)) return
-    visited.add(task.id)
+    if (visited.has(task.id)) return;
+    visited.add(task.id);
 
     // Visit dependencies first
     if (task.dependencies) {
       for (const dep of task.dependencies) {
         if (dep.type === 'blocked_by') {
-          const depTask = allTasks.find(t => t.id === dep.taskId)
-          if (depTask) visit(depTask)
+          const depTask = allTasks.find((t) => t.id === dep.taskId);
+          if (depTask) visit(depTask);
         }
       }
     }
 
-    result.push(task)
+    result.push(task);
   }
 
   for (const task of allTasks) {
-    visit(task)
+    visit(task);
   }
 
-  return result
+  return result;
 }

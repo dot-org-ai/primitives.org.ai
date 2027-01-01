@@ -4,10 +4,10 @@
  * Run the test worker via Miniflare for local development and Node.js usage.
  */
 
-import { TestServiceCore } from './worker.js'
+import { TestServiceCore } from './worker.js';
 
-let miniflareInstance: InstanceType<typeof import('miniflare').Miniflare> | null = null
-let localService: TestServiceCore | null = null
+let miniflareInstance: InstanceType<typeof import('miniflare').Miniflare> | null = null;
+let localService: TestServiceCore | null = null;
 
 /**
  * Get a local TestServiceCore instance
@@ -17,9 +17,9 @@ let localService: TestServiceCore | null = null
  */
 export function getLocalTestService(): TestServiceCore {
   if (!localService) {
-    localService = new TestServiceCore()
+    localService = new TestServiceCore();
   }
-  return localService
+  return localService;
 }
 
 /**
@@ -27,13 +27,11 @@ export function getLocalTestService(): TestServiceCore {
  *
  * This is useful for testing the RPC interface locally.
  */
-export async function startTestWorker(options?: {
-  port?: number
-}): Promise<{
-  url: string
-  stop: () => Promise<void>
+export async function startTestWorker(options?: { port?: number }): Promise<{
+  url: string;
+  stop: () => Promise<void>;
 }> {
-  const { Miniflare } = await import('miniflare')
+  const { Miniflare } = await import('miniflare');
 
   // Build worker script inline
   const workerScript = `
@@ -44,26 +42,26 @@ export async function startTestWorker(options?: {
         return new Response('ai-tests worker running');
       }
     };
-  `
+  `;
 
   miniflareInstance = new Miniflare({
     modules: true,
     script: workerScript,
     port: options?.port,
     compatibilityDate: '2024-12-01',
-  })
+  });
 
-  const url = await miniflareInstance.ready
+  const url = await miniflareInstance.ready;
 
   return {
     url: url.toString(),
     stop: async () => {
       if (miniflareInstance) {
-        await miniflareInstance.dispose()
-        miniflareInstance = null
+        await miniflareInstance.dispose();
+        miniflareInstance = null;
       }
-    }
-  }
+    },
+  };
 }
 
 /**
@@ -72,5 +70,5 @@ export async function startTestWorker(options?: {
  * For use in Miniflare configurations when testing sandbox workers.
  */
 export function createTestServiceBinding(): TestServiceCore {
-  return new TestServiceCore()
+  return new TestServiceCore();
 }

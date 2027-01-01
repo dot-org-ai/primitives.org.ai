@@ -9,6 +9,6 @@
  * @module core
  */
 
-export * from '@/core/rpc'
-export * from '@/core/primitives'
-export * from '@/core/entities'
+export * from '@/core/rpc';
+export * from '@/core/primitives';
+export * from '@/core/entities';

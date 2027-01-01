@@ -16,8 +16,8 @@ export {
   DIRECT_PROVIDERS,
   type ProviderId,
   type DirectProvider,
-  type ProviderConfig
-} from './registry.js'
+  type ProviderConfig,
+} from './registry.js';
 
 // Export llm.do WebSocket transport
 export {
@@ -30,8 +30,8 @@ export {
   type UniversalStream,
   type UniversalDone,
   type UniversalError,
-  type GatewayMessage
-} from './llm.do.js'
+  type GatewayMessage,
+} from './llm.do.js';
 
 // Re-export AI SDK types for convenience
-export type { Provider, ProviderRegistryProvider } from 'ai'
+export type { Provider, ProviderRegistryProvider } from 'ai';

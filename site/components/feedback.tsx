@@ -22,29 +22,29 @@ export function Feedback({ url }: FeedbackProps) {
 
   if (submitted) {
     return (
-      <div className="flex items-center gap-2 text-sm text-fd-muted-foreground border-t border-fd-border pt-6 mt-8">
+      <div className='flex items-center gap-2 text-sm text-fd-muted-foreground border-t border-fd-border pt-6 mt-8'>
         <span>Thanks for your feedback!</span>
       </div>
     );
   }
 
   return (
-    <div className="flex items-center gap-4 text-sm text-fd-muted-foreground border-t border-fd-border pt-6 mt-8">
+    <div className='flex items-center gap-4 text-sm text-fd-muted-foreground border-t border-fd-border pt-6 mt-8'>
       <span>Was this page helpful?</span>
-      <div className="flex items-center gap-2">
+      <div className='flex items-center gap-2'>
         <button
           onClick={() => handleFeedback('positive')}
-          className="p-2 rounded-lg hover:bg-fd-accent transition-colors"
-          aria-label="Yes, this page was helpful"
+          className='p-2 rounded-lg hover:bg-fd-accent transition-colors'
+          aria-label='Yes, this page was helpful'
         >
-          <ThumbsUp className="w-4 h-4" />
+          <ThumbsUp className='w-4 h-4' />
         </button>
         <button
           onClick={() => handleFeedback('negative')}
-          className="p-2 rounded-lg hover:bg-fd-accent transition-colors"
-          aria-label="No, this page was not helpful"
+          className='p-2 rounded-lg hover:bg-fd-accent transition-colors'
+          aria-label='No, this page was not helpful'
         >
-          <ThumbsDown className="w-4 h-4" />
+          <ThumbsDown className='w-4 h-4' />
         </button>
       </div>
     </div>

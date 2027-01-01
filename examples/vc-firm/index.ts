@@ -15,36 +15,36 @@
  */
 
 // Use any for flexibility - these examples define the ideal API shape
-const Business = (def: any) => def
-const Product = (def: any) => def
-const Service = (def: any) => def
-const Goals = (defs: any[]) => defs
-const Vision = (def: any) => def
-const kpis = (defs: any[]) => defs
-const okrs = (defs: any[]) => defs
-const financials = (def: any) => def
-const Process = (def: any) => def
-const Workflow = (def: any) => def
-const createBusinessRole = (def: any) => def
+const Business = (def: any) => def;
+const Product = (def: any) => def;
+const Service = (def: any) => def;
+const Goals = (defs: any[]) => defs;
+const Vision = (def: any) => def;
+const kpis = (defs: any[]) => defs;
+const okrs = (defs: any[]) => defs;
+const financials = (def: any) => def;
+const Process = (def: any) => def;
+const Workflow = (def: any) => def;
+const createBusinessRole = (def: any) => def;
 
 // Re-export Organization type placeholder
 export interface Organization {
-  id: string
-  name: string
-  settings?: any
-  departments?: any[]
-  teams?: any[]
-  roles?: any[]
-  approvalChains?: any[]
-  routingRules?: any[]
+  id: string;
+  name: string;
+  settings?: any;
+  departments?: any[];
+  teams?: any[];
+  roles?: any[];
+  approvalChains?: any[];
+  routingRules?: any[];
 }
 
 // $ helper placeholder
 const $ = {
   format: (n: number) => `$${n.toLocaleString()}`,
-  growth: (current: number, previous: number) => ((current - previous) / previous * 100).toFixed(1),
-  margin: (revenue: number, cost: number) => ((revenue - cost) / revenue * 100).toFixed(1),
-}
+  growth: (current: number, previous: number) => (((current - previous) / previous) * 100).toFixed(1),
+  margin: (revenue: number, cost: number) => (((revenue - cost) / revenue) * 100).toFixed(1),
+};
 
 // =============================================================================
 // 1. BUSINESS DEFINITION
@@ -95,7 +95,7 @@ export const CatalystVenturesBusiness = Business({
       },
     ],
   },
-})
+});
 
 // =============================================================================
 // 2. VISION & GOALS
@@ -104,19 +104,14 @@ export const CatalystVenturesBusiness = Business({
 export const CatalystVision = Vision({
   statement: 'Be the most founder-friendly firm backing category-defining enterprise companies',
   timeHorizon: '2030',
-  pillars: [
-    'Founder Partnership',
-    'Platform Value',
-    'Investment Returns',
-    'Thought Leadership',
-  ],
+  pillars: ['Founder Partnership', 'Platform Value', 'Investment Returns', 'Thought Leadership'],
   successIndicators: [
     { name: 'AUM', target: 2000000000, unit: 'USD' },
     { name: 'Unicorn Portfolio Companies', target: 15 },
     { name: 'Net IRR', target: 30, unit: '%' },
     { name: 'Founder NPS', target: 90 },
   ],
-})
+});
 
 export const CatalystGoals = Goals([
   {
@@ -159,27 +154,27 @@ export const CatalystGoals = Goals([
     dueDate: new Date('2024-06-30'),
     owner: 'Head of Platform',
   },
-])
+]);
 
 // =============================================================================
 // 3. FUND STRUCTURE
 // =============================================================================
 
 export interface Fund {
-  id: string
-  name: string
-  vintage: number
-  size: number
-  deployed: number
-  reserved: number // For follow-ons
-  status: 'fundraising' | 'investing' | 'harvesting' | 'closed'
-  strategy: string
+  id: string;
+  name: string;
+  vintage: number;
+  size: number;
+  deployed: number;
+  reserved: number; // For follow-ons
+  status: 'fundraising' | 'investing' | 'harvesting' | 'closed';
+  strategy: string;
   metrics?: {
-    tvpi?: number
-    dpi?: number
-    irr?: number
-    moic?: number
-  }
+    tvpi?: number;
+    dpi?: number;
+    irr?: number;
+    moic?: number;
+  };
 }
 
 export const Funds: Fund[] = [
@@ -248,34 +243,34 @@ export const Funds: Fund[] = [
     strategy: 'Series B-D Growth',
     metrics: { tvpi: 1.6, dpi: 0.2, irr: 22 },
   },
-]
+];
 
-export const TotalAUM = Funds.reduce((sum, f) => sum + f.size, 0)
+export const TotalAUM = Funds.reduce((sum, f) => sum + f.size, 0);
 
 // =============================================================================
 // 4. PORTFOLIO COMPANIES
 // =============================================================================
 
 export interface PortfolioCompany {
-  id: string
-  name: string
-  description: string
-  sector: string
-  stage: 'seed' | 'series-a' | 'series-b' | 'series-c' | 'growth' | 'pre-ipo' | 'public' | 'acquired'
-  fundId: string
-  initialInvestment: Date
-  invested: number
-  ownership: number // %
-  currentValuation?: number
-  markValue?: number
-  status: 'active' | 'exited' | 'written-off'
-  board?: boolean
-  leadInvestor?: boolean
+  id: string;
+  name: string;
+  description: string;
+  sector: string;
+  stage: 'seed' | 'series-a' | 'series-b' | 'series-c' | 'growth' | 'pre-ipo' | 'public' | 'acquired';
+  fundId: string;
+  initialInvestment: Date;
+  invested: number;
+  ownership: number; // %
+  currentValuation?: number;
+  markValue?: number;
+  status: 'active' | 'exited' | 'written-off';
+  board?: boolean;
+  leadInvestor?: boolean;
   metrics?: {
-    arr?: number
-    growth?: number // %
-    employees?: number
-  }
+    arr?: number;
+    growth?: number; // %
+    employees?: number;
+  };
 }
 
 export const Portfolio: PortfolioCompany[] = [
@@ -378,7 +373,7 @@ export const Portfolio: PortfolioCompany[] = [
     leadInvestor: true,
     metrics: { arr: 500000, growth: 200, employees: 12 },
   },
-]
+];
 
 // =============================================================================
 // 5. SERVICES (Platform)
@@ -389,51 +384,27 @@ export const PlatformServices = {
     name: 'Talent Network',
     description: 'Executive recruiting and team building support',
     pricingModel: 'free', // Included for portfolio
-    deliverables: [
-      'Executive search support',
-      'Candidate pipeline',
-      'Interview process design',
-      'Compensation benchmarking',
-      'Reference checks',
-    ],
+    deliverables: ['Executive search support', 'Candidate pipeline', 'Interview process design', 'Compensation benchmarking', 'Reference checks'],
   }),
   gtm: Service({
     name: 'GTM Acceleration',
     description: 'Sales and marketing support',
     pricingModel: 'free',
-    deliverables: [
-      'Sales playbook development',
-      'Customer introductions',
-      'Marketing strategy',
-      'Pricing optimization',
-      'Partnership introductions',
-    ],
+    deliverables: ['Sales playbook development', 'Customer introductions', 'Marketing strategy', 'Pricing optimization', 'Partnership introductions'],
   }),
   technical: Service({
     name: 'Technical Advisory',
     description: 'Technical strategy and architecture review',
     pricingModel: 'free',
-    deliverables: [
-      'Architecture review',
-      'Technology strategy',
-      'Security assessment',
-      'Scalability planning',
-      'Tech due diligence support',
-    ],
+    deliverables: ['Architecture review', 'Technology strategy', 'Security assessment', 'Scalability planning', 'Tech due diligence support'],
   }),
   ops: Service({
     name: 'Operational Excellence',
     description: 'Finance, legal, and operational support',
     pricingModel: 'free',
-    deliverables: [
-      'CFO/finance support',
-      'Legal introductions',
-      'Board governance',
-      'Fundraising preparation',
-      'M&A support',
-    ],
+    deliverables: ['CFO/finance support', 'Legal introductions', 'Board governance', 'Fundraising preparation', 'M&A support'],
   }),
-}
+};
 
 // =============================================================================
 // 6. ORGANIZATION & ROLES
@@ -609,7 +580,13 @@ export const CatalystOrg: Organization = {
       requestType: 'investment',
       levels: [
         { threshold: 2000000, approvers: [{ type: 'role', roleId: 'general-partner' }] }, // Seed
-        { threshold: 10000000, approvers: [{ type: 'role', roleId: 'managing-partner' }, { type: 'role', roleId: 'general-partner' }] }, // Series A
+        {
+          threshold: 10000000,
+          approvers: [
+            { type: 'role', roleId: 'managing-partner' },
+            { type: 'role', roleId: 'general-partner' },
+          ],
+        }, // Series A
         { threshold: Infinity, approvers: [{ type: 'all-partners' }] }, // Large checks - full partnership
       ],
     },
@@ -643,7 +620,7 @@ export const CatalystOrg: Organization = {
       assignTo: { roleId: 'talent-partner' },
     },
   ],
-}
+};
 
 // =============================================================================
 // 7. KPIs & METRICS
@@ -790,7 +767,7 @@ export const CatalystKPIs = kpis([
     frequency: 'yearly',
     owner: 'IR Manager',
   },
-])
+]);
 
 // =============================================================================
 // 8. OKRs
@@ -902,7 +879,7 @@ export const CatalystOKRs = okrs([
       },
     ],
   },
-])
+]);
 
 // =============================================================================
 // 9. PROCESSES
@@ -996,7 +973,7 @@ export const DealSourcingProcess = Process({
     { name: 'Win Rate', target: 40, unit: '%' },
     { name: 'Conversion (Meeting to IC)', target: 10, unit: '%' },
   ],
-})
+});
 
 export const DueDiligenceProcess = Process({
   name: 'Due Diligence',
@@ -1073,7 +1050,7 @@ export const DueDiligenceProcess = Process({
     { name: 'Customer Calls', target: 10 },
     { name: 'Expert Calls', target: 5 },
   ],
-})
+});
 
 export const PortfolioSupportProcess = Process({
   name: 'Portfolio Support',
@@ -1126,7 +1103,7 @@ export const PortfolioSupportProcess = Process({
     { name: 'Follow-on Rate', target: 80, unit: '%' },
     { name: 'Board Attendance', target: 100, unit: '%' },
   ],
-})
+});
 
 // =============================================================================
 // 10. WORKFLOWS
@@ -1189,7 +1166,7 @@ export const DealScreeningWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const PortfolioMonitoringWorkflow = Workflow({
   name: 'Portfolio Monitoring',
@@ -1240,7 +1217,7 @@ export const PortfolioMonitoringWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const LPReportingWorkflow = Workflow({
   name: 'LP Reporting',
@@ -1296,7 +1273,7 @@ export const LPReportingWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 // =============================================================================
 // 11. FINANCIALS
@@ -1310,12 +1287,12 @@ export const CatalystFinancials = financials({
   interestExpense: 0,
   otherIncome: 0,
   taxes: 2000000,
-})
+});
 
 export const FirmMetrics = {
   aum: 1675000000,
   managementFee: 0.02, // 2%
-  carry: 0.20, // 20%
+  carry: 0.2, // 20%
   managementFeeRevenue: 33500000,
   realizedCarry: 45000000, // From exits
   portfolio: {
@@ -1344,7 +1321,7 @@ export const FirmMetrics = {
     blendedTvpi: 2.8,
     blendedDpi: 1.2,
   },
-}
+};
 
 // =============================================================================
 // 12. UTILITY FUNCTIONS
@@ -1362,11 +1339,11 @@ export function getBusinessSummary() {
     okrs: CatalystOKRs,
     financials: CatalystFinancials,
     metrics: FirmMetrics,
-  }
+  };
 }
 
 export function getFundPerformance() {
-  return Funds.map(f => ({
+  return Funds.map((f) => ({
     name: f.name,
     vintage: f.vintage,
     size: $.format(f.size),
@@ -1374,35 +1351,34 @@ export function getFundPerformance() {
     tvpi: f.metrics?.tvpi ? `${f.metrics.tvpi}x` : 'N/A',
     irr: f.metrics?.irr ? `${f.metrics.irr}%` : 'N/A',
     status: f.status,
-  }))
+  }));
 }
 
 export function getPortfolioSummary() {
-  const active = Portfolio.filter(c => c.status === 'active')
-  const totalValue = active.reduce((sum, c) => sum + (c.markValue || 0), 0)
-  const totalInvested = active.reduce((sum, c) => sum + c.invested, 0)
+  const active = Portfolio.filter((c) => c.status === 'active');
+  const totalValue = active.reduce((sum, c) => sum + (c.markValue || 0), 0);
+  const totalInvested = active.reduce((sum, c) => sum + c.invested, 0);
 
   return {
     companies: active.length,
     totalInvested: $.format(totalInvested),
     totalValue: $.format(totalValue),
     moic: (totalValue / totalInvested).toFixed(2) + 'x',
-    unicorns: active.filter(c => (c.currentValuation || 0) >= 1000000000).length,
-  }
+    unicorns: active.filter((c) => (c.currentValuation || 0) >= 1000000000).length,
+  };
 }
 
 export function getTopCompanies(n: number = 5) {
-  return Portfolio
-    .filter(c => c.status === 'active' && c.markValue)
+  return Portfolio.filter((c) => c.status === 'active' && c.markValue)
     .sort((a, b) => (b.markValue || 0) - (a.markValue || 0))
     .slice(0, n)
-    .map(c => ({
+    .map((c) => ({
       name: c.name,
       stage: c.stage,
       value: $.format(c.markValue!),
       ownership: `${c.ownership}%`,
       arr: c.metrics?.arr ? $.format(c.metrics.arr) : 'N/A',
-    }))
+    }));
 }
 
 export default {
@@ -1427,4 +1403,4 @@ export default {
   },
   financials: CatalystFinancials,
   metrics: FirmMetrics,
-}
+};

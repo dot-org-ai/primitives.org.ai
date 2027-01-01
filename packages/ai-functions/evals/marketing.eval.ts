@@ -15,21 +15,21 @@
  */
 
 // Load .env from project root
-import { config } from 'dotenv'
-import { resolve } from 'path'
-config({ path: resolve(import.meta.dirname, '../../../.env') })
+import { config } from 'dotenv';
+import { resolve } from 'path';
+config({ path: resolve(import.meta.dirname, '../../../.env') });
 
-import { generateObject } from '../src/generate.js'
-import { schema } from '../src/schema.js'
-import { EVAL_MODELS, type EvalModel, type ModelTier } from '../src/eval/models.js'
+import { generateObject } from '../src/generate.js';
+import { schema } from '../src/schema.js';
+import { EVAL_MODELS, type EvalModel, type ModelTier } from '../src/eval/models.js';
 
 // Parse CLI args
-const args = process.argv.slice(2)
-const judgeArg = args.find(a => a.startsWith('--judge='))
-const JUDGE_MODEL = judgeArg ? judgeArg.split('=')[1] : 'sonnet'
-const runAll = args.includes('--all')
+const args = process.argv.slice(2);
+const judgeArg = args.find((a) => a.startsWith('--judge='));
+const JUDGE_MODEL = judgeArg ? judgeArg.split('=')[1] : 'sonnet';
+const runAll = args.includes('--all');
 
-const tiers: ModelTier[] = runAll ? ['best', 'fast', 'cheap'] : ['fast']
+const tiers: ModelTier[] = runAll ? ['best', 'fast', 'cheap'] : ['fast'];
 
 // Marketing copy schema
 const marketingCopySchema = schema({
@@ -41,7 +41,7 @@ const marketingCopySchema = schema({
     primaryCTA: 'Primary call-to-action button text (2-4 words)',
     secondaryCTA: 'Secondary call-to-action link text (3-6 words)',
   },
-})
+});
 
 // Test cases - different product/service scenarios
 const TEST_CASES = [
@@ -61,54 +61,54 @@ const TEST_CASES = [
     name: 'Mobile Fitness App',
     prompt: `Create marketing copy for a fitness app called "FitPulse" that uses AI to create personalized workout plans and tracks progress with smart watch integration. Target audience: Busy professionals aged 30-45.`,
   },
-]
+];
 
 interface MarketingCopy {
-  title: string
-  description: string
+  title: string;
+  description: string;
   hero: {
-    headline: string
-    subhead: string
-    primaryCTA: string
-    secondaryCTA: string
-  }
+    headline: string;
+    subhead: string;
+    primaryCTA: string;
+    secondaryCTA: string;
+  };
 }
 
 interface GeneratedCopy {
-  model: EvalModel
-  testCase: typeof TEST_CASES[0]
-  copy: MarketingCopy
-  latencyMs: number
+  model: EvalModel;
+  testCase: (typeof TEST_CASES)[0];
+  copy: MarketingCopy;
+  latencyMs: number;
 }
 
 interface ELORating {
-  modelId: string
-  modelName: string
-  rating: number
-  wins: number
-  losses: number
-  draws: number
+  modelId: string;
+  modelName: string;
+  rating: number;
+  wins: number;
+  losses: number;
+  draws: number;
 }
 
 // ELO calculation
-const K_FACTOR = 32
-const INITIAL_ELO = 1500
+const K_FACTOR = 32;
+const INITIAL_ELO = 1500;
 
 function calculateEloChange(ratingA: number, ratingB: number, scoreA: number): { deltaA: number; deltaB: number } {
-  const expectedA = 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400))
-  const expectedB = 1 - expectedA
+  const expectedA = 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
+  const expectedB = 1 - expectedA;
 
-  const deltaA = K_FACTOR * (scoreA - expectedA)
-  const deltaB = K_FACTOR * ((1 - scoreA) - expectedB)
+  const deltaA = K_FACTOR * (scoreA - expectedA);
+  const deltaB = K_FACTOR * (1 - scoreA - expectedB);
 
-  return { deltaA, deltaB }
+  return { deltaA, deltaB };
 }
 
 // LLM Judge for pairwise comparison
 async function judgePair(
   copyA: MarketingCopy,
   copyB: MarketingCopy,
-  testCase: typeof TEST_CASES[0],
+  testCase: (typeof TEST_CASES)[0],
   judgeModel: string
 ): Promise<'A' | 'B' | 'TIE'> {
   const prompt = `You are an expert marketing copywriter and brand strategist. Compare these two marketing copy options for: ${testCase.name}
@@ -138,7 +138,7 @@ Evaluate based on:
 4. CTA effectiveness
 5. Overall brand voice consistency
 
-Which option is better? Answer A, B, or TIE if they're roughly equal.`
+Which option is better? Answer A, B, or TIE if they're roughly equal.`;
 
   try {
     const { object } = await generateObject({
@@ -149,47 +149,44 @@ Which option is better? Answer A, B, or TIE if they're roughly equal.`
       }),
       prompt,
       temperature: 0.3,
-    })
+    });
 
-    const result = object as { reasoning: string; winner: string }
-    const winner = result.winner.toUpperCase().trim()
+    const result = object as { reasoning: string; winner: string };
+    const winner = result.winner.toUpperCase().trim();
 
     if (winner === 'A' || winner === 'B' || winner === 'TIE') {
-      return winner
+      return winner;
     }
-    return 'TIE'
+    return 'TIE';
   } catch (err) {
-    console.error(`   Judge error: ${err}`)
-    return 'TIE'
+    console.error(`   Judge error: ${err}`);
+    return 'TIE';
   }
 }
 
 // Generate marketing copy for a model
-async function generateCopy(model: EvalModel, testCase: typeof TEST_CASES[0]): Promise<GeneratedCopy> {
-  const start = Date.now()
+async function generateCopy(model: EvalModel, testCase: (typeof TEST_CASES)[0]): Promise<GeneratedCopy> {
+  const start = Date.now();
 
   const { object } = await generateObject({
     model: model.id,
     schema: marketingCopySchema,
     prompt: testCase.prompt,
     temperature: 0.7,
-  })
+  });
 
   return {
     model,
     testCase,
     copy: object as MarketingCopy,
     latencyMs: Date.now() - start,
-  }
+  };
 }
 
 // Run pairwise comparisons and calculate ELO
-async function runEloTournament(
-  copies: GeneratedCopy[],
-  judgeModel: string
-): Promise<ELORating[]> {
+async function runEloTournament(copies: GeneratedCopy[], judgeModel: string): Promise<ELORating[]> {
   // Initialize ELO ratings
-  const ratings: Map<string, ELORating> = new Map()
+  const ratings: Map<string, ELORating> = new Map();
 
   for (const copy of copies) {
     if (!ratings.has(copy.model.id)) {
@@ -200,171 +197,168 @@ async function runEloTournament(
         wins: 0,
         losses: 0,
         draws: 0,
-      })
+      });
     }
   }
 
   // Group copies by test case
-  const byTestCase = new Map<string, GeneratedCopy[]>()
+  const byTestCase = new Map<string, GeneratedCopy[]>();
   for (const copy of copies) {
-    const key = copy.testCase.name
+    const key = copy.testCase.name;
     if (!byTestCase.has(key)) {
-      byTestCase.set(key, [])
+      byTestCase.set(key, []);
     }
-    byTestCase.get(key)!.push(copy)
+    byTestCase.get(key)!.push(copy);
   }
 
-  console.log(`\n⚖️  Running pairwise comparisons with ${JUDGE_MODEL} as judge...\n`)
+  console.log(`\n⚖️  Running pairwise comparisons with ${JUDGE_MODEL} as judge...\n`);
 
-  let comparisonCount = 0
-  const totalComparisons = Array.from(byTestCase.values()).reduce(
-    (sum, copies) => sum + (copies.length * (copies.length - 1)) / 2,
-    0
-  )
+  let comparisonCount = 0;
+  const totalComparisons = Array.from(byTestCase.values()).reduce((sum, copies) => sum + (copies.length * (copies.length - 1)) / 2, 0);
 
   // Run pairwise comparisons within each test case
   for (const [testCaseName, testCaseCopies] of byTestCase) {
-    console.log(`   📝 ${testCaseName}:`)
+    console.log(`   📝 ${testCaseName}:`);
 
     for (let i = 0; i < testCaseCopies.length; i++) {
       for (let j = i + 1; j < testCaseCopies.length; j++) {
-        const copyA = testCaseCopies[i]
-        const copyB = testCaseCopies[j]
+        const copyA = testCaseCopies[i];
+        const copyB = testCaseCopies[j];
 
-        comparisonCount++
-        process.stdout.write(`      ${comparisonCount}/${totalComparisons} ${copyA.model.name} vs ${copyB.model.name}... `)
+        comparisonCount++;
+        process.stdout.write(`      ${comparisonCount}/${totalComparisons} ${copyA.model.name} vs ${copyB.model.name}... `);
 
-        const winner = await judgePair(copyA.copy, copyB.copy, copyA.testCase, judgeModel)
+        const winner = await judgePair(copyA.copy, copyB.copy, copyA.testCase, judgeModel);
 
-        const ratingA = ratings.get(copyA.model.id)!
-        const ratingB = ratings.get(copyB.model.id)!
+        const ratingA = ratings.get(copyA.model.id)!;
+        const ratingB = ratings.get(copyB.model.id)!;
 
-        let scoreA: number
+        let scoreA: number;
         if (winner === 'A') {
-          scoreA = 1
-          ratingA.wins++
-          ratingB.losses++
-          console.log(`${copyA.model.name} wins`)
+          scoreA = 1;
+          ratingA.wins++;
+          ratingB.losses++;
+          console.log(`${copyA.model.name} wins`);
         } else if (winner === 'B') {
-          scoreA = 0
-          ratingA.losses++
-          ratingB.wins++
-          console.log(`${copyB.model.name} wins`)
+          scoreA = 0;
+          ratingA.losses++;
+          ratingB.wins++;
+          console.log(`${copyB.model.name} wins`);
         } else {
-          scoreA = 0.5
-          ratingA.draws++
-          ratingB.draws++
-          console.log(`TIE`)
+          scoreA = 0.5;
+          ratingA.draws++;
+          ratingB.draws++;
+          console.log(`TIE`);
         }
 
-        const { deltaA, deltaB } = calculateEloChange(ratingA.rating, ratingB.rating, scoreA)
-        ratingA.rating += deltaA
-        ratingB.rating += deltaB
+        const { deltaA, deltaB } = calculateEloChange(ratingA.rating, ratingB.rating, scoreA);
+        ratingA.rating += deltaA;
+        ratingB.rating += deltaB;
       }
     }
   }
 
   // Sort by ELO rating
-  return Array.from(ratings.values()).sort((a, b) => b.rating - a.rating)
+  return Array.from(ratings.values()).sort((a, b) => b.rating - a.rating);
 }
 
 // Main
 async function main() {
-  console.log('╔════════════════════════════════════════════════════════════════╗')
-  console.log('║              Marketing Copy Eval (LLM-as-Judge)                ║')
-  console.log('╚════════════════════════════════════════════════════════════════╝')
-  console.log('')
-  console.log(`Judge Model: ${JUDGE_MODEL}`)
-  console.log(`Tiers: ${tiers.join(', ')}`)
+  console.log('╔════════════════════════════════════════════════════════════════╗');
+  console.log('║              Marketing Copy Eval (LLM-as-Judge)                ║');
+  console.log('╚════════════════════════════════════════════════════════════════╝');
+  console.log('');
+  console.log(`Judge Model: ${JUDGE_MODEL}`);
+  console.log(`Tiers: ${tiers.join(', ')}`);
 
   // Get models to test
-  const models = EVAL_MODELS.filter(m => tiers.includes(m.tier))
-  console.log(`Models: ${models.map(m => m.name).join(', ')}`)
-  console.log(`Test Cases: ${TEST_CASES.length}`)
-  console.log('')
+  const models = EVAL_MODELS.filter((m) => tiers.includes(m.tier));
+  console.log(`Models: ${models.map((m) => m.name).join(', ')}`);
+  console.log(`Test Cases: ${TEST_CASES.length}`);
+  console.log('');
 
   // Generate copy from each model for each test case
-  console.log('🎨 Generating marketing copy...\n')
+  console.log('🎨 Generating marketing copy...\n');
 
-  const allCopies: GeneratedCopy[] = []
-  const startTime = Date.now()
+  const allCopies: GeneratedCopy[] = [];
+  const startTime = Date.now();
 
   for (const testCase of TEST_CASES) {
-    console.log(`   📦 ${testCase.name}:`)
+    console.log(`   📦 ${testCase.name}:`);
 
-    const jobs = models.map(async model => {
+    const jobs = models.map(async (model) => {
       try {
-        const copy = await generateCopy(model, testCase)
-        console.log(`      ✓ ${model.name} (${copy.latencyMs}ms)`)
-        return copy
+        const copy = await generateCopy(model, testCase);
+        console.log(`      ✓ ${model.name} (${copy.latencyMs}ms)`);
+        return copy;
       } catch (err) {
-        console.log(`      ✗ ${model.name}: ${err}`)
-        return null
+        console.log(`      ✗ ${model.name}: ${err}`);
+        return null;
       }
-    })
+    });
 
-    const results = await Promise.all(jobs)
-    allCopies.push(...results.filter((r): r is GeneratedCopy => r !== null))
+    const results = await Promise.all(jobs);
+    allCopies.push(...results.filter((r): r is GeneratedCopy => r !== null));
   }
 
-  const generateTime = Date.now() - startTime
-  console.log(`\n   Generated ${allCopies.length} copies in ${(generateTime / 1000).toFixed(1)}s`)
+  const generateTime = Date.now() - startTime;
+  console.log(`\n   Generated ${allCopies.length} copies in ${(generateTime / 1000).toFixed(1)}s`);
 
   // Run ELO tournament
-  const tournamentStart = Date.now()
-  const eloRatings = await runEloTournament(allCopies, JUDGE_MODEL)
-  const tournamentTime = Date.now() - tournamentStart
+  const tournamentStart = Date.now();
+  const eloRatings = await runEloTournament(allCopies, JUDGE_MODEL);
+  const tournamentTime = Date.now() - tournamentStart;
 
   // Display results
-  console.log('')
-  console.log('╔════════════════════════════════════════════════════════════════╗')
-  console.log('║                     ELO Rankings                               ║')
-  console.log('╚════════════════════════════════════════════════════════════════╝')
-  console.log('')
-  console.log('   Rank | Model                  | ELO    | W   | L   | D   |')
-  console.log('   -----|------------------------|--------|-----|-----|-----|')
+  console.log('');
+  console.log('╔════════════════════════════════════════════════════════════════╗');
+  console.log('║                     ELO Rankings                               ║');
+  console.log('╚════════════════════════════════════════════════════════════════╝');
+  console.log('');
+  console.log('   Rank | Model                  | ELO    | W   | L   | D   |');
+  console.log('   -----|------------------------|--------|-----|-----|-----|');
 
   eloRatings.forEach((rating, idx) => {
-    const rank = `${idx + 1}`.padStart(4)
-    const name = rating.modelName.padEnd(22)
-    const elo = Math.round(rating.rating).toString().padStart(6)
-    const wins = rating.wins.toString().padStart(3)
-    const losses = rating.losses.toString().padStart(3)
-    const draws = rating.draws.toString().padStart(3)
-    console.log(`   ${rank} | ${name} | ${elo} | ${wins} | ${losses} | ${draws} |`)
-  })
+    const rank = `${idx + 1}`.padStart(4);
+    const name = rating.modelName.padEnd(22);
+    const elo = Math.round(rating.rating).toString().padStart(6);
+    const wins = rating.wins.toString().padStart(3);
+    const losses = rating.losses.toString().padStart(3);
+    const draws = rating.draws.toString().padStart(3);
+    console.log(`   ${rank} | ${name} | ${elo} | ${wins} | ${losses} | ${draws} |`);
+  });
 
-  console.log('')
-  console.log(`   Judge: ${JUDGE_MODEL}`)
-  console.log(`   Generation Time: ${(generateTime / 1000).toFixed(1)}s`)
-  console.log(`   Tournament Time: ${(tournamentTime / 1000).toFixed(1)}s`)
-  console.log(`   Total Time: ${((generateTime + tournamentTime) / 1000).toFixed(1)}s`)
+  console.log('');
+  console.log(`   Judge: ${JUDGE_MODEL}`);
+  console.log(`   Generation Time: ${(generateTime / 1000).toFixed(1)}s`);
+  console.log(`   Tournament Time: ${(tournamentTime / 1000).toFixed(1)}s`);
+  console.log(`   Total Time: ${((generateTime + tournamentTime) / 1000).toFixed(1)}s`);
 
   // Show sample outputs from top 3
-  console.log('')
-  console.log('╔════════════════════════════════════════════════════════════════╗')
-  console.log('║                  Sample Outputs (Top 3)                        ║')
-  console.log('╚════════════════════════════════════════════════════════════════╝')
+  console.log('');
+  console.log('╔════════════════════════════════════════════════════════════════╗');
+  console.log('║                  Sample Outputs (Top 3)                        ║');
+  console.log('╚════════════════════════════════════════════════════════════════╝');
 
-  const top3Models = eloRatings.slice(0, 3).map(r => r.modelId)
-  const sampleTestCase = TEST_CASES[0]
+  const top3Models = eloRatings.slice(0, 3).map((r) => r.modelId);
+  const sampleTestCase = TEST_CASES[0];
 
   for (const modelId of top3Models) {
-    const copy = allCopies.find(c => c.model.id === modelId && c.testCase.name === sampleTestCase.name)
+    const copy = allCopies.find((c) => c.model.id === modelId && c.testCase.name === sampleTestCase.name);
     if (copy) {
-      const rank = eloRatings.findIndex(r => r.modelId === modelId) + 1
-      console.log(`\n   #${rank} ${copy.model.name} (${sampleTestCase.name}):`)
-      console.log(`   ─────────────────────────────────────────`)
-      console.log(`   Title: ${copy.copy.title}`)
-      console.log(`   Description: ${copy.copy.description}`)
-      console.log(`   Headline: ${copy.copy.hero.headline}`)
-      console.log(`   Subhead: ${copy.copy.hero.subhead}`)
-      console.log(`   Primary CTA: [${copy.copy.hero.primaryCTA}]`)
-      console.log(`   Secondary CTA: ${copy.copy.hero.secondaryCTA}`)
+      const rank = eloRatings.findIndex((r) => r.modelId === modelId) + 1;
+      console.log(`\n   #${rank} ${copy.model.name} (${sampleTestCase.name}):`);
+      console.log(`   ─────────────────────────────────────────`);
+      console.log(`   Title: ${copy.copy.title}`);
+      console.log(`   Description: ${copy.copy.description}`);
+      console.log(`   Headline: ${copy.copy.hero.headline}`);
+      console.log(`   Subhead: ${copy.copy.hero.subhead}`);
+      console.log(`   Primary CTA: [${copy.copy.hero.primaryCTA}]`);
+      console.log(`   Secondary CTA: ${copy.copy.hero.secondaryCTA}`);
     }
   }
 
-  console.log('')
+  console.log('');
 }
 
-main().catch(console.error)
+main().catch(console.error);

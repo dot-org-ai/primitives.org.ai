@@ -9,14 +9,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Nova",
       "instruct_type": null
     },
@@ -34,17 +28,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "seed",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "seed", "stop", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -62,14 +46,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Nova",
       "instruct_type": null
     },
@@ -87,17 +65,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -120,13 +88,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -179,12 +142,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -231,12 +190,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -294,12 +249,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -351,12 +302,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -416,12 +363,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -480,12 +423,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -537,12 +476,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -599,14 +534,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "file",
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["file", "image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -661,12 +590,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -718,12 +643,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -780,12 +701,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -842,14 +759,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text+image->text+image",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "image",
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["image", "text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -867,16 +778,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "temperature", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -899,13 +801,8 @@
     "context_length": 2000000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Grok",
       "instruct_type": null
     },
@@ -954,16 +851,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -1018,12 +907,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1079,14 +964,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -1143,14 +1022,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "file",
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["file", "image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -1205,13 +1078,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -1268,13 +1136,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -1331,12 +1194,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1386,12 +1245,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1448,12 +1303,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1514,13 +1365,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Nova",
       "instruct_type": null
     },
@@ -1539,14 +1385,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tools", "top_k", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -1569,13 +1408,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1627,13 +1461,8 @@
     "context_length": 32000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text",
-        "audio"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "audio"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -1687,12 +1516,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -1745,14 +1570,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1770,12 +1589,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "reasoning",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "reasoning", "tool_choice", "tools"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -1793,14 +1607,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1855,12 +1663,8 @@
     "context_length": 204800,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1921,12 +1725,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -1974,12 +1774,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -2031,12 +1827,8 @@
     "context_length": 131000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -2054,16 +1846,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "repetition_penalty",
-      "seed",
-      "temperature",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "repetition_penalty", "seed", "temperature", "top_k", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -2086,12 +1869,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": null
     },
@@ -2149,15 +1928,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text+image",
-      "input_modalities": [
-        "file",
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "image",
-        "text"
-      ],
+      "input_modalities": ["file", "image", "text"],
+      "output_modalities": ["image", "text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -2216,13 +1988,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -2242,17 +2009,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -2275,13 +2032,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -2333,13 +2085,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -2397,15 +2144,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text+image",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "image",
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["image", "text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -2464,14 +2204,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -2530,14 +2264,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "file",
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["file", "image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -2596,12 +2324,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": null
     },
@@ -2654,12 +2378,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -2712,14 +2432,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text+image",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "image",
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["image", "text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -2737,14 +2451,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "temperature", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -2767,13 +2474,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -2830,13 +2532,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -2895,14 +2592,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -2920,16 +2611,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -2952,12 +2634,8 @@
     "context_length": 202752,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -3019,12 +2697,8 @@
     "context_length": 202752,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -3078,14 +2752,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -3140,12 +2808,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": "deepseek-v3.1"
     },
@@ -3204,12 +2868,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -3264,12 +2924,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -3287,11 +2943,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "seed",
-      "stop"
-    ],
+    "supported_parameters": ["max_tokens", "seed", "stop"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -3314,16 +2966,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "file",
-        "text",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "file", "text", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -3379,16 +3023,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -3441,13 +3077,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -3504,13 +3135,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -3569,12 +3195,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -3593,16 +3215,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "presence_penalty", "response_format", "seed", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {
       "temperature": 1,
       "top_p": 1,
@@ -3625,12 +3238,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -3682,13 +3291,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -3707,16 +3311,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -3739,12 +3334,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": "deepseek-v3.1"
     },
@@ -3798,12 +3389,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": "deepseek-v3.1"
     },
@@ -3862,13 +3449,8 @@
     "context_length": 2000000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Grok",
       "instruct_type": null
     },
@@ -3923,12 +3505,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -3980,12 +3558,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4043,12 +3617,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -4067,16 +3637,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "presence_penalty", "response_format", "seed", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -4099,13 +3660,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4154,12 +3710,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -4218,12 +3770,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -4276,12 +3824,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4327,12 +3871,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4350,11 +3890,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "temperature", "top_p"],
     "default_parameters": {},
     "provider_model_id": "meituan-longcat/LongCat-Flash-Chat",
     "provider": "atlas-cloud/fp8",
@@ -4373,12 +3909,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -4429,12 +3961,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -4482,12 +4010,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4505,14 +4029,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "reasoning",
-      "response_format",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "reasoning", "response_format", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider": "nvidia"
   },
@@ -4526,12 +4043,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4585,12 +4098,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4645,12 +4154,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4694,12 +4199,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": null
     },
@@ -4757,13 +4258,8 @@
     "context_length": 32767,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama4",
       "instruct_type": null
     },
@@ -4815,12 +4311,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -4870,13 +4362,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -4924,12 +4411,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -4981,12 +4464,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Grok",
       "instruct_type": null
     },
@@ -5038,12 +4517,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": null
     },
@@ -5096,12 +4571,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -5154,14 +4625,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text+image",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "image",
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["image", "text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -5179,14 +4644,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "temperature", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -5209,12 +4667,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": "deepseek-v3.1"
     },
@@ -5271,13 +4725,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "audio",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["audio", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -5330,13 +4779,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -5387,12 +4831,8 @@
     "context_length": 120000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -5445,13 +4885,8 @@
     "context_length": 30000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -5502,13 +4937,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -5567,12 +4997,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -5590,15 +5016,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "stop", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider_model_id": "jamba-mini-1.7-2025-07",
     "provider": "ai21/fp8",
@@ -5617,12 +5035,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -5640,15 +5054,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "stop", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider_model_id": "jamba-large-1.7-2025-07",
     "provider": "ai21/fp8",
@@ -5667,14 +5073,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "file",
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["file", "image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -5693,12 +5093,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs"],
     "default_parameters": {},
     "provider_model_id": "gpt-5-chat-latest",
     "provider": "openai",
@@ -5717,14 +5112,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -5743,16 +5132,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -5775,14 +5155,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -5801,16 +5175,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "gpt-5-mini-2025-08-07",
     "provider": "openai",
@@ -5829,14 +5194,8 @@
     "context_length": 400000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -5855,16 +5214,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "gpt-5-nano-2025-08-07",
     "provider": "openai",
@@ -5883,12 +5233,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -5941,12 +5287,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -6007,12 +5349,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -6064,12 +5402,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -6128,14 +5462,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -6190,12 +5518,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -6246,12 +5570,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -6302,12 +5622,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -6358,12 +5674,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -6425,12 +5737,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -6482,12 +5790,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -6545,12 +5849,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": "qwen3"
     },
@@ -6605,12 +5905,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -6628,13 +5924,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {
       "temperature": 0.75,
       "top_p": null,
@@ -6657,12 +5947,8 @@
     "context_length": 262000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -6706,12 +5992,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -6767,12 +6049,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -6819,13 +6097,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -6874,16 +6147,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -6938,12 +6203,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": null
     },
@@ -6999,12 +6260,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7022,16 +6279,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "seed",
-      "stop",
-      "temperature",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "seed", "stop", "temperature", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "stable",
     "provider": "switchpoint",
@@ -7050,12 +6298,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7073,12 +6317,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "seed",
-      "stop",
-      "temperature"
-    ],
+    "supported_parameters": ["max_tokens", "seed", "stop", "temperature"],
     "default_parameters": {},
     "provider": "moonshotai"
   },
@@ -7092,12 +6331,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7149,13 +6384,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7204,12 +6434,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -7260,12 +6486,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -7319,12 +6541,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7366,13 +6584,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Grok",
       "instruct_type": null
     },
@@ -7423,12 +6636,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7446,16 +6655,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "stop",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "response_format", "seed", "stop", "temperature", "top_p"],
     "default_parameters": {},
     "provider": "google"
   },
@@ -7469,12 +6669,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7520,12 +6716,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -7569,12 +6761,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -7627,12 +6815,8 @@
     "context_length": 262144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7650,11 +6834,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -7677,12 +6857,8 @@
     "context_length": 81920,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7700,11 +6876,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -7727,13 +6899,8 @@
     "context_length": 123000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7782,12 +6949,8 @@
     "context_length": 123000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7836,12 +6999,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": null
     },
@@ -7890,12 +7049,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -7948,13 +7103,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -8009,12 +7159,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -8065,16 +7211,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "file",
-        "image",
-        "text",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["file", "image", "text", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -8130,16 +7268,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -8194,12 +7324,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -8245,14 +7371,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "file",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "file", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -8270,16 +7390,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "o3-pro-2025-06-10",
     "provider": "openai",
@@ -8298,12 +7409,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Grok",
       "instruct_type": null
     },
@@ -8355,12 +7462,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Grok",
       "instruct_type": null
     },
@@ -8412,12 +7515,8 @@
     "context_length": 40000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -8470,12 +7569,8 @@
     "context_length": 40960,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -8523,12 +7618,8 @@
     "context_length": 40960,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -8581,15 +7672,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "file",
-        "image",
-        "text",
-        "audio"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["file", "image", "text", "audio"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -8640,12 +7724,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": "deepseek-r1"
     },
@@ -8700,12 +7780,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": "deepseek-r1"
     },
@@ -8762,14 +7838,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -8789,17 +7859,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -8822,14 +7882,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -8849,17 +7903,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "claude-sonnet-4@20250514",
     "provider": "google-vertex",
@@ -8878,12 +7922,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -8937,12 +7977,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -8960,16 +7996,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "stop",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "response_format", "seed", "stop", "temperature", "top_p"],
     "default_parameters": {},
     "provider": "google"
   },
@@ -8983,12 +8010,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9036,13 +8059,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -9061,16 +8079,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "codex-mini-latest",
     "provider": "openai",
@@ -9089,12 +8098,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9147,13 +8152,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -9204,16 +8204,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -9268,13 +8260,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9322,12 +8309,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9375,12 +8358,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9430,12 +8409,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9483,12 +8458,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9539,12 +8510,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9597,12 +8564,8 @@
     "context_length": 40960,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": "qwen3"
     },
@@ -9648,12 +8611,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -9702,13 +8661,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -9758,12 +8712,8 @@
     "context_length": 40960,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": "qwen3"
     },
@@ -9818,12 +8768,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": "qwen3"
     },
@@ -9879,12 +8825,8 @@
     "context_length": 40960,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": "qwen3"
     },
@@ -9938,12 +8880,8 @@
     "context_length": 40960,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": "qwen3"
     },
@@ -9999,12 +8937,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": "qwen3"
     },
@@ -10050,12 +8984,8 @@
     "context_length": 40960,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen3",
       "instruct_type": "qwen3"
     },
@@ -10112,12 +9042,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -10161,12 +9087,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -10217,12 +9139,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": "deepseek-r1"
     },
@@ -10273,14 +9191,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -10299,16 +9211,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "o4-mini-2025-04-16",
     "provider": "openai",
@@ -10327,14 +9230,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -10353,16 +9250,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "o3-2025-04-16",
     "provider": "openai",
@@ -10381,14 +9269,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -10407,16 +9289,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "o4-mini-2025-04-16",
     "provider": "openai",
@@ -10435,12 +9308,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -10487,14 +9356,8 @@
     "context_length": 1047576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -10513,14 +9376,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "gpt-4.1-2025-04-14",
     "provider": "openai",
@@ -10539,14 +9395,8 @@
     "context_length": 1047576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -10565,14 +9415,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "gpt-4.1-mini-2025-04-14",
     "provider": "openai",
@@ -10591,14 +9434,8 @@
     "context_length": 1047576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "image",
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["image", "text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -10617,14 +9454,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "gpt-4.1-nano-2025-04-14",
     "provider": "openai",
@@ -10643,12 +9473,8 @@
     "context_length": 4096,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "code-llama"
     },
@@ -10696,12 +9522,8 @@
     "context_length": 4096,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "alpaca"
     },
@@ -10749,12 +9571,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "deepseek-r1"
     },
@@ -10805,12 +9623,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Grok",
       "instruct_type": null
     },
@@ -10861,12 +9675,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Grok",
       "instruct_type": null
     },
@@ -10917,12 +9727,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": null
     },
@@ -10971,13 +9777,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama4",
       "instruct_type": null
     },
@@ -11031,13 +9832,8 @@
     "context_length": 327680,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama4",
       "instruct_type": null
     },
@@ -11090,13 +9886,8 @@
     "context_length": 16384,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -11149,12 +9940,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -11211,14 +9998,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -11236,14 +10017,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "response_format",
-      "seed",
-      "structured_outputs"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "structured_outputs"],
     "default_parameters": {},
     "provider_model_id": "o1-pro",
     "provider": "openai",
@@ -11262,13 +10036,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -11314,13 +10083,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -11373,12 +10137,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -11415,13 +10175,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": "gemma"
     },
@@ -11439,14 +10194,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "temperature", "top_p"],
     "default_parameters": {},
     "provider": "google"
   },
@@ -11460,13 +10208,8 @@
     "context_length": 96000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": "gemma"
     },
@@ -11515,13 +10258,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": "gemma"
     },
@@ -11539,12 +10277,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "seed",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "seed", "temperature", "top_p"],
     "default_parameters": {},
     "provider": "google"
   },
@@ -11558,13 +10291,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": "gemma"
     },
@@ -11615,12 +10343,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -11668,12 +10392,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -11691,12 +10411,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "structured_outputs",
-      "web_search_options"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "structured_outputs", "web_search_options"],
     "default_parameters": {},
     "provider_model_id": "gpt-4o-mini-search-preview-2025-03-11",
     "provider": "openai",
@@ -11715,12 +10430,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -11738,12 +10449,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "structured_outputs",
-      "web_search_options"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "structured_outputs", "web_search_options"],
     "default_parameters": {},
     "provider_model_id": "gpt-4o-search-preview-2025-03-11",
     "provider": "openai",
@@ -11762,13 +10468,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": "gemma"
     },
@@ -11810,13 +10511,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": "gemma"
     },
@@ -11869,12 +10565,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -11923,13 +10615,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -11978,13 +10665,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "deepseek-r1"
     },
@@ -12031,13 +10713,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -12055,15 +10732,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "temperature",
-      "top_k",
-      "top_p",
-      "web_search_options"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "temperature", "top_k", "top_p", "web_search_options"],
     "default_parameters": {},
     "provider_model_id": "sonar-pro",
     "provider": "perplexity",
@@ -12082,12 +10751,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "deepseek-r1"
     },
@@ -12134,12 +10799,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": "qwq"
     },
@@ -12194,16 +10855,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -12221,17 +10874,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "stop",
-      "structured_outputs",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -12254,14 +10897,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -12281,16 +10918,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "stop", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider": "anthropic"
   },
@@ -12304,14 +10932,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -12331,17 +10953,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "claude-3-7-sonnet@20250219",
     "provider": "google-vertex/us",
@@ -12360,12 +10972,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -12416,12 +11024,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "none"
     },
@@ -12471,13 +11075,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -12496,14 +11095,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "o3-mini-2025-01-31",
     "provider": "openai",
@@ -12522,16 +11114,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file",
-        "audio",
-        "video"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file", "audio", "video"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -12552,17 +11136,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "stop",
-      "structured_outputs",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "stop", "structured_outputs", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -12585,13 +11159,8 @@
     "context_length": 7500,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -12609,14 +11178,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "presence_penalty", "response_format", "seed", "temperature", "top_p"],
     "default_parameters": {},
     "provider_model_id": "qwen-vl-plus",
     "provider": "alibaba",
@@ -12635,12 +11197,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -12658,13 +11216,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "temperature", "top_p"],
     "default_parameters": {},
     "provider_model_id": "aion-labs/aion-1.0",
     "provider": "aion-labs",
@@ -12683,12 +11235,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -12706,13 +11254,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "include_reasoning",
-      "max_tokens",
-      "reasoning",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["include_reasoning", "max_tokens", "reasoning", "temperature", "top_p"],
     "default_parameters": {},
     "provider_model_id": "aion-labs/aion-1.0-mini",
     "provider": "aion-labs/bf16",
@@ -12731,12 +11273,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -12754,11 +11292,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "temperature", "top_p"],
     "default_parameters": {},
     "provider_model_id": "aion-labs/aion-rp-llama-3.1-8b",
     "provider": "aion-labs",
@@ -12777,13 +11311,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -12801,16 +11330,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "presence_penalty", "response_format", "seed", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {
       "temperature": null,
       "top_p": null,
@@ -12833,12 +11353,8 @@
     "context_length": 1000000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -12857,16 +11373,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "presence_penalty", "response_format", "seed", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider_model_id": "qwen-turbo",
     "provider": "alibaba",
@@ -12885,13 +11392,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -12942,12 +11444,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -12966,16 +11464,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "presence_penalty", "response_format", "seed", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider_model_id": "qwen-plus",
     "provider": "alibaba",
@@ -12994,12 +11483,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -13018,16 +11503,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "presence_penalty",
-      "response_format",
-      "seed",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "presence_penalty", "response_format", "seed", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider_model_id": "qwen-max",
     "provider": "alibaba",
@@ -13046,13 +11522,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -13071,14 +11542,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "o3-mini-2025-01-31",
     "provider": "openai",
@@ -13097,12 +11561,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -13157,12 +11617,8 @@
     "context_length": 64000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": "deepseek-r1"
     },
@@ -13214,12 +11670,8 @@
     "context_length": 127000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "deepseek-r1"
     },
@@ -13266,13 +11718,8 @@
     "context_length": 127072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -13290,15 +11737,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "temperature",
-      "top_k",
-      "top_p",
-      "web_search_options"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "temperature", "top_k", "top_p", "web_search_options"],
     "default_parameters": {},
     "provider_model_id": "sonar",
     "provider": "perplexity",
@@ -13317,12 +11756,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "deepseek-r1"
     },
@@ -13377,12 +11812,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": "deepseek-r1"
     },
@@ -13436,13 +11867,8 @@
     "context_length": 1000192,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -13460,11 +11886,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "temperature", "top_p"],
     "default_parameters": {},
     "provider_model_id": "MiniMax-Text-01",
     "provider": "minimax",
@@ -13483,12 +11905,8 @@
     "context_length": 256000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -13539,12 +11957,8 @@
     "context_length": 16384,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -13594,12 +12008,8 @@
     "context_length": 16000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": null
     },
@@ -13648,12 +12058,8 @@
     "context_length": 163840,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "DeepSeek",
       "instruct_type": null
     },
@@ -13705,12 +12111,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -13760,14 +12162,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -13786,14 +12182,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "structured_outputs",
-      "tool_choice",
-      "tools"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "structured_outputs", "tool_choice", "tools"],
     "default_parameters": {},
     "provider_model_id": "o1-2024-12-17",
     "provider": "openai",
@@ -13812,12 +12201,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Cohere",
       "instruct_type": null
     },
@@ -13865,13 +12250,8 @@
     "context_length": 1048576,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": null
     },
@@ -13889,16 +12269,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "response_format",
-      "seed",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "response_format", "seed", "stop", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider": "google"
   },
@@ -13912,12 +12283,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -13960,12 +12327,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -14022,13 +12385,8 @@
     "context_length": 300000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Nova",
       "instruct_type": null
     },
@@ -14046,14 +12404,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "us.amazon.nova-lite-v1:0",
     "provider": "amazon-bedrock",
@@ -14072,12 +12423,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Nova",
       "instruct_type": null
     },
@@ -14095,14 +12442,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "us.amazon.nova-micro-v1:0",
     "provider": "amazon-bedrock",
@@ -14121,13 +12461,8 @@
     "context_length": 300000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Nova",
       "instruct_type": null
     },
@@ -14145,14 +12480,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "us.amazon.nova-pro-v1:0",
     "provider": "amazon-bedrock",
@@ -14171,14 +12499,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -14232,12 +12554,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -14288,12 +12606,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -14344,13 +12658,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -14401,12 +12710,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": "chatml"
     },
@@ -14457,12 +12762,8 @@
     "context_length": 16000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "vicuna"
     },
@@ -14511,12 +12812,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -14564,14 +12861,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -14591,15 +12882,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "claude-3-5-haiku@20241022",
     "provider": "google-vertex",
@@ -14618,13 +12901,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -14644,15 +12922,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "claude-3-5-haiku-20241022",
     "provider": "anthropic",
@@ -14671,12 +12941,8 @@
     "context_length": 16384,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": "chatml"
     },
@@ -14729,14 +12995,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -14754,15 +13014,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "us.anthropic.claude-3-5-sonnet-20241022-v2:0",
     "provider": "amazon-bedrock",
@@ -14781,12 +13033,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -14837,12 +13085,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -14893,12 +13137,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": "chatml"
     },
@@ -14951,12 +13191,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -15007,12 +13243,8 @@
     "context_length": 8000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -15030,12 +13262,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "top_p"],
     "default_parameters": {},
     "provider_model_id": "inflection_3_pi",
     "provider": "inflection",
@@ -15054,12 +13281,8 @@
     "context_length": 8000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": null
     },
@@ -15077,12 +13300,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "top_p"],
     "default_parameters": {},
     "provider_model_id": "inflection_3_productivity",
     "provider": "inflection",
@@ -15101,12 +13319,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": "chatml"
     },
@@ -15159,12 +13373,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -15182,15 +13392,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "stop",
-      "temperature",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "stop", "temperature", "top_k", "top_p"],
     "default_parameters": {},
     "provider": "meta-llama"
   },
@@ -15204,12 +13406,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -15261,12 +13459,8 @@
     "context_length": 60000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -15284,16 +13478,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "repetition_penalty",
-      "seed",
-      "temperature",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "repetition_penalty", "seed", "temperature", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "@cf/meta/llama-3.2-1b-instruct",
     "provider": "cloudflare",
@@ -15312,13 +13497,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -15367,13 +13547,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -15423,12 +13598,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": "chatml"
     },
@@ -15481,12 +13652,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -15540,13 +13707,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -15601,12 +13763,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Cohere",
       "instruct_type": null
     },
@@ -15656,12 +13814,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Cohere",
       "instruct_type": null
     },
@@ -15711,12 +13865,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -15768,13 +13918,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Qwen",
       "instruct_type": null
     },
@@ -15823,12 +13968,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "phi3"
     },
@@ -15846,13 +13987,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider_model_id": "phi-35-mini-128k-instruct",
     "provider": "azure",
@@ -15871,12 +14006,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "chatml"
     },
@@ -15926,12 +14057,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "chatml"
     },
@@ -15949,15 +14076,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "stop",
-      "temperature",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "stop", "temperature", "top_k", "top_p"],
     "default_parameters": {},
     "provider": "nousresearch"
   },
@@ -15971,12 +14090,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "chatml"
     },
@@ -16025,13 +14140,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -16081,12 +14191,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -16136,14 +14242,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -16197,12 +14297,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "none"
     },
@@ -16251,12 +14347,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -16311,12 +14403,8 @@
     "context_length": 130815,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -16369,12 +14457,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -16426,12 +14510,8 @@
     "context_length": 131072,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -16485,14 +14565,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -16546,14 +14620,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -16607,12 +14675,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": "gemma"
     },
@@ -16658,12 +14722,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Gemini",
       "instruct_type": "gemma"
     },
@@ -16681,15 +14741,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "repetition_penalty",
-      "temperature",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "repetition_penalty", "temperature", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "google/gemma-2-9b-it-fast",
     "provider": "nebius/fast",
@@ -16708,12 +14760,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -16762,12 +14810,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "chatml"
     },
@@ -16816,12 +14860,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -16869,12 +14909,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -16928,12 +14964,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -16983,12 +15015,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "phi3"
     },
@@ -17006,13 +15034,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider_model_id": "phi3-mini-128k",
     "provider": "azure",
@@ -17031,12 +15053,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Other",
       "instruct_type": "phi3"
     },
@@ -17054,13 +15072,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "temperature", "tool_choice", "tools", "top_p"],
     "default_parameters": {},
     "provider_model_id": "phi3-medium-128k",
     "provider": "azure",
@@ -17079,12 +15091,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "none"
     },
@@ -17132,14 +15140,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -17192,14 +15194,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -17253,14 +15249,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image",
-        "file"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image", "file"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -17308,12 +15298,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -17366,12 +15352,8 @@
     "context_length": 8192,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama3",
       "instruct_type": "llama3"
     },
@@ -17423,12 +15405,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -17479,12 +15457,8 @@
     "context_length": 65536,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "vicuna"
     },
@@ -17533,13 +15507,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -17591,13 +15560,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -17617,15 +15581,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "claude-3-haiku-20240307",
     "provider": "anthropic",
@@ -17644,13 +15600,8 @@
     "context_length": 200000,
     "architecture": {
       "modality": "text+image->text",
-      "input_modalities": [
-        "text",
-        "image"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text", "image"],
+      "output_modalities": ["text"],
       "tokenizer": "Claude",
       "instruct_type": null
     },
@@ -17670,15 +15621,7 @@
       "is_moderated": true
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "max_tokens",
-      "stop",
-      "temperature",
-      "tool_choice",
-      "tools",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["max_tokens", "stop", "temperature", "tool_choice", "tools", "top_k", "top_p"],
     "default_parameters": {},
     "provider_model_id": "claude-3-opus-20240229",
     "provider": "anthropic",
@@ -17697,12 +15640,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -17753,12 +15692,8 @@
     "context_length": 4095,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -17810,12 +15745,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -17867,12 +15798,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -17923,12 +15850,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": null
     },
@@ -17979,12 +15902,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -18034,12 +15953,8 @@
     "context_length": 32768,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -18093,12 +16008,8 @@
     "context_length": 4096,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama2",
       "instruct_type": "alpaca"
     },
@@ -18152,12 +16063,8 @@
     "context_length": 6144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama2",
       "instruct_type": "airoboros"
     },
@@ -18210,12 +16117,8 @@
     "context_length": 2000000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Router",
       "instruct_type": null
     },
@@ -18243,12 +16146,8 @@
     "context_length": 128000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -18300,12 +16199,8 @@
     "context_length": 4095,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": "chatml"
     },
@@ -18355,12 +16250,8 @@
     "context_length": 2824,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Mistral",
       "instruct_type": "mistral"
     },
@@ -18378,16 +16269,7 @@
       "is_moderated": false
     },
     "per_request_limits": null,
-    "supported_parameters": [
-      "frequency_penalty",
-      "max_tokens",
-      "presence_penalty",
-      "repetition_penalty",
-      "seed",
-      "temperature",
-      "top_k",
-      "top_p"
-    ],
+    "supported_parameters": ["frequency_penalty", "max_tokens", "presence_penalty", "repetition_penalty", "seed", "temperature", "top_k", "top_p"],
     "default_parameters": {
       "temperature": 0.3
     },
@@ -18408,12 +16290,8 @@
     "context_length": 16385,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -18465,12 +16343,8 @@
     "context_length": 8000,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama2",
       "instruct_type": "alpaca"
     },
@@ -18523,12 +16397,8 @@
     "context_length": 6144,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama2",
       "instruct_type": "alpaca"
     },
@@ -18582,12 +16452,8 @@
     "context_length": 4096,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "Llama2",
       "instruct_type": "alpaca"
     },
@@ -18641,12 +16507,8 @@
     "context_length": 8191,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -18698,12 +16560,8 @@
     "context_length": 8191,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },
@@ -18755,12 +16613,8 @@
     "context_length": 16385,
     "architecture": {
       "modality": "text->text",
-      "input_modalities": [
-        "text"
-      ],
-      "output_modalities": [
-        "text"
-      ],
+      "input_modalities": ["text"],
+      "output_modalities": ["text"],
       "tokenizer": "GPT",
       "instruct_type": null
     },

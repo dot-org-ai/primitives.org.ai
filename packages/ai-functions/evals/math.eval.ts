@@ -5,10 +5,10 @@
  * to word problems.
  */
 
-import { evalite } from 'evalite'
-import { generateObject } from '../src/generate.js'
-import { schema } from '../src/schema.js'
-import { createModelVariants, type EvalModel } from '../src/eval/models.js'
+import { evalite } from 'evalite';
+import { generateObject } from '../src/generate.js';
+import { schema } from '../src/schema.js';
+import { createModelVariants, type EvalModel } from '../src/eval/models.js';
 
 // Math test cases
 const TEST_CASES = [
@@ -22,17 +22,21 @@ const TEST_CASES = [
   { problem: 'A train travels 240 miles in 4 hours. What is the average speed in mph?', expected: 60, difficulty: 'medium' },
 
   // Multi-step
-  { problem: 'A company has 120 employees. 40% work in engineering, and 25% of engineers are senior. How many senior engineers?', expected: 12, difficulty: 'hard' },
-]
+  {
+    problem: 'A company has 120 employees. 40% work in engineering, and 25% of engineers are senior. How many senior engineers?',
+    expected: 12,
+    difficulty: 'hard',
+  },
+];
 
-const modelVariants = createModelVariants({ tiers: ['fast'] })
+const modelVariants = createModelVariants({ tiers: ['fast'] });
 
 evalite.each(modelVariants)('Math', {
-  data: TEST_CASES.map(tc => ({ input: tc, expected: tc.expected })),
+  data: TEST_CASES.map((tc) => ({ input: tc, expected: tc.expected })),
 
   task: async (input, variant) => {
-    const model = variant as EvalModel
-    const startTime = Date.now()
+    const model = variant as EvalModel;
+    const startTime = Date.now();
 
     const { object, usage } = await generateObject({
       model: model.id,
@@ -41,9 +45,9 @@ evalite.each(modelVariants)('Math', {
         reasoning: 'Step by step reasoning',
       }),
       prompt: `Solve this math problem:\n\n${input.problem}`,
-    })
+    });
 
-    const latencyMs = Date.now() - startTime
+    const latencyMs = Date.now() - startTime;
 
     return {
       answer: object.answer,
@@ -55,7 +59,7 @@ evalite.each(modelVariants)('Math', {
       modelName: model.name,
       latencyMs,
       usage,
-    }
+    };
   },
 
   scorers: [
@@ -64,10 +68,10 @@ evalite.each(modelVariants)('Math', {
       name: 'Correct Answer',
       description: 'Whether the numeric answer is correct',
       scorer: ({ output, expected }) => {
-        const answer = output.answer as number
-        const exp = expected as number
+        const answer = output.answer as number;
+        const exp = expected as number;
         // Allow small floating point tolerance
-        return { score: Math.abs(answer - exp) < 0.01 ? 1 : 0 }
+        return { score: Math.abs(answer - exp) < 0.01 ? 1 : 0 };
       },
     },
 
@@ -76,10 +80,10 @@ evalite.each(modelVariants)('Math', {
       name: 'Shows Work',
       description: 'Whether model explains reasoning',
       scorer: ({ output }) => {
-        const reasoning = output.reasoning as string
-        if (!reasoning || reasoning.length < 20) return { score: 0.2 }
-        if (reasoning.length > 50) return { score: 1 }
-        return { score: 0.6 }
+        const reasoning = output.reasoning as string;
+        if (!reasoning || reasoning.length < 20) return { score: 0.2 };
+        if (reasoning.length > 50) return { score: 1 };
+        return { score: 0.6 };
       },
     },
   ],
@@ -91,4 +95,4 @@ evalite.each(modelVariants)('Math', {
     { label: 'Got', value: output.answer },
     { label: 'Correct', value: Math.abs((output.answer as number) - (expected as number)) < 0.01 ? 'Yes' : 'No' },
   ],
-})
+});

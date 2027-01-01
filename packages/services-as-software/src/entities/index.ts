@@ -27,7 +27,7 @@ export {
   ServiceExecution,
   ServiceEntities,
   ServiceCategories,
-} from './services.js'
+} from './services.js';
 
 // =============================================================================
 // Delivery (AI delivery mechanics)
@@ -42,50 +42,25 @@ export {
   QualityGate,
   DeliveryEntities,
   DeliveryCategories,
-} from './delivery.js'
+} from './delivery.js';
 
 // =============================================================================
 // Billing (Billing & commerce)
 // =============================================================================
 
-export {
-  ServiceQuote,
-  ServiceOrder,
-  ServiceSubscription,
-  Usage,
-  Invoice,
-  Payment,
-  BillingEntities,
-  BillingCategories,
-} from './billing.js'
+export { ServiceQuote, ServiceOrder, ServiceSubscription, Usage, Invoice, Payment, BillingEntities, BillingCategories } from './billing.js';
 
 // =============================================================================
 // Operations (Service operations)
 // =============================================================================
 
-export {
-  SLA,
-  SLO,
-  ServiceIncident,
-  SupportTicket,
-  ServiceFeedback,
-  ServiceMetric,
-  OperationsEntities,
-  OperationsCategories,
-} from './operations.js'
+export { SLA, SLO, ServiceIncident, SupportTicket, ServiceFeedback, ServiceMetric, OperationsEntities, OperationsCategories } from './operations.js';
 
 // =============================================================================
 // Customers (Customer entities)
 // =============================================================================
 
-export {
-  ServiceCustomer,
-  ServiceEntitlement,
-  CustomerUsage,
-  CustomerSegment,
-  CustomerEntities,
-  CustomerCategories,
-} from './customers.js'
+export { ServiceCustomer, ServiceEntitlement, CustomerUsage, CustomerSegment, CustomerEntities, CustomerCategories } from './customers.js';
 
 // =============================================================================
 // Orchestration (Service orchestration)
@@ -99,18 +74,18 @@ export {
   ServiceWorker,
   OrchestrationEntities,
   OrchestrationCategories,
-} from './orchestration.js'
+} from './orchestration.js';
 
 // =============================================================================
 // All Entities Collection
 // =============================================================================
 
-import { ServiceEntities } from './services.js'
-import { DeliveryEntities } from './delivery.js'
-import { BillingEntities } from './billing.js'
-import { OperationsEntities } from './operations.js'
-import { CustomerEntities } from './customers.js'
-import { OrchestrationEntities } from './orchestration.js'
+import { ServiceEntities } from './services.js';
+import { DeliveryEntities } from './delivery.js';
+import { BillingEntities } from './billing.js';
+import { OperationsEntities } from './operations.js';
+import { CustomerEntities } from './customers.js';
+import { OrchestrationEntities } from './orchestration.js';
 
 /**
  * All services-as-software entities organized by category
@@ -122,21 +97,14 @@ export const AllServiceEntities = {
   operations: OperationsEntities,
   customers: CustomerEntities,
   orchestration: OrchestrationEntities,
-} as const
+} as const;
 
 /**
  * All entity category names
  */
-export const ServiceEntityCategories = [
-  'services',
-  'delivery',
-  'billing',
-  'operations',
-  'customers',
-  'orchestration',
-] as const
+export const ServiceEntityCategories = ['services', 'delivery', 'billing', 'operations', 'customers', 'orchestration'] as const;
 
-export type ServiceEntityCategory = (typeof ServiceEntityCategories)[number]
+export type ServiceEntityCategory = (typeof ServiceEntityCategories)[number];
 
 /**
  * Flat list of all entities for quick access
@@ -154,4 +122,4 @@ export const Entities = {
   ...CustomerEntities,
   // Orchestration
   ...OrchestrationEntities,
-} as const
+} as const;

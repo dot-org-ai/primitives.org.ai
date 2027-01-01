@@ -7,21 +7,21 @@
  * @packageDocumentation
  */
 
-import { resolve, get, list, type ModelInfo } from 'language-models'
+import { resolve, get, list, type ModelInfo } from 'language-models';
 
-export type ModelTier = 'best' | 'fast' | 'cheap'
+export type ModelTier = 'best' | 'fast' | 'cheap';
 
 export interface EvalModel {
   /** Alias or full model ID */
-  id: string
+  id: string;
   /** Human-readable name */
-  name: string
+  name: string;
   /** Provider slug */
-  provider: string
+  provider: string;
   /** Capability tier */
-  tier: ModelTier
+  tier: ModelTier;
   /** Optional notes */
-  notes?: string
+  notes?: string;
 }
 
 // ============================================================================
@@ -80,79 +80,76 @@ export const EVAL_MODELS: EvalModel[] = [
   { id: 'x-ai/grok-4', name: 'Grok 4', provider: 'x-ai', tier: 'best', notes: '256K context, reasoning' },
   { id: 'x-ai/grok-4.1-fast', name: 'Grok 4.1 Fast', provider: 'x-ai', tier: 'fast', notes: '2M context, agentic' },
   { id: 'x-ai/grok-4-fast', name: 'Grok 4 Fast', provider: 'x-ai', tier: 'fast', notes: '2M context' },
-]
+];
 
 /**
  * Get models by tier
  */
 export function getModelsByTier(tier: ModelTier): EvalModel[] {
-  return EVAL_MODELS.filter(m => m.tier === tier)
+  return EVAL_MODELS.filter((m) => m.tier === tier);
 }
 
 /**
  * Get models by provider
  */
 export function getModelsByProvider(provider: string): EvalModel[] {
-  return EVAL_MODELS.filter(m => m.provider === provider)
+  return EVAL_MODELS.filter((m) => m.provider === provider);
 }
 
 /**
  * Get model info from language-models package (includes pricing)
  */
 export function getModelInfo(id: string): ModelInfo | undefined {
-  const resolved = resolve(id)
-  return get(resolved)
+  const resolved = resolve(id);
+  return get(resolved);
 }
 
 /**
  * Get pricing for a model (from OpenRouter data)
  */
 export function getModelPricing(id: string): { prompt: number; completion: number } | undefined {
-  const info = getModelInfo(id)
-  if (!info?.pricing) return undefined
+  const info = getModelInfo(id);
+  if (!info?.pricing) return undefined;
 
   return {
     prompt: parseFloat(info.pricing.prompt) * 1_000_000, // Convert to per-million
     completion: parseFloat(info.pricing.completion) * 1_000_000,
-  }
+  };
 }
 
 /**
  * Create evalite variants for model testing
  */
-export function createModelVariants(opts?: {
-  tiers?: ModelTier[]
-  providers?: string[]
-}): Array<{ name: string; input: EvalModel }> {
-  let models = EVAL_MODELS
+export function createModelVariants(opts?: { tiers?: ModelTier[]; providers?: string[] }): Array<{ name: string; input: EvalModel }> {
+  let models = EVAL_MODELS;
 
   if (opts?.tiers) {
-    models = models.filter(m => opts.tiers!.includes(m.tier))
+    models = models.filter((m) => opts.tiers!.includes(m.tier));
   }
 
   if (opts?.providers) {
-    models = models.filter(m => opts.providers!.includes(m.provider))
+    models = models.filter((m) => opts.providers!.includes(m.provider));
   }
 
-  return models.map(model => ({
+  return models.map((model) => ({
     name: `${model.provider}/${model.name}`,
     input: model,
-  }))
+  }));
 }
 
 /**
  * Get a representative model from each provider for a given tier
  */
 export function getRepresentativeModels(tier: ModelTier): EvalModel[] {
-  const seen = new Set<string>()
-  const result: EvalModel[] = []
+  const seen = new Set<string>();
+  const result: EvalModel[] = [];
 
   for (const model of EVAL_MODELS) {
     if (model.tier === tier && !seen.has(model.provider)) {
-      seen.add(model.provider)
-      result.push(model)
+      seen.add(model.provider);
+      result.push(model);
     }
   }
 
-  return result
+  return result;
 }

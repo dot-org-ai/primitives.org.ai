@@ -2,8 +2,8 @@
  * Decision making utilities
  */
 
-import type { DecideOptions, DecisionResult } from './types.js'
-import { track } from './tracking.js'
+import type { DecideOptions, DecisionResult } from './types.js';
+import { track } from './tracking.js';
 
 /**
  * Make a decision by evaluating and scoring multiple options
@@ -52,28 +52,26 @@ import { track } from './tracking.js'
  * // ]
  * ```
  */
-export async function decide<T>(
-  options: DecideOptions<T>
-): Promise<DecisionResult<T>> {
-  const { options: choices, score, context, returnAll = false } = options
+export async function decide<T>(options: DecideOptions<T>): Promise<DecisionResult<T>> {
+  const { options: choices, score, context, returnAll = false } = options;
 
   if (choices.length === 0) {
-    throw new Error('Cannot decide with empty options')
+    throw new Error('Cannot decide with empty options');
   }
 
   // Score all options
   const scoredOptions = await Promise.all(
     choices.map(async (option) => {
-      const optionScore = await score(option)
-      return { option, score: optionScore }
+      const optionScore = await score(option);
+      return { option, score: optionScore };
     })
-  )
+  );
 
   // Sort by score (highest first)
-  const sorted = scoredOptions.sort((a, b) => b.score - a.score)
+  const sorted = scoredOptions.sort((a, b) => b.score - a.score);
 
   // Select best option
-  const best = sorted[0]!
+  const best = sorted[0]!;
 
   // Track decision
   track({
@@ -85,18 +83,18 @@ export async function decide<T>(
       selectedScore: best.score,
       allScores: sorted.map((s) => s.score),
     },
-  })
+  });
 
   const result: DecisionResult<T> = {
     selected: best.option,
     score: best.score,
-  }
+  };
 
   if (returnAll) {
-    result.allOptions = sorted
+    result.allOptions = sorted;
   }
 
-  return result
+  return result;
 }
 
 /**
@@ -117,34 +115,32 @@ export async function decide<T>(
  * console.log(result) // Most likely 'A', but could be B or C
  * ```
  */
-export function decideWeighted<T>(
-  options: Array<{ value: T; weight: number }>
-): T {
+export function decideWeighted<T>(options: Array<{ value: T; weight: number }>): T {
   if (options.length === 0) {
-    throw new Error('Cannot decide with empty options')
+    throw new Error('Cannot decide with empty options');
   }
 
   // Calculate total weight
-  const totalWeight = options.reduce((sum, opt) => sum + opt.weight, 0)
+  const totalWeight = options.reduce((sum, opt) => sum + opt.weight, 0);
 
   if (totalWeight <= 0) {
-    throw new Error('Total weight must be positive')
+    throw new Error('Total weight must be positive');
   }
 
   // Generate random value between 0 and totalWeight
-  const random = Math.random() * totalWeight
+  const random = Math.random() * totalWeight;
 
   // Find the option that corresponds to this random value
-  let cumulative = 0
+  let cumulative = 0;
   for (const option of options) {
-    cumulative += option.weight
+    cumulative += option.weight;
     if (random <= cumulative) {
-      return option.value
+      return option.value;
     }
   }
 
   // Fallback (should not reach here due to floating point precision)
-  return options[options.length - 1]!.value
+  return options[options.length - 1]!.value;
 }
 
 /**
@@ -164,20 +160,18 @@ export function decideWeighted<T>(
  * })
  * ```
  */
-export async function decideEpsilonGreedy<T>(
-  options: DecideOptions<T> & { epsilon: number }
-): Promise<DecisionResult<T>> {
-  const { epsilon, options: choices, score, context } = options
+export async function decideEpsilonGreedy<T>(options: DecideOptions<T> & { epsilon: number }): Promise<DecisionResult<T>> {
+  const { epsilon, options: choices, score, context } = options;
 
   if (epsilon < 0 || epsilon > 1) {
-    throw new Error('Epsilon must be between 0 and 1')
+    throw new Error('Epsilon must be between 0 and 1');
   }
 
   // Exploration: random selection
   if (Math.random() < epsilon) {
-    const randomIndex = Math.floor(Math.random() * choices.length)
-    const selected = choices[randomIndex]!
-    const selectedScore = await score(selected)
+    const randomIndex = Math.floor(Math.random() * choices.length);
+    const selected = choices[randomIndex]!;
+    const selectedScore = await score(selected);
 
     track({
       type: 'decision.made',
@@ -188,16 +182,16 @@ export async function decideEpsilonGreedy<T>(
         epsilon,
         selectedScore,
       },
-    })
+    });
 
     return {
       selected,
       score: selectedScore,
-    }
+    };
   }
 
   // Exploitation: best option
-  const result = await decide({ options: choices, score, context })
+  const result = await decide({ options: choices, score, context });
 
   track({
     type: 'decision.made',
@@ -208,9 +202,9 @@ export async function decideEpsilonGreedy<T>(
       epsilon,
       selectedScore: result.score,
     },
-  })
+  });
 
-  return result
+  return result;
 }
 
 /**
@@ -234,27 +228,22 @@ export async function decideEpsilonGreedy<T>(
  * // More likely to select 'variant-b' (higher rate) but will sometimes explore 'variant-c'
  * ```
  */
-export function decideThompsonSampling<T extends string>(
-  options: T[],
-  priors: Record<T, { alpha: number; beta: number }>
-): T {
+export function decideThompsonSampling<T extends string>(options: T[], priors: Record<T, { alpha: number; beta: number }>): T {
   if (options.length === 0) {
-    throw new Error('Cannot decide with empty options')
+    throw new Error('Cannot decide with empty options');
   }
 
   // Sample from Beta distribution for each option
   const samples = options.map((option) => {
-    const { alpha, beta } = priors[option]
+    const { alpha, beta } = priors[option];
     return {
       option,
       sample: sampleBeta(alpha, beta),
-    }
-  })
+    };
+  });
 
   // Select option with highest sample
-  const best = samples.reduce((prev, current) =>
-    current.sample > prev.sample ? current : prev
-  )
+  const best = samples.reduce((prev, current) => (current.sample > prev.sample ? current : prev));
 
   track({
     type: 'decision.made',
@@ -265,18 +254,18 @@ export function decideThompsonSampling<T extends string>(
       sample: best.sample,
       priors: priors[best.option],
     },
-  })
+  });
 
-  return best.option
+  return best.option;
 }
 
 /**
  * Sample from Beta distribution using the ratio of two Gamma distributions
  */
 function sampleBeta(alpha: number, beta: number): number {
-  const x = sampleGamma(alpha, 1)
-  const y = sampleGamma(beta, 1)
-  return x / (x + y)
+  const x = sampleGamma(alpha, 1);
+  const y = sampleGamma(beta, 1);
+  return x / (x + y);
 }
 
 /**
@@ -286,30 +275,30 @@ function sampleGamma(shape: number, scale: number): number {
   // Simple implementation for shape >= 1
   if (shape < 1) {
     // Use the property: Gamma(a) = Gamma(a+1) * U^(1/a)
-    return sampleGamma(shape + 1, scale) * Math.pow(Math.random(), 1 / shape)
+    return sampleGamma(shape + 1, scale) * Math.pow(Math.random(), 1 / shape);
   }
 
-  const d = shape - 1 / 3
-  const c = 1 / Math.sqrt(9 * d)
+  const d = shape - 1 / 3;
+  const c = 1 / Math.sqrt(9 * d);
 
   while (true) {
-    let x: number
-    let v: number
+    let x: number;
+    let v: number;
 
     do {
-      x = randomNormal()
-      v = 1 + c * x
-    } while (v <= 0)
+      x = randomNormal();
+      v = 1 + c * x;
+    } while (v <= 0);
 
-    v = v * v * v
-    const u = Math.random()
+    v = v * v * v;
+    const u = Math.random();
 
     if (u < 1 - 0.0331 * x * x * x * x) {
-      return d * v * scale
+      return d * v * scale;
     }
 
     if (Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) {
-      return d * v * scale
+      return d * v * scale;
     }
   }
 }
@@ -318,9 +307,9 @@ function sampleGamma(shape: number, scale: number): number {
  * Sample from standard normal distribution using Box-Muller transform
  */
 function randomNormal(): number {
-  const u1 = Math.random()
-  const u2 = Math.random()
-  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2)
+  const u1 = Math.random();
+  const u2 = Math.random();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
 }
 
 /**
@@ -351,35 +340,34 @@ export function decideUCB<T extends string>(
   stats: Record<T, { mean: number; count: number }>,
   config: {
     /** Exploration factor (typically 1-2) */
-    explorationFactor: number
+    explorationFactor: number;
     /** Total number of trials across all options */
-    totalCount: number
+    totalCount: number;
   }
 ): T {
-  const { explorationFactor, totalCount } = config
+  const { explorationFactor, totalCount } = config;
 
   if (options.length === 0) {
-    throw new Error('Cannot decide with empty options')
+    throw new Error('Cannot decide with empty options');
   }
 
   // Calculate UCB for each option
   const ucbScores = options.map((option) => {
-    const { mean, count } = stats[option]
+    const { mean, count } = stats[option];
 
     // UCB = mean + c * sqrt(ln(N) / n)
-    const explorationBonus =
-      explorationFactor * Math.sqrt(Math.log(totalCount) / Math.max(count, 1))
+    const explorationBonus = explorationFactor * Math.sqrt(Math.log(totalCount) / Math.max(count, 1));
 
     return {
       option,
       ucb: mean + explorationBonus,
       mean,
       count,
-    }
-  })
+    };
+  });
 
   // Select option with highest UCB
-  const best = ucbScores.reduce((prev, current) => (current.ucb > prev.ucb ? current : prev))
+  const best = ucbScores.reduce((prev, current) => (current.ucb > prev.ucb ? current : prev));
 
   track({
     type: 'decision.made',
@@ -392,7 +380,7 @@ export function decideUCB<T extends string>(
       count: best.count,
       explorationFactor,
     },
-  })
+  });
 
-  return best.option
+  return best.option;
 }

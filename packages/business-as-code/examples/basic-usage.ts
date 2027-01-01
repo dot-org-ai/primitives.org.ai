@@ -5,19 +5,7 @@
  * KPIs, OKRs, and calculate financial metrics.
  */
 
-import {
-  Business,
-  Vision,
-  Goals,
-  Product,
-  Service,
-  Process,
-  Workflow,
-  kpis,
-  okrs,
-  financials,
-  $,
-} from '../src/index.js'
+import { Business, Vision, Goals, Product, Service, Process, Workflow, kpis, okrs, financials, $ } from '../src/index.js';
 
 // Define your business
 const company = Business({
@@ -45,19 +33,14 @@ const company = Business({
       },
     ],
   },
-})
+});
 
 // Define vision
 const vision = Vision({
-  statement: 'To become the world\'s most trusted widget platform',
+  statement: "To become the world's most trusted widget platform",
   timeframe: '5 years',
-  successIndicators: [
-    '10M+ active users',
-    'Present in 50+ countries',
-    'Industry-leading NPS score',
-    '$1B+ annual revenue',
-  ],
-})
+  successIndicators: ['10M+ active users', 'Present in 50+ countries', 'Industry-leading NPS score', '$1B+ annual revenue'],
+});
 
 // Define goals
 const goals = Goals([
@@ -82,7 +65,7 @@ const goals = Goals([
     progress: 30,
     dependencies: ['Launch MVP'],
   },
-])
+]);
 
 // Define products
 const product = Product({
@@ -95,12 +78,7 @@ const product = Product({
   price: 99,
   currency: 'USD',
   cogs: 20,
-  features: [
-    'Unlimited widgets',
-    'Advanced analytics',
-    'API access',
-    '24/7 support',
-  ],
+  features: ['Unlimited widgets', 'Advanced analytics', 'API access', '24/7 support'],
   roadmap: [
     {
       name: 'Mobile app',
@@ -110,7 +88,7 @@ const product = Product({
       status: 'in-progress',
     },
   ],
-})
+});
 
 // Define services
 const service = Service({
@@ -129,7 +107,7 @@ const service = Service({
     supportHours: 'Business hours (9-5 EST)',
     penalties: '10% refund per day of delay',
   },
-})
+});
 
 // Define a business process
 const process = Process({
@@ -157,7 +135,7 @@ const process = Process({
   ],
   inputs: ['Customer Information', 'Subscription Plan'],
   outputs: ['Configured Account', 'Training Materials'],
-})
+});
 
 // Define a workflow
 const workflow = Workflow({
@@ -188,7 +166,7 @@ const workflow = Workflow({
       },
     },
   ],
-})
+});
 
 // Track KPIs
 const kpiList = kpis([
@@ -224,7 +202,7 @@ const kpiList = kpis([
     frequency: 'quarterly',
     dataSource: 'Survey Platform',
   },
-])
+]);
 
 // Define OKRs
 const okrList = okrs([
@@ -262,7 +240,7 @@ const okrList = okrs([
     status: 'on-track',
     confidence: 75,
   },
-])
+]);
 
 // Calculate financials
 const metrics = financials({
@@ -271,37 +249,37 @@ const metrics = financials({
   operatingExpenses: 500000,
   currency: 'USD',
   period: 'monthly',
-})
+});
 
 // Use $ helper for calculations
-console.log('\n=== Business Operations with $ ===')
-console.log('Format currency:', $.format(1234.56))
-console.log('Calculate percentage:', $.percent(25, 100))
-console.log('Calculate growth:', $.growth(120, 100))
-console.log('Calculate margin:', $.margin(100, 60))
-console.log('Calculate ROI:', $.roi(150, 100))
-console.log('Calculate LTV:', $.ltv(100, 12, 24))
-console.log('Calculate CAC:', $.cac(10000, 100))
-console.log('Calculate burn rate:', $.burnRate(100000, 70000, 3))
-console.log('Calculate runway:', $.runway(100000, 10000))
+console.log('\n=== Business Operations with $ ===');
+console.log('Format currency:', $.format(1234.56));
+console.log('Calculate percentage:', $.percent(25, 100));
+console.log('Calculate growth:', $.growth(120, 100));
+console.log('Calculate margin:', $.margin(100, 60));
+console.log('Calculate ROI:', $.roi(150, 100));
+console.log('Calculate LTV:', $.ltv(100, 12, 24));
+console.log('Calculate CAC:', $.cac(10000, 100));
+console.log('Calculate burn rate:', $.burnRate(100000, 70000, 3));
+console.log('Calculate runway:', $.runway(100000, 10000));
 
 // Display results
-console.log('\n=== Business Summary ===')
-console.log(`Company: ${company.name}`)
-console.log(`Mission: ${company.mission}`)
-console.log(`Team Size: ${company.teamSize}`)
-console.log(`\nVision: ${vision.statement}`)
-console.log(`Timeframe: ${vision.timeframe}`)
-console.log(`\nGoals: ${goals.length}`)
-console.log(`Products: ${product.name} - ${$.format(product.price!)} ${product.pricingModel}`)
-console.log(`Services: ${service.name} - ${$.format(service.price!)} ${service.pricingModel}`)
-console.log(`\nKPIs: ${kpiList.length}`)
-console.log(`OKRs: ${okrList.length}`)
-console.log(`\n=== Financial Metrics ===`)
-console.log(`Revenue: ${$.format(metrics.revenue!)}`)
-console.log(`Gross Profit: ${$.format(metrics.grossProfit!)}`)
-console.log(`Gross Margin: ${metrics.grossMargin!.toFixed(1)}%`)
-console.log(`Operating Income: ${$.format(metrics.operatingIncome!)}`)
-console.log(`Operating Margin: ${metrics.operatingMargin!.toFixed(1)}%`)
-console.log(`Net Income: ${$.format(metrics.netIncome!)}`)
-console.log(`Net Margin: ${metrics.netMargin!.toFixed(1)}%`)
+console.log('\n=== Business Summary ===');
+console.log(`Company: ${company.name}`);
+console.log(`Mission: ${company.mission}`);
+console.log(`Team Size: ${company.teamSize}`);
+console.log(`\nVision: ${vision.statement}`);
+console.log(`Timeframe: ${vision.timeframe}`);
+console.log(`\nGoals: ${goals.length}`);
+console.log(`Products: ${product.name} - ${$.format(product.price!)} ${product.pricingModel}`);
+console.log(`Services: ${service.name} - ${$.format(service.price!)} ${service.pricingModel}`);
+console.log(`\nKPIs: ${kpiList.length}`);
+console.log(`OKRs: ${okrList.length}`);
+console.log(`\n=== Financial Metrics ===`);
+console.log(`Revenue: ${$.format(metrics.revenue!)}`);
+console.log(`Gross Profit: ${$.format(metrics.grossProfit!)}`);
+console.log(`Gross Margin: ${metrics.grossMargin!.toFixed(1)}%`);
+console.log(`Operating Income: ${$.format(metrics.operatingIncome!)}`);
+console.log(`Operating Margin: ${metrics.operatingMargin!.toFixed(1)}%`);
+console.log(`Net Income: ${$.format(metrics.netIncome!)}`);
+console.log(`Net Margin: ${metrics.netMargin!.toFixed(1)}%`);

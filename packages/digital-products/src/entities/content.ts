@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // ContentProduct
@@ -145,26 +145,10 @@ export const ContentProduct: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'addItem',
-    'removeItem',
-    'publish',
-    'unpublish',
-    'archive',
-  ],
+  actions: ['create', 'update', 'addItem', 'removeItem', 'publish', 'unpublish', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'itemAdded',
-    'itemRemoved',
-    'published',
-    'unpublished',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'itemAdded', 'itemRemoved', 'published', 'unpublished', 'archived'],
+};
 
 // =============================================================================
 // DataProduct
@@ -316,28 +300,10 @@ export const DataProduct: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'ingest',
-    'transform',
-    'publish',
-    'unpublish',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'ingest', 'transform', 'publish', 'unpublish', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'ingested',
-    'transformed',
-    'published',
-    'unpublished',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'ingested', 'transformed', 'published', 'unpublished', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // Dataset
@@ -486,28 +452,10 @@ export const Dataset: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'addRecords',
-    'removeRecords',
-    'publish',
-    'version',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'addRecords', 'removeRecords', 'publish', 'version', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'recordsAdded',
-    'recordsRemoved',
-    'published',
-    'versioned',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'recordsAdded', 'recordsRemoved', 'published', 'versioned', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // Documentation
@@ -648,26 +596,10 @@ export const Documentation: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'addPage',
-    'removePage',
-    'publish',
-    'version',
-    'archive',
-  ],
+  actions: ['create', 'update', 'addPage', 'removePage', 'publish', 'version', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'pageAdded',
-    'pageRemoved',
-    'published',
-    'versioned',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'pageAdded', 'pageRemoved', 'published', 'versioned', 'archived'],
+};
 
 // =============================================================================
 // Template
@@ -810,26 +742,10 @@ export const Template: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'clone',
-    'fork',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'publish', 'clone', 'fork', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'cloned',
-    'forked',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'published', 'cloned', 'forked', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -841,11 +757,11 @@ export const ContentEntities = {
   Dataset,
   Documentation,
   Template,
-}
+};
 
 export const ContentCategories = {
   content: ['ContentProduct'],
   data: ['DataProduct', 'Dataset'],
   docs: ['Documentation'],
   templates: ['Template'],
-} as const
+} as const;

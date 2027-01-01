@@ -6,9 +6,4 @@
  * @packageDocumentation
  */
 
-export {
-  cloudflare,
-  cloudflareEmbedding,
-  DEFAULT_CF_EMBEDDING_MODEL,
-  type CloudflareConfig
-} from 'ai-providers/cloudflare'
+export { cloudflare, cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL, type CloudflareConfig } from 'ai-providers/cloudflare';

@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Project
@@ -199,7 +199,7 @@ export const Project: Noun = {
     'completed',
     'cancelled',
   ],
-}
+};
 
 // =============================================================================
 // Issue
@@ -469,7 +469,7 @@ export const Issue: Noun = {
     'completed',
     'reopened',
   ],
-}
+};
 
 // =============================================================================
 // Sprint
@@ -581,19 +581,7 @@ export const Sprint: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'start',
-    'complete',
-    'cancel',
-    'addIssue',
-    'removeIssue',
-    'setGoal',
-    'setCapacity',
-    'extend',
-  ],
+  actions: ['create', 'update', 'delete', 'start', 'complete', 'cancel', 'addIssue', 'removeIssue', 'setGoal', 'setCapacity', 'extend'],
 
   events: [
     'created',
@@ -608,7 +596,7 @@ export const Sprint: Noun = {
     'capacityChanged',
     'extended',
   ],
-}
+};
 
 // =============================================================================
 // Milestone
@@ -712,18 +700,7 @@ export const Milestone: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'archive',
-    'restore',
-    'complete',
-    'cancel',
-    'addIssue',
-    'removeIssue',
-    'setTargetDate',
-  ],
+  actions: ['create', 'update', 'delete', 'archive', 'restore', 'complete', 'cancel', 'addIssue', 'removeIssue', 'setTargetDate'],
 
   events: [
     'created',
@@ -738,7 +715,7 @@ export const Milestone: Noun = {
     'targetDateChanged',
     'delayed',
   ],
-}
+};
 
 // =============================================================================
 // Board
@@ -860,7 +837,7 @@ export const Board: Noun = {
     'memberRemoved',
     'swimlanesChanged',
   ],
-}
+};
 
 // =============================================================================
 // Column
@@ -938,27 +915,10 @@ export const Column: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'rename',
-    'move',
-    'setColor',
-    'setWipLimit',
-  ],
+  actions: ['create', 'update', 'delete', 'rename', 'move', 'setColor', 'setWipLimit'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'renamed',
-    'moved',
-    'colorChanged',
-    'wipLimitChanged',
-    'wipLimitExceeded',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'renamed', 'moved', 'colorChanged', 'wipLimitChanged', 'wipLimitExceeded'],
+};
 
 // =============================================================================
 // Label
@@ -1017,26 +977,10 @@ export const Label: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'rename',
-    'setColor',
-    'merge',
-  ],
+  actions: ['create', 'update', 'delete', 'rename', 'setColor', 'merge'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'renamed',
-    'colorChanged',
-    'merged',
-    'applied',
-    'removed',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'renamed', 'colorChanged', 'merged', 'applied', 'removed'],
+};
 
 // =============================================================================
 // Epic
@@ -1162,19 +1106,7 @@ export const Epic: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'archive',
-    'restore',
-    'setStatus',
-    'addIssue',
-    'removeIssue',
-    'setDates',
-    'addLabel',
-    'removeLabel',
-  ],
+  actions: ['create', 'update', 'delete', 'archive', 'restore', 'setStatus', 'addIssue', 'removeIssue', 'setDates', 'addLabel', 'removeLabel'],
 
   events: [
     'created',
@@ -1191,7 +1123,7 @@ export const Epic: Noun = {
     'completed',
     'cancelled',
   ],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1209,7 +1141,7 @@ export const ProjectManagementEntities = {
   Column,
   Label,
   Epic,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1219,4 +1151,4 @@ export const ProjectManagementCategories = {
   planning: ['Sprint', 'Milestone'],
   visualization: ['Board', 'Column'],
   organization: ['Label'],
-} as const
+} as const;

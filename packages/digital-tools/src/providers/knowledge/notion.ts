@@ -17,11 +17,11 @@ import type {
   PaginatedResult,
   PaginationOptions,
   SpaceData,
-} from '../types.js'
-import { defineProvider } from '../registry.js'
+} from '../types.js';
+import { defineProvider } from '../registry.js';
 
-const NOTION_API_URL = 'https://api.notion.com/v1'
-const NOTION_VERSION = '2022-06-28'
+const NOTION_API_URL = 'https://api.notion.com/v1';
+const NOTION_VERSION = '2022-06-28';
 
 /**
  * Notion provider info
@@ -35,42 +35,39 @@ export const notionInfo: ProviderInfo = {
   docsUrl: 'https://developers.notion.com',
   requiredConfig: ['integrationToken'],
   optionalConfig: ['defaultParentId', 'defaultDatabaseId'],
-}
+};
 
 /**
  * Create Notion knowledge provider
  */
 export function createNotionProvider(config: ProviderConfig): KnowledgeProvider {
-  let integrationToken: string
-  let defaultParentId: string | undefined
-  let defaultDatabaseId: string | undefined
+  let integrationToken: string;
+  let defaultParentId: string | undefined;
+  let defaultDatabaseId: string | undefined;
 
   /**
    * Make authenticated request to Notion API
    */
-  async function notionRequest(
-    endpoint: string,
-    options: RequestInit = {}
-  ): Promise<Response> {
-    const url = endpoint.startsWith('http') ? endpoint : `${NOTION_API_URL}${endpoint}`
+  async function notionRequest(endpoint: string, options: RequestInit = {}): Promise<Response> {
+    const url = endpoint.startsWith('http') ? endpoint : `${NOTION_API_URL}${endpoint}`;
 
     return fetch(url, {
       ...options,
       headers: {
-        'Authorization': `Bearer ${integrationToken}`,
+        Authorization: `Bearer ${integrationToken}`,
         'Notion-Version': NOTION_VERSION,
         'Content-Type': 'application/json',
         ...options.headers,
       },
-    })
+    });
   }
 
   /**
    * Convert Notion page to PageData
    */
   function convertNotionPage(notionPage: any): PageData {
-    const title = extractTitle(notionPage)
-    const parentId = notionPage.parent?.page_id || notionPage.parent?.database_id || undefined
+    const title = extractTitle(notionPage);
+    const parentId = notionPage.parent?.page_id || notionPage.parent?.database_id || undefined;
 
     return {
       id: notionPage.id,
@@ -85,7 +82,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
       updatedAt: new Date(notionPage.last_edited_time),
       createdBy: notionPage.created_by?.id,
       updatedBy: notionPage.last_edited_by?.id,
-    }
+    };
   }
 
   /**
@@ -93,22 +90,22 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
    */
   function extractTitle(notionPage: any): string {
     // Check for title property
-    const properties = notionPage.properties || {}
+    const properties = notionPage.properties || {};
 
     // Look for title or Name property
     for (const [key, value] of Object.entries(properties)) {
-      const prop = value as any
+      const prop = value as any;
       if (prop.type === 'title' && prop.title?.length > 0) {
-        return prop.title.map((t: any) => t.plain_text).join('')
+        return prop.title.map((t: any) => t.plain_text).join('');
       }
     }
 
     // Fallback to page title in child_page parent
     if (notionPage.child_page?.title) {
-      return notionPage.child_page.title
+      return notionPage.child_page.title;
     }
 
-    return 'Untitled'
+    return 'Untitled';
   }
 
   /**
@@ -123,25 +120,25 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
           },
         },
       ],
-    }
+    };
   }
 
   /**
    * Build parent object for page creation
    */
   function buildParent(parentId?: string, spaceId?: string): any {
-    const targetParent = parentId || spaceId || defaultParentId || defaultDatabaseId
+    const targetParent = parentId || spaceId || defaultParentId || defaultDatabaseId;
 
     if (!targetParent) {
-      throw new Error('Parent ID, space ID, or default parent/database must be provided')
+      throw new Error('Parent ID, space ID, or default parent/database must be provided');
     }
 
     // Determine if this is a page or database parent
     // UUIDs with dashes are typically pages, without dashes or starting with certain patterns are databases
     if (targetParent.includes('-')) {
-      return { page_id: targetParent }
+      return { page_id: targetParent };
     } else {
-      return { database_id: targetParent }
+      return { database_id: targetParent };
     }
   }
 
@@ -149,33 +146,33 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     info: notionInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      integrationToken = cfg.integrationToken as string
-      defaultParentId = cfg.defaultParentId as string | undefined
-      defaultDatabaseId = cfg.defaultDatabaseId as string | undefined
+      integrationToken = cfg.integrationToken as string;
+      defaultParentId = cfg.defaultParentId as string | undefined;
+      defaultDatabaseId = cfg.defaultDatabaseId as string | undefined;
 
       if (!integrationToken) {
-        throw new Error('Notion integration token is required')
+        throw new Error('Notion integration token is required');
       }
     },
 
     async healthCheck(): Promise<ProviderHealth> {
-      const start = Date.now()
+      const start = Date.now();
       try {
-        const response = await notionRequest('/users/me')
+        const response = await notionRequest('/users/me');
 
         return {
           healthy: response.ok,
           latencyMs: Date.now() - start,
           message: response.ok ? 'Connected' : `HTTP ${response.status}`,
           checkedAt: new Date(),
-        }
+        };
       } catch (error) {
         return {
           healthy: false,
           latencyMs: Date.now() - start,
           message: error instanceof Error ? error.message : 'Unknown error',
           checkedAt: new Date(),
-        }
+        };
       }
     },
 
@@ -184,19 +181,19 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     },
 
     async createPage(page: CreatePageOptions): Promise<PageData> {
-      const parent = buildParent(page.parentId, page.spaceId)
+      const parent = buildParent(page.parentId, page.spaceId);
 
       const body: any = {
         parent,
         properties: buildPageProperties(page.title),
-      }
+      };
 
       if (page.icon) {
-        body.icon = { emoji: page.icon }
+        body.icon = { emoji: page.icon };
       }
 
       if (page.cover) {
-        body.cover = { external: { url: page.cover } }
+        body.cover = { external: { url: page.cover } };
       }
 
       if (page.content) {
@@ -214,94 +211,82 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
               ],
             },
           },
-        ]
+        ];
       }
 
       try {
         const response = await notionRequest('/pages', {
           method: 'POST',
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to create page: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to create page: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const notionPage = await response.json() as any
-        return convertNotionPage(notionPage)
+        const notionPage = (await response.json()) as any;
+        return convertNotionPage(notionPage);
       } catch (error) {
-        throw new Error(
-          `Failed to create Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to create Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
     async getPage(pageId: string): Promise<PageData | null> {
       try {
-        const response = await notionRequest(`/pages/${pageId}`)
+        const response = await notionRequest(`/pages/${pageId}`);
 
         if (response.status === 404) {
-          return null
+          return null;
         }
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to get page: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to get page: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const notionPage = await response.json() as any
-        return convertNotionPage(notionPage)
+        const notionPage = (await response.json()) as any;
+        return convertNotionPage(notionPage);
       } catch (error) {
         if ((error as any)?.message?.includes('404')) {
-          return null
+          return null;
         }
-        throw new Error(
-          `Failed to get Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to get Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
     async updatePage(pageId: string, updates: Partial<CreatePageOptions>): Promise<PageData> {
       const body: any = {
         properties: {},
-      }
+      };
 
       if (updates.title) {
-        body.properties.title = buildPageProperties(updates.title).title
+        body.properties.title = buildPageProperties(updates.title).title;
       }
 
       if (updates.icon !== undefined) {
-        body.icon = updates.icon ? { emoji: updates.icon } : null
+        body.icon = updates.icon ? { emoji: updates.icon } : null;
       }
 
       if (updates.cover !== undefined) {
-        body.cover = updates.cover ? { external: { url: updates.cover } } : null
+        body.cover = updates.cover ? { external: { url: updates.cover } } : null;
       }
 
       try {
         const response = await notionRequest(`/pages/${pageId}`, {
           method: 'PATCH',
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to update page: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to update page: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const notionPage = await response.json() as any
-        return convertNotionPage(notionPage)
+        const notionPage = (await response.json()) as any;
+        return convertNotionPage(notionPage);
       } catch (error) {
-        throw new Error(
-          `Failed to update Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to update Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -310,64 +295,56 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
         const response = await notionRequest(`/pages/${pageId}`, {
           method: 'PATCH',
           body: JSON.stringify({ archived: true }),
-        })
+        });
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to delete page: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to delete page: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        return true
+        return true;
       } catch (error) {
-        throw new Error(
-          `Failed to delete Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to delete Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
     async listPages(options?: PageListOptions): Promise<PaginatedResult<PageData>> {
       // If parentId or spaceId is provided, use it; otherwise use defaults
-      const parentId = options?.parentId || options?.spaceId || defaultDatabaseId
+      const parentId = options?.parentId || options?.spaceId || defaultDatabaseId;
 
       if (!parentId) {
-        throw new Error('Parent ID, space ID, or default database must be provided for listing pages')
+        throw new Error('Parent ID, space ID, or default database must be provided for listing pages');
       }
 
       try {
         const body: any = {
           page_size: options?.limit || 100,
-        }
+        };
 
         if (options?.cursor) {
-          body.start_cursor = options.cursor
+          body.start_cursor = options.cursor;
         }
 
         const response = await notionRequest(`/databases/${parentId}/query`, {
           method: 'POST',
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to list pages: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to list pages: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const data = await response.json() as any
-        const pages = data.results.map(convertNotionPage)
+        const data = (await response.json()) as any;
+        const pages = data.results.map(convertNotionPage);
 
         return {
           items: pages,
           hasMore: data.has_more,
           nextCursor: data.next_cursor || undefined,
-        }
+        };
       } catch (error) {
-        throw new Error(
-          `Failed to list Notion pages: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to list Notion pages: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -380,36 +357,32 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
             property: 'object',
             value: 'page',
           },
-        }
+        };
 
         if (options?.cursor) {
-          body.start_cursor = options.cursor
+          body.start_cursor = options.cursor;
         }
 
         const response = await notionRequest('/search', {
           method: 'POST',
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to search pages: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to search pages: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const data = await response.json() as any
-        const pages = data.results.map(convertNotionPage)
+        const data = (await response.json()) as any;
+        const pages = data.results.map(convertNotionPage);
 
         return {
           items: pages,
           hasMore: data.has_more,
           nextCursor: data.next_cursor || undefined,
-        }
+        };
       } catch (error) {
-        throw new Error(
-          `Failed to search Notion pages: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to search Notion pages: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -422,53 +395,49 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
             value: 'database',
           },
           page_size: 100,
-        }
+        };
 
         const response = await notionRequest('/search', {
           method: 'POST',
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to list spaces: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to list spaces: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const data = await response.json() as any
+        const data = (await response.json()) as any;
 
-        return data.results.map((db: any): SpaceData => ({
-          id: db.id,
-          name: extractTitle(db),
-          description: db.description?.[0]?.plain_text,
-          icon: db.icon?.emoji || db.icon?.external?.url || undefined,
-          url: db.url,
-        }))
+        return data.results.map(
+          (db: any): SpaceData => ({
+            id: db.id,
+            name: extractTitle(db),
+            description: db.description?.[0]?.plain_text,
+            icon: db.icon?.emoji || db.icon?.external?.url || undefined,
+            url: db.url,
+          })
+        );
       } catch (error) {
-        throw new Error(
-          `Failed to list Notion spaces: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to list Notion spaces: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
     async getSpace(spaceId: string): Promise<SpaceData | null> {
       try {
         // Get database as "space"
-        const response = await notionRequest(`/databases/${spaceId}`)
+        const response = await notionRequest(`/databases/${spaceId}`);
 
         if (response.status === 404) {
-          return null
+          return null;
         }
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to get space: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to get space: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const db = await response.json() as any
+        const db = (await response.json()) as any;
 
         return {
           id: db.id,
@@ -476,22 +445,18 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
           description: db.description?.[0]?.plain_text,
           icon: db.icon?.emoji || db.icon?.external?.url || undefined,
           url: db.url,
-        }
+        };
       } catch (error) {
         if ((error as any)?.message?.includes('404')) {
-          return null
+          return null;
         }
-        throw new Error(
-          `Failed to get Notion space: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to get Notion space: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
-  }
+  };
 }
 
 /**
  * Notion provider definition
  */
-export const notionProvider = defineProvider(notionInfo, async (config) =>
-  createNotionProvider(config)
-)
+export const notionProvider = defineProvider(notionInfo, async (config) => createNotionProvider(config));

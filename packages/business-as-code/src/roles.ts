@@ -40,7 +40,7 @@ export type BusinessRoleType =
   | 'agent'
   | 'assistant'
   // Custom
-  | string
+  | string;
 
 /**
  * Business Role - extends WorkerRole with authorization and task capabilities
@@ -80,25 +80,25 @@ export type BusinessRoleType =
  */
 export interface BusinessRole {
   /** Unique role identifier */
-  id: string
+  id: string;
 
   /** Role display name */
-  name: string
+  name: string;
 
   /** Role type classification */
-  type: BusinessRoleType
+  type: BusinessRoleType;
 
   /** Department or team */
-  department?: string
+  department?: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Key responsibilities */
-  responsibilities?: string[]
+  responsibilities?: string[];
 
   /** Required skills */
-  skills?: string[]
+  skills?: string[];
 
   /**
    * Authorization permissions by resource type
@@ -116,34 +116,34 @@ export interface BusinessRole {
    * }
    * ```
    */
-  permissions?: Record<string, string[]>
+  permissions?: Record<string, string[]>;
 
   /** Task types this role can handle */
-  canHandle?: string[]
+  canHandle?: string[];
 
   /** Task types this role can delegate to others */
-  canDelegate?: string[]
+  canDelegate?: string[];
 
   /** Request types this role can approve */
-  canApprove?: string[]
+  canApprove?: string[];
 
   /** Escalation path - role to escalate to */
-  escalateTo?: string
+  escalateTo?: string;
 
   /** Reports to - manager role */
-  reportsTo?: string
+  reportsTo?: string;
 
   /** Worker type preference: 'ai' | 'human' | 'hybrid' */
-  workerType?: 'ai' | 'human' | 'hybrid'
+  workerType?: 'ai' | 'human' | 'hybrid';
 
   /** Level in hierarchy (1 = entry, higher = more senior) */
-  level?: number
+  level?: number;
 
   /** Compensation band */
-  compensationBand?: string
+  compensationBand?: string;
 
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 // =============================================================================
@@ -153,19 +153,12 @@ export interface BusinessRole {
 /**
  * Task status
  */
-export type TaskStatus =
-  | 'pending'
-  | 'assigned'
-  | 'in_progress'
-  | 'blocked'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
+export type TaskStatus = 'pending' | 'assigned' | 'in_progress' | 'blocked' | 'completed' | 'failed' | 'cancelled';
 
 /**
  * Task priority
  */
-export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical'
+export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical';
 
 /**
  * Task assignment - links a worker to a task
@@ -201,64 +194,64 @@ export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical'
  */
 export interface TaskAssignment {
   /** Unique assignment ID */
-  id: string
+  id: string;
 
   /** Task identifier */
-  taskId: string
+  taskId: string;
 
   /** Task type (for routing) */
-  taskType: string
+  taskType: string;
 
   /** Task description */
-  description?: string
+  description?: string;
 
   /** Who is assigned */
-  assignee: AssigneeRef
+  assignee: AssigneeRef;
 
   /** Required role for this task */
-  role?: string
+  role?: string;
 
   /** Source process ID */
-  processId?: string
+  processId?: string;
 
   /** Source workflow ID */
-  workflowId?: string
+  workflowId?: string;
 
   /** Step ID within process/workflow */
-  stepId?: string
+  stepId?: string;
 
   /** Current status */
-  status: TaskStatus
+  status: TaskStatus;
 
   /** Priority */
-  priority?: TaskPriority
+  priority?: TaskPriority;
 
   /** When assigned */
-  assignedAt: Date
+  assignedAt: Date;
 
   /** Who assigned it */
-  assignedBy?: AssigneeRef
+  assignedBy?: AssigneeRef;
 
   /** Due date */
-  dueAt?: Date
+  dueAt?: Date;
 
   /** Started at */
-  startedAt?: Date
+  startedAt?: Date;
 
   /** Completed at */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Task context/data */
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>;
 
   /** Task result */
-  result?: unknown
+  result?: unknown;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -266,11 +259,11 @@ export interface TaskAssignment {
  */
 export interface AssigneeRef {
   /** Type of assignee */
-  type: 'worker' | 'team' | 'role'
+  type: 'worker' | 'team' | 'role';
   /** Assignee ID */
-  id: string
+  id: string;
   /** Display name */
-  name?: string
+  name?: string;
 }
 
 // =============================================================================
@@ -308,43 +301,43 @@ export interface AssigneeRef {
  */
 export interface TaskRoutingRule {
   /** Task type this rule applies to */
-  taskType: string
+  taskType: string;
 
   /** Required role type */
-  requiredRole?: BusinessRoleType
+  requiredRole?: BusinessRoleType;
 
   /** Minimum level required */
-  requiredLevel?: number
+  requiredLevel?: number;
 
   /** Required skills */
-  requiredSkills?: string[]
+  requiredSkills?: string[];
 
   /** Required permissions */
-  requiredPermissions?: string[]
+  requiredPermissions?: string[];
 
   /** Preferred worker type */
-  preferWorkerType?: 'ai' | 'human' | 'hybrid'
+  preferWorkerType?: 'ai' | 'human' | 'hybrid';
 
   /** Amount threshold (for approval tasks) */
-  amountThreshold?: number
+  amountThreshold?: number;
 
   /** Amount above which to escalate */
-  escalateAbove?: number
+  escalateAbove?: number;
 
   /** Role to escalate to */
-  escalateTo?: BusinessRoleType | string
+  escalateTo?: BusinessRoleType | string;
 
   /** Fallback worker type if preferred unavailable */
-  fallbackTo?: 'ai' | 'human'
+  fallbackTo?: 'ai' | 'human';
 
   /** Priority for this task type */
-  defaultPriority?: TaskPriority
+  defaultPriority?: TaskPriority;
 
   /** SLA in minutes */
-  slaMinutes?: number
+  slaMinutes?: number;
 
   /** Additional conditions */
-  conditions?: Record<string, unknown>
+  conditions?: Record<string, unknown>;
 }
 
 // =============================================================================
@@ -381,28 +374,28 @@ export interface TaskRoutingRule {
  */
 export interface WorkflowRole {
   /** Role name within workflow */
-  name: string
+  name: string;
 
   /** Description */
-  description?: string
+  description?: string;
 
   /** Can initiate this workflow */
-  canInitiate?: boolean
+  canInitiate?: boolean;
 
   /** Tasks this role handles */
-  tasks?: string[]
+  tasks?: string[];
 
   /** What this role can view */
-  canView?: string[]
+  canView?: string[];
 
   /** Required business role */
-  requiredBusinessRole?: BusinessRoleType | string
+  requiredBusinessRole?: BusinessRoleType | string;
 
   /** Required permissions */
-  requiredPermissions?: string[]
+  requiredPermissions?: string[];
 
   /** Minimum level */
-  minLevel?: number
+  minLevel?: number;
 }
 
 // =============================================================================
@@ -528,7 +521,7 @@ export const StandardBusinessRoles: Record<string, Partial<BusinessRole>> = {
     canHandle: ['scheduling', 'email-draft', 'task-management', 'research'],
     workerType: 'ai', // AI-first
   },
-}
+};
 
 // =============================================================================
 // Helper Functions
@@ -537,14 +530,10 @@ export const StandardBusinessRoles: Record<string, Partial<BusinessRole>> = {
 /**
  * Create a business role from a standard template
  */
-export function createBusinessRole(
-  id: string,
-  template: keyof typeof StandardBusinessRoles,
-  overrides?: Partial<BusinessRole>
-): BusinessRole {
-  const standard = StandardBusinessRoles[template]
+export function createBusinessRole(id: string, template: keyof typeof StandardBusinessRoles, overrides?: Partial<BusinessRole>): BusinessRole {
+  const standard = StandardBusinessRoles[template];
   if (!standard) {
-    throw new Error(`Unknown role template: ${template}`)
+    throw new Error(`Unknown role template: ${template}`);
   }
 
   return {
@@ -553,66 +542,62 @@ export function createBusinessRole(
     type: standard.type || template,
     ...standard,
     ...overrides,
-  } as BusinessRole
+  } as BusinessRole;
 }
 
 /**
  * Check if a role has permission for an action on a resource type
  */
-export function hasPermission(
-  role: BusinessRole,
-  resourceType: string,
-  action: string
-): boolean {
-  if (!role.permissions) return false
+export function hasPermission(role: BusinessRole, resourceType: string, action: string): boolean {
+  if (!role.permissions) return false;
 
   // Check wildcard permissions
-  const wildcardPerms = role.permissions['*']
+  const wildcardPerms = role.permissions['*'];
   if (wildcardPerms) {
-    if (wildcardPerms.includes('manage') || wildcardPerms.includes('*')) return true
-    if (wildcardPerms.includes(action)) return true
+    if (wildcardPerms.includes('manage') || wildcardPerms.includes('*')) return true;
+    if (wildcardPerms.includes(action)) return true;
   }
 
   // Check resource-specific permissions
-  const resourcePerms = role.permissions[resourceType]
-  if (!resourcePerms) return false
+  const resourcePerms = role.permissions[resourceType];
+  if (!resourcePerms) return false;
 
   // Check for exact match
-  if (resourcePerms.includes(action)) return true
+  if (resourcePerms.includes(action)) return true;
 
   // Check for 'manage' which includes all actions
-  if (resourcePerms.includes('manage') || resourcePerms.includes('*')) return true
+  if (resourcePerms.includes('manage') || resourcePerms.includes('*')) return true;
 
   // Check for act:* pattern
   if (action.startsWith('act:')) {
-    if (resourcePerms.includes('act:*')) return true
+    if (resourcePerms.includes('act:*')) return true;
   }
 
-  return false
+  return false;
 }
 
 /**
  * Check if a role can handle a task type
  */
 export function canHandleTask(role: BusinessRole, taskType: string): boolean {
-  if (!role.canHandle) return false
-  return role.canHandle.includes(taskType) || role.canHandle.includes('*')
+  if (!role.canHandle) return false;
+  return role.canHandle.includes(taskType) || role.canHandle.includes('*');
 }
 
 /**
  * Check if a role can approve a request type
  */
 export function canApproveRequest(role: BusinessRole, requestType: string): boolean {
-  if (!role.canApprove) return false
-  return role.canApprove.includes(requestType) || role.canApprove.includes('*')
+  if (!role.canApprove) return false;
+  return role.canApprove.includes(requestType) || role.canApprove.includes('*');
 }
 
 /**
  * Check if a role can delegate a task type
  */
 export function canDelegateTask(role: BusinessRole, taskType: string): boolean {
-  if (!role.canDelegate) return false
-  return role.canDelegate.includes(taskType) || role.canDelegate.includes('*')
+  if (!role.canDelegate) return false;
+  return role.canDelegate.includes(taskType) || role.canDelegate.includes('*');
 }
 
 /**
@@ -623,25 +608,23 @@ export function findRoleForTask(
   rules: TaskRoutingRule[],
   context?: { amount?: number; skills?: string[] }
 ): TaskRoutingRule | undefined {
-  const matchingRules = rules.filter(rule => rule.taskType === taskType)
+  const matchingRules = rules.filter((rule) => rule.taskType === taskType);
 
-  if (matchingRules.length === 0) return undefined
+  if (matchingRules.length === 0) return undefined;
 
   // If there's an amount and escalation rules, check those
   if (context?.amount) {
     for (const rule of matchingRules) {
       if (rule.escalateAbove && context.amount > rule.escalateAbove) {
         // Find the escalated rule
-        const escalatedRule = rules.find(
-          r => r.taskType === taskType && r.requiredRole === rule.escalateTo
-        )
-        if (escalatedRule) return escalatedRule
+        const escalatedRule = rules.find((r) => r.taskType === taskType && r.requiredRole === rule.escalateTo);
+        if (escalatedRule) return escalatedRule;
       }
     }
   }
 
   // Return the first matching rule
-  return matchingRules[0]
+  return matchingRules[0];
 }
 
 /**
@@ -662,7 +645,7 @@ export function createTaskAssignment(
     assignedAt: new Date(),
     priority: 'normal',
     ...options,
-  }
+  };
 }
 
 /**
@@ -673,7 +656,7 @@ export function transitionTaskStatus(
   newStatus: TaskStatus,
   options?: { result?: unknown; notes?: string }
 ): TaskAssignment {
-  const now = new Date()
+  const now = new Date();
 
   return {
     ...assignment,
@@ -682,5 +665,5 @@ export function transitionTaskStatus(
     ...(newStatus === 'completed' || newStatus === 'failed' ? { completedAt: now } : {}),
     ...(options?.result ? { result: options.result } : {}),
     ...(options?.notes ? { notes: options.notes } : {}),
-  }
+  };
 }

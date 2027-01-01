@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Meeting
@@ -258,7 +258,7 @@ export const Meeting: Noun = {
     'pollLaunched',
     'chatMessageSent',
   ],
-}
+};
 
 /**
  * MeetingParticipant - A participant in a meeting
@@ -416,7 +416,7 @@ export const MeetingParticipant: Noun = {
     'sentToBreakoutRoom',
     'returnedFromBreakoutRoom',
   ],
-}
+};
 
 /**
  * MeetingRecording - A recording of a meeting
@@ -553,34 +553,10 @@ export const MeetingRecording: Noun = {
     },
   },
 
-  actions: [
-    'start',
-    'stop',
-    'pause',
-    'resume',
-    'download',
-    'play',
-    'share',
-    'delete',
-    'transcribe',
-    'generateCaptions',
-    'setExpiration',
-  ],
+  actions: ['start', 'stop', 'pause', 'resume', 'download', 'play', 'share', 'delete', 'transcribe', 'generateCaptions', 'setExpiration'],
 
-  events: [
-    'started',
-    'stopped',
-    'paused',
-    'resumed',
-    'completed',
-    'failed',
-    'downloaded',
-    'shared',
-    'deleted',
-    'transcribed',
-    'viewed',
-  ],
-}
+  events: ['started', 'stopped', 'paused', 'resumed', 'completed', 'failed', 'downloaded', 'shared', 'deleted', 'transcribed', 'viewed'],
+};
 
 // =============================================================================
 // Webinar
@@ -798,7 +774,7 @@ export const Webinar: Noun = {
     'recordingStopped',
     'pollLaunched',
   ],
-}
+};
 
 /**
  * WebinarRegistrant - A registrant for a webinar
@@ -896,25 +872,10 @@ export const WebinarRegistrant: Noun = {
     },
   },
 
-  actions: [
-    'register',
-    'approve',
-    'reject',
-    'cancel',
-    'sendJoinUrl',
-    'sendReminder',
-  ],
+  actions: ['register', 'approve', 'reject', 'cancel', 'sendJoinUrl', 'sendReminder'],
 
-  events: [
-    'registered',
-    'approved',
-    'rejected',
-    'canceled',
-    'joined',
-    'left',
-    'reminderSent',
-  ],
-}
+  events: ['registered', 'approved', 'rejected', 'canceled', 'joined', 'left', 'reminderSent'],
+};
 
 // =============================================================================
 // Meeting Room
@@ -1025,31 +986,10 @@ export const MeetingRoom: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'configure',
-    'start',
-    'lock',
-    'unlock',
-    'delete',
-    'addCoHost',
-    'removeCoHost',
-    'generateInvite',
-    'resetPasscode',
-  ],
+  actions: ['create', 'configure', 'start', 'lock', 'unlock', 'delete', 'addCoHost', 'removeCoHost', 'generateInvite', 'resetPasscode'],
 
-  events: [
-    'created',
-    'configured',
-    'meetingStarted',
-    'meetingEnded',
-    'locked',
-    'unlocked',
-    'deleted',
-    'coHostAdded',
-    'coHostRemoved',
-  ],
-}
+  events: ['created', 'configured', 'meetingStarted', 'meetingEnded', 'locked', 'unlocked', 'deleted', 'coHostAdded', 'coHostRemoved'],
+};
 
 // =============================================================================
 // Breakout Room
@@ -1138,27 +1078,10 @@ export const BreakoutRoom: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'open',
-    'close',
-    'assignParticipant',
-    'removeParticipant',
-    'broadcast',
-    'rename',
-  ],
+  actions: ['create', 'open', 'close', 'assignParticipant', 'removeParticipant', 'broadcast', 'rename'],
 
-  events: [
-    'created',
-    'opened',
-    'closed',
-    'participantAssigned',
-    'participantRemoved',
-    'participantJoined',
-    'participantLeft',
-    'messageReceived',
-  ],
-}
+  events: ['created', 'opened', 'closed', 'participantAssigned', 'participantRemoved', 'participantJoined', 'participantLeft', 'messageReceived'],
+};
 
 // =============================================================================
 // Meeting Poll
@@ -1263,26 +1186,10 @@ export const MeetingPoll: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'launch',
-    'end',
-    'delete',
-    'shareResults',
-    'hideResults',
-    'export',
-  ],
+  actions: ['create', 'launch', 'end', 'delete', 'shareResults', 'hideResults', 'export'],
 
-  events: [
-    'created',
-    'launched',
-    'ended',
-    'deleted',
-    'responseReceived',
-    'resultsShared',
-    'resultsHidden',
-  ],
-}
+  events: ['created', 'launched', 'ended', 'deleted', 'responseReceived', 'resultsShared', 'resultsHidden'],
+};
 
 // =============================================================================
 // Meeting Chat
@@ -1370,25 +1277,10 @@ export const MeetingChat: Noun = {
     },
   },
 
-  actions: [
-    'send',
-    'delete',
-    'save',
-    'export',
-    'enable',
-    'disable',
-    'restrictToHost',
-  ],
+  actions: ['send', 'delete', 'save', 'export', 'enable', 'disable', 'restrictToHost'],
 
-  events: [
-    'messageSent',
-    'messageDeleted',
-    'chatSaved',
-    'chatExported',
-    'chatEnabled',
-    'chatDisabled',
-  ],
-}
+  events: ['messageSent', 'messageDeleted', 'chatSaved', 'chatExported', 'chatEnabled', 'chatDisabled'],
+};
 
 // =============================================================================
 // Meeting Type (Template)
@@ -1513,23 +1405,10 @@ export const MeetingType: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'deactivate',
-    'duplicate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'activate', 'deactivate', 'duplicate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deactivated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deactivated', 'archived'],
+};
 
 // =============================================================================
 // Resource (Room/Equipment)
@@ -1623,24 +1502,10 @@ export const Resource: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'deactivate',
-    'setMaintenance',
-    'clearMaintenance',
-  ],
+  actions: ['create', 'update', 'activate', 'deactivate', 'setMaintenance', 'clearMaintenance'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deactivated',
-    'maintenanceStarted',
-    'maintenanceEnded',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deactivated', 'maintenanceStarted', 'maintenanceEnded'],
+};
 
 // =============================================================================
 // Reservation
@@ -1738,26 +1603,10 @@ export const Reservation: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'approve',
-    'reject',
-    'cancel',
-    'checkIn',
-    'checkOut',
-    'extend',
-  ],
+  actions: ['create', 'approve', 'reject', 'cancel', 'checkIn', 'checkOut', 'extend'],
 
-  events: [
-    'created',
-    'approved',
-    'rejected',
-    'cancelled',
-    'checkedIn',
-    'checkedOut',
-    'extended',
-  ],
-}
+  events: ['created', 'approved', 'rejected', 'cancelled', 'checkedIn', 'checkedOut', 'extended'],
+};
 
 // =============================================================================
 // Waitlist
@@ -1824,21 +1673,10 @@ export const Waitlist: Noun = {
     },
   },
 
-  actions: [
-    'join',
-    'leave',
-    'notify',
-    'book',
-  ],
+  actions: ['join', 'leave', 'notify', 'book'],
 
-  events: [
-    'joined',
-    'left',
-    'notified',
-    'booked',
-    'expired',
-  ],
-}
+  events: ['joined', 'left', 'notified', 'booked', 'expired'],
+};
 
 // =============================================================================
 // Export all entities
@@ -1861,7 +1699,7 @@ export const VideoConferencingEntities = {
   Resource,
   Reservation,
   Waitlist,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1871,4 +1709,4 @@ export const VideoConferencingCategories = {
   webinar: ['Webinar', 'WebinarRegistrant'],
   interaction: ['BreakoutRoom', 'MeetingPoll', 'MeetingChat'],
   resource: ['Resource', 'Reservation', 'Waitlist'],
-} as const
+} as const;

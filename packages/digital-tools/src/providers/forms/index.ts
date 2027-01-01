@@ -4,18 +4,18 @@
  * @packageDocumentation
  */
 
-export { typeformInfo, typeformProvider, createTypeformProvider } from './typeform.js'
+export { typeformInfo, typeformProvider, createTypeformProvider } from './typeform.js';
 
-import { typeformProvider } from './typeform.js'
+import { typeformProvider } from './typeform.js';
 
 /**
  * Register all forms providers
  */
 export function registerFormsProviders(): void {
-  typeformProvider.register()
+  typeformProvider.register();
 }
 
 /**
  * All forms providers
  */
-export const formsProviders = [typeformProvider]
+export const formsProviders = [typeformProvider];

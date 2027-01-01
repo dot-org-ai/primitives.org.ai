@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { MDXLD } from 'mdxld'
+import type { MDXLD } from 'mdxld';
 
 // =============================================================================
 // Thing Types (mdxld-based entity structure)
@@ -33,13 +33,13 @@ import type { MDXLD } from 'mdxld'
  */
 export interface ThingFlat {
   /** Unique identifier */
-  $id: string
+  $id: string;
   /** Entity type */
-  $type: string
+  $type: string;
   /** JSON-LD context (optional) */
-  $context?: string | Record<string, unknown>
+  $context?: string | Record<string, unknown>;
   /** Additional data fields */
-  [key: string]: unknown
+  [key: string]: unknown;
 }
 
 /**
@@ -59,30 +59,30 @@ export interface ThingFlat {
  */
 export interface ThingExpanded extends MDXLD {
   /** Unique identifier */
-  id: string
+  id: string;
   /** Entity type */
-  type: string
+  type: string;
 }
 
 /**
  * Convert flat thing to expanded format
  */
 export function toExpanded(flat: ThingFlat): ThingExpanded {
-  const { $id, $type, $context, ...rest } = flat
+  const { $id, $type, $context, ...rest } = flat;
   return {
     id: $id,
     type: $type,
     context: $context,
     data: rest,
     content: typeof rest.content === 'string' ? rest.content : '',
-  }
+  };
 }
 
 /**
  * Convert expanded thing to flat format
  */
 export function toFlat(expanded: ThingExpanded): ThingFlat {
-  const { id, type, context, data, content, ...rest } = expanded
+  const { id, type, context, data, content, ...rest } = expanded;
   return {
     $id: id,
     $type: type,
@@ -90,7 +90,7 @@ export function toFlat(expanded: ThingExpanded): ThingFlat {
     ...data,
     ...rest,
     ...(content ? { content } : {}),
-  }
+  };
 }
 
 // =============================================================================
@@ -100,15 +100,7 @@ export function toFlat(expanded: ThingExpanded): ThingFlat {
 /**
  * Primitive field types
  */
-export type PrimitiveType =
-  | 'string'
-  | 'number'
-  | 'boolean'
-  | 'date'
-  | 'datetime'
-  | 'json'
-  | 'markdown'
-  | 'url'
+export type PrimitiveType = 'string' | 'number' | 'boolean' | 'date' | 'datetime' | 'json' | 'markdown' | 'url';
 
 /**
  * A field definition can be:
@@ -118,17 +110,17 @@ export type PrimitiveType =
  * - An array relation: ['Author.posts'] (many-to-many with backref)
  * - Optional modifier: 'string?'
  */
-export type FieldDefinition = string | [string]
+export type FieldDefinition = string | [string];
 
 /**
  * Schema for a single entity type
  */
-export type EntitySchema = Record<string, FieldDefinition>
+export type EntitySchema = Record<string, FieldDefinition>;
 
 /**
  * Full database schema
  */
-export type DatabaseSchema = Record<string, EntitySchema>
+export type DatabaseSchema = Record<string, EntitySchema>;
 
 // =============================================================================
 // Parsed Schema Types
@@ -138,28 +130,28 @@ export type DatabaseSchema = Record<string, EntitySchema>
  * Parsed field information
  */
 export interface ParsedField {
-  name: string
-  type: string
-  isArray: boolean
-  isOptional: boolean
-  isRelation: boolean
-  relatedType?: string
-  backref?: string
+  name: string;
+  type: string;
+  isArray: boolean;
+  isOptional: boolean;
+  isRelation: boolean;
+  relatedType?: string;
+  backref?: string;
 }
 
 /**
  * Parsed entity with all fields including auto-generated backrefs
  */
 export interface ParsedEntity {
-  name: string
-  fields: Map<string, ParsedField>
+  name: string;
+  fields: Map<string, ParsedField>;
 }
 
 /**
  * Fully parsed schema with bi-directional relationships resolved
  */
 export interface ParsedSchema {
-  entities: Map<string, ParsedEntity>
+  entities: Map<string, ParsedEntity>;
 }
 
 // =============================================================================
@@ -191,39 +183,39 @@ export interface ParsedSchema {
  */
 export interface Verb {
   /** Base form / imperative (create, update, delete, publish) */
-  action: string
+  action: string;
 
   /** Agent noun - who performs the action (creator, updater, author, publisher) */
-  actor?: string
+  actor?: string;
 
   /** Present tense 3rd person singular (creates, updates, deletes, publishes) */
-  act?: string
+  act?: string;
 
   /** Present participle / gerund (creating, updating, deleting, publishing) */
-  activity?: string
+  activity?: string;
 
   /** Result noun - what is produced (creation, update, deletion, publication) */
-  result?: string
+  result?: string;
 
   /** Reverse/passive forms - properties resulting from the action */
   reverse?: {
     /** Timestamp field (createdAt, updatedAt, deletedAt, publishedAt) */
-    at?: string
+    at?: string;
     /** Actor reference (createdBy, updatedBy, deletedBy, publishedBy) */
-    by?: string
+    by?: string;
     /** Location/context (createdIn, updatedIn, publishedIn) */
-    in?: string
+    in?: string;
     /** Purpose/target (createdFor, publishedFor) */
-    for?: string
+    for?: string;
     /** Additional reverse forms */
-    [key: string]: string | undefined
-  }
+    [key: string]: string | undefined;
+  };
 
   /** Inverse action (create ↔ delete, publish ↔ unpublish, activate ↔ deactivate) */
-  inverse?: string
+  inverse?: string;
 
   /** Description of what this action does */
-  description?: string
+  description?: string;
 }
 
 /**
@@ -274,7 +266,7 @@ export const Verbs = {
     reverse: { at: 'archivedAt', by: 'archivedBy' },
     inverse: 'unarchive',
   },
-} as const satisfies Record<string, Verb>
+} as const satisfies Record<string, Verb>;
 
 /**
  * Noun definition - semantic description of an entity type
@@ -308,28 +300,28 @@ export const Verbs = {
  */
 export interface Noun {
   /** Singular form (post, user, category) */
-  singular: string
+  singular: string;
 
   /** Plural form (posts, users, categories) */
-  plural: string
+  plural: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Property definitions with descriptions */
-  properties?: Record<string, NounProperty>
+  properties?: Record<string, NounProperty>;
 
   /** Relationship definitions with descriptions */
-  relationships?: Record<string, NounRelationship>
+  relationships?: Record<string, NounRelationship>;
 
   /** Actions that can be performed on this noun (verbs) */
-  actions?: Array<string | Verb>
+  actions?: Array<string | Verb>;
 
   /** Events that can occur to this noun */
-  events?: string[]
+  events?: string[];
 
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -337,22 +329,22 @@ export interface Noun {
  */
 export interface NounProperty {
   /** Field type */
-  type: PrimitiveType | string
+  type: PrimitiveType | string;
 
   /** Human-readable description (also used as generation prompt) */
-  description?: string
+  description?: string;
 
   /** Whether the field is optional */
-  optional?: boolean
+  optional?: boolean;
 
   /** Whether the field is an array */
-  array?: boolean
+  array?: boolean;
 
   /** Default value */
-  default?: unknown
+  default?: unknown;
 
   /** Example values for documentation/generation */
-  examples?: unknown[]
+  examples?: unknown[];
 }
 
 /**
@@ -360,16 +352,16 @@ export interface NounProperty {
  */
 export interface NounRelationship {
   /** Related entity type (e.g., 'Author', 'Tag[]') */
-  type: string
+  type: string;
 
   /** Backref field name on the related entity */
-  backref?: string
+  backref?: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Whether this is a required relationship */
-  required?: boolean
+  required?: boolean;
 }
 
 /**
@@ -379,35 +371,35 @@ export interface NounRelationship {
  */
 export interface TypeMeta {
   /** Type name as defined in schema (e.g., 'Post', 'BlogPost') */
-  name: string
+  name: string;
   /** Singular form (e.g., 'post', 'blog post') */
-  singular: string
+  singular: string;
   /** Plural form (e.g., 'posts', 'blog posts') */
-  plural: string
+  plural: string;
   /** URL-safe slug (e.g., 'post', 'blog-post') */
-  slug: string
+  slug: string;
   /** Plural slug (e.g., 'posts', 'blog-posts') */
-  slugPlural: string
+  slugPlural: string;
 
   // Verb-derived accessors
   /** Creator relationship name */
-  creator: string
+  creator: string;
   /** Created timestamp field */
-  createdAt: string
+  createdAt: string;
   /** Created by field */
-  createdBy: string
+  createdBy: string;
   /** Updated timestamp field */
-  updatedAt: string
+  updatedAt: string;
   /** Updated by field */
-  updatedBy: string
+  updatedBy: string;
 
   // Event types
   /** Event type for creation (e.g., 'Post.created') */
-  created: string
+  created: string;
   /** Event type for update (e.g., 'Post.updated') */
-  updated: string
+  updated: string;
   /** Event type for deletion (e.g., 'Post.deleted') */
-  deleted: string
+  deleted: string;
 }
 
 // =============================================================================
@@ -419,16 +411,16 @@ export interface TypeMeta {
  */
 export interface EntityId {
   /** Namespace (e.g., 'example.com', 'api.mdx.org.ai') */
-  ns: string
+  ns: string;
   /** Type of the entity (e.g., 'user', 'post', 'comment') */
-  type: string
+  type: string;
   /** Unique identifier within the namespace and type */
-  id: string
+  id: string;
   /**
    * Full URL for the entity
    * Defaults to https://{ns}/{type}/{id}
    */
-  url?: string
+  url?: string;
 }
 
 /**
@@ -436,13 +428,13 @@ export interface EntityId {
  */
 export interface Thing<T extends Record<string, unknown> = Record<string, unknown>> extends EntityId {
   /** When the thing was created */
-  createdAt: Date
+  createdAt: Date;
   /** When the thing was last updated */
-  updatedAt: Date
+  updatedAt: Date;
   /** Arbitrary properties */
-  data: T
+  data: T;
   /** JSON-LD context (optional) */
-  '@context'?: string | Record<string, unknown>
+  '@context'?: string | Record<string, unknown>;
 }
 
 /**
@@ -450,48 +442,48 @@ export interface Thing<T extends Record<string, unknown> = Record<string, unknow
  */
 export interface Relationship<T extends Record<string, unknown> = Record<string, unknown>> {
   /** Unique identifier for the relationship */
-  id: string
+  id: string;
   /** Type of relationship (any string) */
-  type: string
+  type: string;
   /** Source thing URL */
-  from: string
+  from: string;
   /** Target thing URL */
-  to: string
+  to: string;
   /** When the relationship was created */
-  createdAt: Date
+  createdAt: Date;
   /** Optional relationship metadata */
-  data?: T
+  data?: T;
 }
 
 /**
  * Resolve the URL for an entity
  */
 export function resolveUrl(entity: EntityId): string {
-  if (entity.url) return entity.url
-  return `https://${entity.ns}/${entity.type}/${entity.id}`
+  if (entity.url) return entity.url;
+  return `https://${entity.ns}/${entity.type}/${entity.id}`;
 }
 
 /**
  * Resolve URL with just ns/id (no type in path)
  */
 export function resolveShortUrl(entity: Pick<EntityId, 'ns' | 'id'>): string {
-  return `https://${entity.ns}/${entity.id}`
+  return `https://${entity.ns}/${entity.id}`;
 }
 
 /**
  * Parse a URL into EntityId components
  */
 export function parseUrl(url: string): EntityId {
-  const parsed = new URL(url)
-  const parts = parsed.pathname.split('/').filter(Boolean)
+  const parsed = new URL(url);
+  const parts = parsed.pathname.split('/').filter(Boolean);
 
   if (parts.length === 1) {
     return {
       ns: parsed.host,
       type: '',
       id: parts[0]!,
-      url
-    }
+      url,
+    };
   }
 
   if (parts.length >= 2) {
@@ -499,11 +491,11 @@ export function parseUrl(url: string): EntityId {
       ns: parsed.host,
       type: parts[0]!,
       id: parts.slice(1).join('/'),
-      url
-    }
+      url,
+    };
   }
 
-  throw new Error(`Invalid entity URL: ${url}`)
+  throw new Error(`Invalid entity URL: ${url}`);
 }
 
 // =============================================================================
@@ -515,19 +507,19 @@ export function parseUrl(url: string): EntityId {
  */
 export interface QueryOptions {
   /** Filter by namespace */
-  ns?: string
+  ns?: string;
   /** Filter by type */
-  type?: string
+  type?: string;
   /** Filter by properties (exact match) */
-  where?: Record<string, unknown>
+  where?: Record<string, unknown>;
   /** Order by field */
-  orderBy?: string
+  orderBy?: string;
   /** Order direction */
-  order?: 'asc' | 'desc'
+  order?: 'asc' | 'desc';
   /** Limit results */
-  limit?: number
+  limit?: number;
   /** Skip results (for pagination) */
-  offset?: number
+  offset?: number;
 }
 
 /**
@@ -535,11 +527,11 @@ export interface QueryOptions {
  */
 export interface ThingSearchOptions extends QueryOptions {
   /** The search query */
-  query: string
+  query: string;
   /** Fields to search in */
-  fields?: string[]
+  fields?: string[];
   /** Minimum relevance score (0-1) */
-  minScore?: number
+  minScore?: number;
 }
 
 /**
@@ -547,17 +539,17 @@ export interface ThingSearchOptions extends QueryOptions {
  */
 export interface CreateOptions<T extends Record<string, unknown>> {
   /** Namespace */
-  ns: string
+  ns: string;
   /** Type of the thing */
-  type: string
+  type: string;
   /** ID (auto-generated if not provided) */
-  id?: string
+  id?: string;
   /** Custom URL (auto-generated if not provided) */
-  url?: string
+  url?: string;
   /** Initial data */
-  data: T
+  data: T;
   /** JSON-LD context */
-  '@context'?: string | Record<string, unknown>
+  '@context'?: string | Record<string, unknown>;
 }
 
 /**
@@ -565,7 +557,7 @@ export interface CreateOptions<T extends Record<string, unknown>> {
  */
 export interface UpdateOptions<T extends Record<string, unknown>> {
   /** Partial data to merge */
-  data: Partial<T>
+  data: Partial<T>;
 }
 
 /**
@@ -573,13 +565,13 @@ export interface UpdateOptions<T extends Record<string, unknown>> {
  */
 export interface RelateOptions<T extends Record<string, unknown> = Record<string, unknown>> {
   /** Type of relationship */
-  type: string
+  type: string;
   /** Source thing URL */
-  from: string
+  from: string;
   /** Target thing URL */
-  to: string
+  to: string;
   /** Optional relationship data */
-  data?: T
+  data?: T;
 }
 
 // =============================================================================
@@ -591,83 +583,83 @@ export interface RelateOptions<T extends Record<string, unknown> = Record<string
  */
 export interface Event<T extends Record<string, unknown> = Record<string, unknown>> {
   /** Unique identifier for the event */
-  id: string
+  id: string;
   /** Event type (e.g., 'Customer.created', 'Order.completed') */
-  type: string
+  type: string;
   /** When the event occurred */
-  timestamp: Date
+  timestamp: Date;
   /** Event source (workflow, user, system) */
-  source: string
+  source: string;
   /** Event data payload */
-  data: T
+  data: T;
   /** Optional correlation ID for tracing related events */
-  correlationId?: string
+  correlationId?: string;
   /** Optional causation ID (the event that caused this event) */
-  causationId?: string
+  causationId?: string;
 }
 
 /**
  * Action status
  */
-export type ActionStatus = 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+export type ActionStatus = 'pending' | 'active' | 'completed' | 'failed' | 'cancelled';
 
 /**
  * Action record for pending/active work
  */
 export interface Action<T extends Record<string, unknown> = Record<string, unknown>> {
   /** Unique identifier for the action */
-  id: string
+  id: string;
   /** Actor performing the action (user URL, agent ID, 'system') */
-  actor: string
+  actor: string;
   /** Object being acted upon (thing URL) */
-  object: string
+  object: string;
   /** Action type (e.g., 'approve', 'process', 'review') */
-  action: string
+  action: string;
   /** Current status */
-  status: ActionStatus
+  status: ActionStatus;
   /** When the action was created */
-  createdAt: Date
+  createdAt: Date;
   /** When the action was last updated */
-  updatedAt: Date
+  updatedAt: Date;
   /** When the action started (status became 'active') */
-  startedAt?: Date
+  startedAt?: Date;
   /** When the action completed or failed */
-  completedAt?: Date
+  completedAt?: Date;
   /** Result of the action (when completed) */
-  result?: unknown
+  result?: unknown;
   /** Error message (when failed) */
-  error?: string
+  error?: string;
   /** Additional action metadata */
-  metadata?: T
+  metadata?: T;
 }
 
 /**
  * Artifact type
  */
-export type ArtifactType = 'ast' | 'types' | 'esm' | 'cjs' | 'worker' | 'html' | 'markdown' | 'bundle' | 'sourcemap' | string
+export type ArtifactType = 'ast' | 'types' | 'esm' | 'cjs' | 'worker' | 'html' | 'markdown' | 'bundle' | 'sourcemap' | string;
 
 /**
  * Cached artifact for compiled/parsed content
  */
 export interface Artifact<T = unknown> {
   /** Unique key for the artifact (usually source URL + artifact type) */
-  key: string
+  key: string;
   /** Type of artifact */
-  type: ArtifactType
+  type: ArtifactType;
   /** Source URL or identifier */
-  source: string
+  source: string;
   /** Hash of the source content (for cache invalidation) */
-  sourceHash: string
+  sourceHash: string;
   /** When the artifact was created */
-  createdAt: Date
+  createdAt: Date;
   /** When the artifact expires (optional TTL) */
-  expiresAt?: Date
+  expiresAt?: Date;
   /** The artifact content */
-  content: T
+  content: T;
   /** Content size in bytes */
-  size?: number
+  size?: number;
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -675,15 +667,15 @@ export interface Artifact<T = unknown> {
  */
 export interface CreateEventOptions<T extends Record<string, unknown>> {
   /** Event type */
-  type: string
+  type: string;
   /** Event source */
-  source: string
+  source: string;
   /** Event data */
-  data: T
+  data: T;
   /** Optional correlation ID */
-  correlationId?: string
+  correlationId?: string;
   /** Optional causation ID */
-  causationId?: string
+  causationId?: string;
 }
 
 /**
@@ -691,15 +683,15 @@ export interface CreateEventOptions<T extends Record<string, unknown>> {
  */
 export interface CreateActionOptions<T extends Record<string, unknown> = Record<string, unknown>> {
   /** Actor performing the action */
-  actor: string
+  actor: string;
   /** Object being acted upon */
-  object: string
+  object: string;
   /** Action type */
-  action: string
+  action: string;
   /** Initial status (defaults to 'pending') */
-  status?: ActionStatus
+  status?: ActionStatus;
   /** Additional metadata */
-  metadata?: T
+  metadata?: T;
 }
 
 /**
@@ -707,19 +699,19 @@ export interface CreateActionOptions<T extends Record<string, unknown> = Record<
  */
 export interface StoreArtifactOptions<T = unknown> {
   /** Unique key for the artifact */
-  key: string
+  key: string;
   /** Type of artifact */
-  type: ArtifactType
+  type: ArtifactType;
   /** Source URL or identifier */
-  source: string
+  source: string;
   /** Hash of the source content */
-  sourceHash: string
+  sourceHash: string;
   /** The artifact content */
-  content: T
+  content: T;
   /** TTL in milliseconds (optional) */
-  ttl?: number
+  ttl?: number;
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -727,19 +719,19 @@ export interface StoreArtifactOptions<T = unknown> {
  */
 export interface EventQueryOptions {
   /** Filter by event type */
-  type?: string
+  type?: string;
   /** Filter by source */
-  source?: string
+  source?: string;
   /** Filter by correlation ID */
-  correlationId?: string
+  correlationId?: string;
   /** Events after this timestamp */
-  after?: Date
+  after?: Date;
   /** Events before this timestamp */
-  before?: Date
+  before?: Date;
   /** Maximum number of events to return */
-  limit?: number
+  limit?: number;
   /** Offset for pagination */
-  offset?: number
+  offset?: number;
 }
 
 /**
@@ -747,17 +739,17 @@ export interface EventQueryOptions {
  */
 export interface ActionQueryOptions {
   /** Filter by actor */
-  actor?: string
+  actor?: string;
   /** Filter by object */
-  object?: string
+  object?: string;
   /** Filter by action type */
-  action?: string
+  action?: string;
   /** Filter by status */
-  status?: ActionStatus | ActionStatus[]
+  status?: ActionStatus | ActionStatus[];
   /** Maximum number of actions to return */
-  limit?: number
+  limit?: number;
   /** Offset for pagination */
-  offset?: number
+  offset?: number;
 }
 
 // =============================================================================
@@ -769,47 +761,31 @@ export interface ActionQueryOptions {
  */
 export interface DBClient<TData extends Record<string, unknown> = Record<string, unknown>> {
   // Thing operations
-  list(options?: QueryOptions): Promise<Thing<TData>[]>
-  find(options: QueryOptions): Promise<Thing<TData>[]>
-  search(options: ThingSearchOptions): Promise<Thing<TData>[]>
-  get(url: string): Promise<Thing<TData> | null>
-  getById(ns: string, type: string, id: string): Promise<Thing<TData> | null>
-  set(url: string, data: TData): Promise<Thing<TData>>
-  create(options: CreateOptions<TData>): Promise<Thing<TData>>
-  update(url: string, options: UpdateOptions<TData>): Promise<Thing<TData>>
-  upsert(options: CreateOptions<TData>): Promise<Thing<TData>>
-  delete(url: string): Promise<boolean>
+  list(options?: QueryOptions): Promise<Thing<TData>[]>;
+  find(options: QueryOptions): Promise<Thing<TData>[]>;
+  search(options: ThingSearchOptions): Promise<Thing<TData>[]>;
+  get(url: string): Promise<Thing<TData> | null>;
+  getById(ns: string, type: string, id: string): Promise<Thing<TData> | null>;
+  set(url: string, data: TData): Promise<Thing<TData>>;
+  create(options: CreateOptions<TData>): Promise<Thing<TData>>;
+  update(url: string, options: UpdateOptions<TData>): Promise<Thing<TData>>;
+  upsert(options: CreateOptions<TData>): Promise<Thing<TData>>;
+  delete(url: string): Promise<boolean>;
 
   // Iteration
-  forEach(
-    options: QueryOptions,
-    callback: (thing: Thing<TData>) => void | Promise<void>
-  ): Promise<void>
+  forEach(options: QueryOptions, callback: (thing: Thing<TData>) => void | Promise<void>): Promise<void>;
 
   // Relationship operations (outbound)
-  relate<T extends Record<string, unknown> = Record<string, unknown>>(
-    options: RelateOptions<T>
-  ): Promise<Relationship<T>>
-  unrelate(from: string, type: string, to: string): Promise<boolean>
-  related(
-    url: string,
-    relationshipType?: string,
-    direction?: 'from' | 'to' | 'both'
-  ): Promise<Thing<TData>[]>
-  relationships(
-    url: string,
-    type?: string,
-    direction?: 'from' | 'to' | 'both'
-  ): Promise<Relationship[]>
+  relate<T extends Record<string, unknown> = Record<string, unknown>>(options: RelateOptions<T>): Promise<Relationship<T>>;
+  unrelate(from: string, type: string, to: string): Promise<boolean>;
+  related(url: string, relationshipType?: string, direction?: 'from' | 'to' | 'both'): Promise<Thing<TData>[]>;
+  relationships(url: string, type?: string, direction?: 'from' | 'to' | 'both'): Promise<Relationship[]>;
 
   // Reference operations (inbound - backlinks)
-  references(
-    url: string,
-    relationshipType?: string
-  ): Promise<Thing<TData>[]>
+  references(url: string, relationshipType?: string): Promise<Thing<TData>[]>;
 
   // Cleanup
-  close?(): Promise<void>
+  close?(): Promise<void>;
 }
 
 /**
@@ -818,30 +794,30 @@ export interface DBClient<TData extends Record<string, unknown> = Record<string,
 export interface DBClientExtended<TData extends Record<string, unknown> = Record<string, unknown>> extends DBClient<TData> {
   // Event operations (immutable, append-only)
   /** Track an event (analytics-style, append-only) */
-  track<T extends Record<string, unknown>>(options: CreateEventOptions<T>): Promise<Event<T>>
-  getEvent(id: string): Promise<Event | null>
-  queryEvents(options?: EventQueryOptions): Promise<Event[]>
+  track<T extends Record<string, unknown>>(options: CreateEventOptions<T>): Promise<Event<T>>;
+  getEvent(id: string): Promise<Event | null>;
+  queryEvents(options?: EventQueryOptions): Promise<Event[]>;
 
   // Action operations ($.do, $.try, $.send patterns)
   /** Send an action (fire-and-forget, creates in pending state) */
-  send<T extends Record<string, unknown>>(options: CreateActionOptions<T>): Promise<Action<T>>
+  send<T extends Record<string, unknown>>(options: CreateActionOptions<T>): Promise<Action<T>>;
   /** Do an action (create and immediately start, returns in active state) */
-  do<T extends Record<string, unknown>>(options: CreateActionOptions<T>): Promise<Action<T>>
+  do<T extends Record<string, unknown>>(options: CreateActionOptions<T>): Promise<Action<T>>;
   /** Try an action (with built-in error handling) */
-  try<T extends Record<string, unknown>>(options: CreateActionOptions<T>, fn: () => Promise<unknown>): Promise<Action<T>>
-  getAction(id: string): Promise<Action | null>
-  queryActions(options?: ActionQueryOptions): Promise<Action[]>
-  startAction(id: string): Promise<Action>
-  completeAction(id: string, result?: unknown): Promise<Action>
-  failAction(id: string, error: string): Promise<Action>
-  cancelAction(id: string): Promise<Action>
+  try<T extends Record<string, unknown>>(options: CreateActionOptions<T>, fn: () => Promise<unknown>): Promise<Action<T>>;
+  getAction(id: string): Promise<Action | null>;
+  queryActions(options?: ActionQueryOptions): Promise<Action[]>;
+  startAction(id: string): Promise<Action>;
+  completeAction(id: string, result?: unknown): Promise<Action>;
+  failAction(id: string, error: string): Promise<Action>;
+  cancelAction(id: string): Promise<Action>;
 
   // Artifact operations (cached content)
-  storeArtifact<T>(options: StoreArtifactOptions<T>): Promise<Artifact<T>>
-  getArtifact<T = unknown>(key: string): Promise<Artifact<T> | null>
-  getArtifactBySource(source: string, type: ArtifactType): Promise<Artifact | null>
-  deleteArtifact(key: string): Promise<boolean>
-  cleanExpiredArtifacts(): Promise<number>
+  storeArtifact<T>(options: StoreArtifactOptions<T>): Promise<Artifact<T>>;
+  getArtifact<T = unknown>(key: string): Promise<Artifact<T> | null>;
+  getArtifactBySource(source: string, type: ArtifactType): Promise<Artifact | null>;
+  deleteArtifact(key: string): Promise<boolean>;
+  cleanExpiredArtifacts(): Promise<number>;
 }
 
 // =============================================================================
@@ -855,17 +831,17 @@ export interface DBClientExtended<TData extends Record<string, unknown> = Record
  */
 export interface DocListOptions {
   /** Maximum number of documents to return */
-  limit?: number
+  limit?: number;
   /** Number of documents to skip */
-  offset?: number
+  offset?: number;
   /** Field to sort by */
-  sortBy?: string
+  sortBy?: string;
   /** Sort order */
-  sortOrder?: 'asc' | 'desc'
+  sortOrder?: 'asc' | 'desc';
   /** Filter by type */
-  type?: string | string[]
+  type?: string | string[];
   /** Filter by path prefix */
-  prefix?: string
+  prefix?: string;
 }
 
 /**
@@ -873,17 +849,17 @@ export interface DocListOptions {
  */
 export interface DocWithScore<TData = Record<string, unknown>> {
   /** Document ID/path */
-  id?: string
+  id?: string;
   /** Document type */
-  type?: string
+  type?: string;
   /** JSON-LD context */
-  context?: string | Record<string, unknown>
+  context?: string | Record<string, unknown>;
   /** Document data (frontmatter) */
-  data: TData
+  data: TData;
   /** Document content (markdown body) */
-  content: string
+  content: string;
   /** Relevance score (for search results) */
-  score?: number
+  score?: number;
 }
 
 /**
@@ -891,11 +867,11 @@ export interface DocWithScore<TData = Record<string, unknown>> {
  */
 export interface DocListResult<TData = Record<string, unknown>> {
   /** List of documents */
-  documents: DocWithScore<TData>[]
+  documents: DocWithScore<TData>[];
   /** Total count of matching documents */
-  total: number
+  total: number;
   /** Whether there are more results */
-  hasMore: boolean
+  hasMore: boolean;
 }
 
 /**
@@ -903,11 +879,11 @@ export interface DocListResult<TData = Record<string, unknown>> {
  */
 export interface DocSearchOptions extends DocListOptions {
   /** Search query string */
-  query: string
+  query: string;
   /** Fields to search in */
-  fields?: string[]
+  fields?: string[];
   /** Enable semantic/vector search */
-  semantic?: boolean
+  semantic?: boolean;
 }
 
 /**
@@ -915,7 +891,7 @@ export interface DocSearchOptions extends DocListOptions {
  */
 export interface DocSearchResult<TData = Record<string, unknown>> extends DocListResult<TData> {
   /** Documents with relevance scores */
-  documents: Array<DocWithScore<TData> & { score?: number }>
+  documents: Array<DocWithScore<TData> & { score?: number }>;
 }
 
 /**
@@ -923,9 +899,9 @@ export interface DocSearchResult<TData = Record<string, unknown>> extends DocLis
  */
 export interface DocGetOptions {
   /** Include AST in response */
-  includeAst?: boolean
+  includeAst?: boolean;
   /** Include compiled code in response */
-  includeCode?: boolean
+  includeCode?: boolean;
 }
 
 /**
@@ -933,11 +909,11 @@ export interface DocGetOptions {
  */
 export interface DocSetOptions {
   /** Create only if document doesn't exist */
-  createOnly?: boolean
+  createOnly?: boolean;
   /** Update only if document exists */
-  updateOnly?: boolean
+  updateOnly?: boolean;
   /** Expected version for optimistic locking */
-  version?: string
+  version?: string;
 }
 
 /**
@@ -945,11 +921,11 @@ export interface DocSetOptions {
  */
 export interface DocSetResult {
   /** Document ID/path */
-  id: string
+  id: string;
   /** New version after update */
-  version?: string
+  version?: string;
   /** Whether document was created (vs updated) */
-  created: boolean
+  created: boolean;
 }
 
 /**
@@ -957,9 +933,9 @@ export interface DocSetResult {
  */
 export interface DocDeleteOptions {
   /** Soft delete (mark as deleted) */
-  soft?: boolean
+  soft?: boolean;
   /** Expected version for optimistic locking */
-  version?: string
+  version?: string;
 }
 
 /**
@@ -967,9 +943,9 @@ export interface DocDeleteOptions {
  */
 export interface DocDeleteResult {
   /** Document ID/path that was deleted */
-  id: string
+  id: string;
   /** Whether document was found and deleted */
-  deleted: boolean
+  deleted: boolean;
 }
 
 /**
@@ -980,15 +956,15 @@ export interface DocDeleteResult {
  */
 export interface Document<TData = Record<string, unknown>> {
   /** Document ID/path */
-  id?: string
+  id?: string;
   /** Document type ($type) */
-  type?: string
+  type?: string;
   /** JSON-LD context ($context) */
-  context?: string | Record<string, unknown>
+  context?: string | Record<string, unknown>;
   /** Document data (frontmatter fields) */
-  data: TData
+  data: TData;
   /** Document content (markdown body) */
-  content: string
+  content: string;
 }
 
 /**
@@ -1015,32 +991,32 @@ export interface DocumentDatabase<TData = Record<string, unknown>> {
   /**
    * List documents with optional filtering and pagination
    */
-  list(options?: DocListOptions): Promise<DocListResult<TData>>
+  list(options?: DocListOptions): Promise<DocListResult<TData>>;
 
   /**
    * Search documents by query
    */
-  search(options: DocSearchOptions): Promise<DocSearchResult<TData>>
+  search(options: DocSearchOptions): Promise<DocSearchResult<TData>>;
 
   /**
    * Get a document by ID/path
    */
-  get(id: string, options?: DocGetOptions): Promise<Document<TData> | null>
+  get(id: string, options?: DocGetOptions): Promise<Document<TData> | null>;
 
   /**
    * Set/create a document
    */
-  set(id: string, document: Document<TData>, options?: DocSetOptions): Promise<DocSetResult>
+  set(id: string, document: Document<TData>, options?: DocSetOptions): Promise<DocSetResult>;
 
   /**
    * Delete a document
    */
-  delete(id: string, options?: DocDeleteOptions): Promise<DocDeleteResult>
+  delete(id: string, options?: DocDeleteOptions): Promise<DocDeleteResult>;
 
   /**
    * Close database connection (for cleanup)
    */
-  close?(): Promise<void>
+  close?(): Promise<void>;
 }
 
 /**
@@ -1048,16 +1024,15 @@ export interface DocumentDatabase<TData = Record<string, unknown>> {
  */
 export interface DocumentDatabaseConfig {
   /** Optional namespace/prefix for all operations */
-  namespace?: string
+  namespace?: string;
 }
 
 /**
  * Factory function type for creating database instances
  */
-export type CreateDocumentDatabase<
-  TConfig extends DocumentDatabaseConfig = DocumentDatabaseConfig,
-  TData = Record<string, unknown>
-> = (config: TConfig) => DocumentDatabase<TData>
+export type CreateDocumentDatabase<TConfig extends DocumentDatabaseConfig = DocumentDatabaseConfig, TData = Record<string, unknown>> = (
+  config: TConfig
+) => DocumentDatabase<TData>;
 
 // =============================================================================
 // View Types - For bi-directional relationship rendering/extraction
@@ -1068,11 +1043,11 @@ export type CreateDocumentDatabase<
  */
 export interface ViewEntityItem {
   /** Entity ID (URL or slug) */
-  $id: string
+  $id: string;
   /** Entity type */
-  $type?: string
+  $type?: string;
   /** Entity data fields */
-  [key: string]: unknown
+  [key: string]: unknown;
 }
 
 /**
@@ -1080,15 +1055,15 @@ export interface ViewEntityItem {
  */
 export interface ViewComponent {
   /** Component name (e.g., 'Tags', 'Posts') */
-  name: string
+  name: string;
   /** Entity type this component renders */
-  entityType?: string
+  entityType?: string;
   /** Relationship predicate */
-  relationship?: string
+  relationship?: string;
   /** Default columns to render */
-  columns?: string[]
+  columns?: string[];
   /** Render format */
-  format?: 'table' | 'list' | 'cards'
+  format?: 'table' | 'list' | 'cards';
 }
 
 /**
@@ -1096,13 +1071,13 @@ export interface ViewComponent {
  */
 export interface ViewDocument {
   /** View template ID */
-  id: string
+  id: string;
   /** Entity type this view is for */
-  entityType: string
+  entityType: string;
   /** The template content */
-  template: string
+  template: string;
   /** Components discovered in the template */
-  components: ViewComponent[]
+  components: ViewComponent[];
 }
 
 /**
@@ -1110,9 +1085,9 @@ export interface ViewDocument {
  */
 export interface ViewContext {
   /** The entity URL this view is being rendered for */
-  entityUrl: string
+  entityUrl: string;
   /** Optional filters to apply */
-  filters?: Record<string, unknown>
+  filters?: Record<string, unknown>;
 }
 
 /**
@@ -1120,9 +1095,9 @@ export interface ViewContext {
  */
 export interface ViewRenderResult {
   /** The rendered markdown */
-  markdown: string
+  markdown: string;
   /** Entities that were rendered */
-  entities: Record<string, ViewEntityItem[]>
+  entities: Record<string, ViewEntityItem[]>;
 }
 
 /**
@@ -1130,17 +1105,17 @@ export interface ViewRenderResult {
  */
 export interface ViewRelationshipMutation {
   /** Mutation type */
-  type: 'add' | 'remove' | 'update'
+  type: 'add' | 'remove' | 'update';
   /** Relationship predicate */
-  predicate: string
+  predicate: string;
   /** Source entity URL */
-  from: string
+  from: string;
   /** Target entity URL */
-  to: string
+  to: string;
   /** Entity data */
-  data?: Record<string, unknown>
+  data?: Record<string, unknown>;
   /** Previous entity data */
-  previousData?: Record<string, unknown>
+  previousData?: Record<string, unknown>;
 }
 
 /**
@@ -1148,30 +1123,27 @@ export interface ViewRelationshipMutation {
  */
 export interface ViewSyncResult {
   /** Relationship mutations to apply */
-  mutations: ViewRelationshipMutation[]
+  mutations: ViewRelationshipMutation[];
   /** Entities that were created */
-  created: ViewEntityItem[]
+  created: ViewEntityItem[];
   /** Entities that were updated */
-  updated: ViewEntityItem[]
+  updated: ViewEntityItem[];
 }
 
 /**
  * View manager interface
  */
 export interface ViewManager {
-  discoverViews(): Promise<ViewDocument[]>
-  getView(viewId: string): Promise<ViewDocument | null>
-  render(viewId: string, context: ViewContext): Promise<ViewRenderResult>
-  sync(viewId: string, context: ViewContext, editedMarkdown: string): Promise<ViewSyncResult>
-  inferRelationship(
-    contextType: string,
-    componentName: string
-  ): Promise<{ predicate: string; direction: 'forward' | 'reverse' } | null>
+  discoverViews(): Promise<ViewDocument[]>;
+  getView(viewId: string): Promise<ViewDocument | null>;
+  render(viewId: string, context: ViewContext): Promise<ViewRenderResult>;
+  sync(viewId: string, context: ViewContext, editedMarkdown: string): Promise<ViewSyncResult>;
+  inferRelationship(contextType: string, componentName: string): Promise<{ predicate: string; direction: 'forward' | 'reverse' } | null>;
 }
 
 /**
  * Extended DocumentDatabase interface with view support
  */
 export interface DocumentDatabaseWithViews<TData = Record<string, unknown>> extends DocumentDatabase<TData> {
-  views: ViewManager
+  views: ViewManager;
 }

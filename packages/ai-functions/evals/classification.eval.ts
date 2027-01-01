@@ -5,10 +5,10 @@
  * Includes sentiment analysis, category classification, and boolean questions.
  */
 
-import { evalite } from 'evalite'
-import { generateObject } from '../src/generate.js'
-import { schema } from '../src/schema.js'
-import { createModelVariants, type EvalModel } from '../src/eval/models.js'
+import { evalite } from 'evalite';
+import { generateObject } from '../src/generate.js';
+import { schema } from '../src/schema.js';
+import { createModelVariants, type EvalModel } from '../src/eval/models.js';
 
 // Classification test cases
 const TEST_CASES = [
@@ -22,18 +22,18 @@ const TEST_CASES = [
   { text: 'When will my refund be processed?', expected: 'billing', options: ['account', 'billing', 'technical', 'shipping'] },
   { text: 'The app crashes when uploading images', expected: 'technical', options: ['account', 'billing', 'technical', 'shipping'] },
   { text: 'My package shows delivered but I never received it', expected: 'shipping', options: ['account', 'billing', 'technical', 'shipping'] },
-]
+];
 
-const modelVariants = createModelVariants({ tiers: ['fast', 'cheap'] })
+const modelVariants = createModelVariants({ tiers: ['fast', 'cheap'] });
 
 evalite.each(modelVariants)('Classification', {
-  data: TEST_CASES.map(tc => ({ input: tc, expected: tc.expected })),
+  data: TEST_CASES.map((tc) => ({ input: tc, expected: tc.expected })),
 
   task: async (input, variant) => {
-    const model = variant as EvalModel
-    const startTime = Date.now()
+    const model = variant as EvalModel;
+    const startTime = Date.now();
 
-    const enumStr = input.options.join(' | ')
+    const enumStr = input.options.join(' | ');
 
     const { object, usage } = await generateObject({
       model: model.id,
@@ -44,9 +44,9 @@ evalite.each(modelVariants)('Classification', {
       prompt: `Classify this text into one of: ${input.options.join(', ')}
 
 Text: "${input.text}"`,
-    })
+    });
 
-    const latencyMs = Date.now() - startTime
+    const latencyMs = Date.now() - startTime;
 
     return {
       predicted: object.category,
@@ -58,7 +58,7 @@ Text: "${input.text}"`,
       modelName: model.name,
       latencyMs,
       usage,
-    }
+    };
   },
 
   scorers: [
@@ -85,15 +85,15 @@ Text: "${input.text}"`,
       name: 'Calibration',
       description: 'Confidence matches accuracy',
       scorer: ({ output, expected }) => {
-        const correct = output.predicted === expected
-        const conf = output.confidence as number
+        const correct = output.predicted === expected;
+        const conf = output.confidence as number;
 
         // High confidence when correct, low when wrong = well calibrated
-        if (correct && conf >= 0.7) return { score: 1 }
-        if (!correct && conf <= 0.5) return { score: 0.8 }
-        if (correct && conf < 0.5) return { score: 0.6 } // Underconfident
-        if (!correct && conf > 0.7) return { score: 0.2 } // Overconfident
-        return { score: 0.5 }
+        if (correct && conf >= 0.7) return { score: 1 };
+        if (!correct && conf <= 0.5) return { score: 0.8 };
+        if (correct && conf < 0.5) return { score: 0.6 }; // Underconfident
+        if (!correct && conf > 0.7) return { score: 0.2 }; // Overconfident
+        return { score: 0.5 };
       },
     },
   ],
@@ -105,4 +105,4 @@ Text: "${input.text}"`,
     { label: 'Correct', value: output.predicted === expected ? 'Yes' : 'No' },
     { label: 'Confidence', value: `${((output.confidence as number) * 100).toFixed(0)}%` },
   ],
-})
+});

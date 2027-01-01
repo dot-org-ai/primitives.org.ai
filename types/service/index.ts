@@ -7,19 +7,10 @@
  * @module service
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // Import core Subscription for use in service contexts
-import type { Subscription } from '@/core/entities'
+import type { Subscription } from '@/core/entities';
 
 // Re-export core Subscription types
 export type {
@@ -31,14 +22,10 @@ export type {
   SubscriptionDiscount,
   SubscriptionPause,
   BillingInterval,
-} from '@/core/entities'
+} from '@/core/entities';
 
 // Re-export core subscription actions/events/resource for convenience
-export type {
-  SubscriptionActions,
-  SubscriptionEvents,
-  SubscriptionResource,
-} from '@/core/entities'
+export type { SubscriptionActions, SubscriptionEvents, SubscriptionResource } from '@/core/entities';
 
 // =============================================================================
 // Service - Capability Delivered to Customers
@@ -47,17 +34,17 @@ export type {
 /**
  * Service type.
  */
-export type ServiceType = 'consulting' | 'managed' | 'support' | 'professional' | 'implementation' | 'training' | 'custom'
+export type ServiceType = 'consulting' | 'managed' | 'support' | 'professional' | 'implementation' | 'training' | 'custom';
 
 /**
  * Service status.
  */
-export type ServiceStatus = 'draft' | 'active' | 'paused' | 'deprecated' | 'archived'
+export type ServiceStatus = 'draft' | 'active' | 'paused' | 'deprecated' | 'archived';
 
 /**
  * Service delivery model.
  */
-export type DeliveryModel = 'remote' | 'onsite' | 'hybrid' | 'self-service'
+export type DeliveryModel = 'remote' | 'onsite' | 'hybrid' | 'self-service';
 
 /**
  * Capability delivered to customers.
@@ -90,92 +77,92 @@ export type DeliveryModel = 'remote' | 'onsite' | 'hybrid' | 'self-service'
  */
 export interface Service {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Service name */
-  name: string
+  name: string;
 
   /** Service type */
-  type: ServiceType
+  type: ServiceType;
 
   /** Current status */
-  status: ServiceStatus
+  status: ServiceStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Detailed overview */
-  overview?: string
+  overview?: string;
 
   /** How the service is delivered */
-  deliveryModel?: DeliveryModel
+  deliveryModel?: DeliveryModel;
 
   /** Pricing configuration */
   pricing?: {
-    model: 'hourly' | 'daily' | 'fixed' | 'retainer' | 'custom'
-    startingPrice?: number
-    currency?: string
-    hourlyRate?: number
+    model: 'hourly' | 'daily' | 'fixed' | 'retainer' | 'custom';
+    startingPrice?: number;
+    currency?: string;
+    hourlyRate?: number;
     packages?: Array<{
-      name: string
-      price: number
-      description?: string
-      includes?: string[]
-      duration?: string
-    }>
-  }
+      name: string;
+      price: number;
+      description?: string;
+      includes?: string[];
+      duration?: string;
+    }>;
+  };
 
   /** Service Level Agreement */
   sla?: {
-    responseTime?: string
-    resolutionTime?: string
-    availability?: number
-    supportHours?: string
-    channels?: Array<'email' | 'phone' | 'chat' | 'ticket'>
-  }
+    responseTime?: string;
+    resolutionTime?: string;
+    availability?: number;
+    supportHours?: string;
+    channels?: Array<'email' | 'phone' | 'chat' | 'ticket'>;
+  };
 
   /** Service scope/deliverables */
-  scope?: string[]
+  scope?: string[];
 
   /** Prerequisites */
-  prerequisites?: string[]
+  prerequisites?: string[];
 
   /** Duration estimate */
   duration?: {
-    min?: string
-    max?: string
-    typical?: string
-  }
+    min?: string;
+    max?: string;
+    typical?: string;
+  };
 
   /** Target industries */
-  industries?: string[]
+  industries?: string[];
 
   /** Related product IDs */
-  productIds?: string[]
+  productIds?: string[];
 
   /** Metrics */
   metrics?: {
-    engagements?: number
-    avgDuration?: number
-    satisfaction?: number
-    nps?: number
-  }
+    engagements?: number;
+    avgDuration?: number;
+    satisfaction?: number;
+    nps?: number;
+  };
 
   /** Owner business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ServiceInput = Input<Service>
-export type ServiceOutput = Output<Service>
+export type ServiceInput = Input<Service>;
+export type ServiceOutput = Output<Service>;
 
 // =============================================================================
 // SaaS - Software as a Service
@@ -184,7 +171,7 @@ export type ServiceOutput = Output<Service>
 /**
  * SaaS status.
  */
-export type SaaSStatus = 'development' | 'beta' | 'live' | 'maintenance' | 'deprecated'
+export type SaaSStatus = 'development' | 'beta' | 'live' | 'maintenance' | 'deprecated';
 
 /**
  * Pricing tier for subscription-based services.
@@ -208,40 +195,40 @@ export type SaaSStatus = 'development' | 'beta' | 'live' | 'maintenance' | 'depr
  */
 export interface PricingTier {
   /** Unique identifier */
-  id?: string
+  id?: string;
 
   /** Tier name */
-  name: string
+  name: string;
 
   /** Price in smallest currency unit (e.g., cents) */
-  price: number
+  price: number;
 
   /** Billing interval */
-  interval?: 'month' | 'year'
+  interval?: 'month' | 'year';
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** List of included features */
-  features?: string[]
+  features?: string[];
 
   /** Usage limits (-1 for unlimited) */
-  limits?: Record<string, number>
+  limits?: Record<string, number>;
 
   /** Whether this is the recommended/highlighted tier */
-  popular?: boolean
+  popular?: boolean;
 
   /** Whether this is an enterprise tier requiring contact */
-  enterprise?: boolean
+  enterprise?: boolean;
 
   /** Currency code (defaults to USD) */
-  currency?: string
+  currency?: string;
 
   /** Setup fee (one-time) */
-  setupFee?: number
+  setupFee?: number;
 
   /** Trial days included */
-  trialDays?: number
+  trialDays?: number;
 }
 
 /**
@@ -272,107 +259,107 @@ export interface PricingTier {
  */
 export interface SaaS {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** SaaS name */
-  name: string
+  name: string;
 
   /** Current status */
-  status: SaaSStatus
+  status: SaaSStatus;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Application URL */
-  url?: string
+  url?: string;
 
   /** API URL */
-  apiUrl?: string
+  apiUrl?: string;
 
   /** Documentation URL */
-  docsUrl?: string
+  docsUrl?: string;
 
   /** Pricing tiers */
-  tiers?: PricingTier[]
+  tiers?: PricingTier[];
 
   /** Feature list */
-  features?: string[]
+  features?: string[];
 
   /** Current version */
-  version?: string
+  version?: string;
 
   /** Uptime SLA */
-  uptime?: number
+  uptime?: number;
 
   /** Security certifications */
   security?: {
-    certifications?: string[]
-    compliance?: string[]
-    soc2?: boolean
-    gdpr?: boolean
-    hipaa?: boolean
-  }
+    certifications?: string[];
+    compliance?: string[];
+    soc2?: boolean;
+    gdpr?: boolean;
+    hipaa?: boolean;
+  };
 
   /** Data residency options */
-  dataResidency?: string[]
+  dataResidency?: string[];
 
   /** SSO/auth options */
   auth?: {
-    sso?: boolean
-    providers?: string[]
-    mfa?: boolean
-    scim?: boolean
-  }
+    sso?: boolean;
+    providers?: string[];
+    mfa?: boolean;
+    scim?: boolean;
+  };
 
   /** Integration options */
   integrations?: {
-    native?: string[]
-    marketplace?: boolean
-    api?: boolean
-    webhooks?: boolean
-  }
+    native?: string[];
+    marketplace?: boolean;
+    api?: boolean;
+    webhooks?: boolean;
+  };
 
   /** Support options */
   support?: {
-    channels?: Array<'email' | 'chat' | 'phone' | 'community'>
-    hours?: string
-    sla?: boolean
-    dedicatedRep?: boolean
-  }
+    channels?: Array<'email' | 'chat' | 'phone' | 'community'>;
+    hours?: string;
+    sla?: boolean;
+    dedicatedRep?: boolean;
+  };
 
   /** Metrics */
   metrics?: {
-    customers?: number
-    mrr?: number
-    arr?: number
-    churnRate?: number
-    nps?: number
-  }
+    customers?: number;
+    mrr?: number;
+    arr?: number;
+    churnRate?: number;
+    nps?: number;
+  };
 
   /** Related product ID */
-  productId?: string
+  productId?: string;
 
   /** Related app ID */
-  appId?: string
+  appId?: string;
 
   /** Related API ID */
-  apiId?: string
+  apiId?: string;
 
   /** Owner business ID */
-  businessId?: string
+  businessId?: string;
 
   /** Custom fields */
-  customFields?: Record<string, unknown>
+  customFields?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type SaaSInput = Input<SaaS>
-export type SaaSOutput = Output<SaaS>
+export type SaaSInput = Input<SaaS>;
+export type SaaSOutput = Output<SaaS>;
 
 // =============================================================================
 // Subscription - Re-exported from core/entities
@@ -385,57 +372,57 @@ export type SaaSOutput = Output<SaaS>
 
 export interface ServiceActions extends CRUDResource<Service, ServiceInput> {
   /** Publish service */
-  publish: Action<{ id: string }, Service>
+  publish: Action<{ id: string }, Service>;
 
   /** Unpublish service */
-  unpublish: Action<{ id: string }, Service>
+  unpublish: Action<{ id: string }, Service>;
 
   /** Deprecate service */
-  deprecate: Action<{ id: string; reason?: string }, Service>
+  deprecate: Action<{ id: string; reason?: string }, Service>;
 
   /** Archive service */
-  archive: Action<{ id: string }, Service>
+  archive: Action<{ id: string }, Service>;
 
   /** Get engagements */
-  getEngagements: Action<{ id: string } & ListParams, PaginatedResult<ServiceEngagement>>
+  getEngagements: Action<{ id: string } & ListParams, PaginatedResult<ServiceEngagement>>;
 
   /** Create engagement */
-  createEngagement: Action<{ serviceId: string; customerId: string; details?: Record<string, unknown> }, ServiceEngagement>
+  createEngagement: Action<{ serviceId: string; customerId: string; details?: Record<string, unknown> }, ServiceEngagement>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string; from?: Date; to?: Date }, ServiceMetrics>
+  getMetrics: Action<{ id: string; from?: Date; to?: Date }, ServiceMetrics>;
 }
 
 export interface SaaSActions extends CRUDResource<SaaS, SaaSInput> {
   /** Launch SaaS */
-  launch: Action<{ id: string }, SaaS>
+  launch: Action<{ id: string }, SaaS>;
 
   /** Enter maintenance mode */
-  enterMaintenance: Action<{ id: string; message?: string; estimatedEnd?: Date }, SaaS>
+  enterMaintenance: Action<{ id: string; message?: string; estimatedEnd?: Date }, SaaS>;
 
   /** Exit maintenance mode */
-  exitMaintenance: Action<{ id: string }, SaaS>
+  exitMaintenance: Action<{ id: string }, SaaS>;
 
   /** Deprecate SaaS */
-  deprecate: Action<{ id: string; sunsetDate?: Date; message?: string }, SaaS>
+  deprecate: Action<{ id: string; sunsetDate?: Date; message?: string }, SaaS>;
 
   /** Get subscriptions */
-  getSubscriptions: Action<{ id: string } & ListParams, PaginatedResult<Subscription>>
+  getSubscriptions: Action<{ id: string } & ListParams, PaginatedResult<Subscription>>;
 
   /** Add tier */
-  addTier: Action<{ id: string; tier: PricingTier }, SaaS>
+  addTier: Action<{ id: string; tier: PricingTier }, SaaS>;
 
   /** Update tier */
-  updateTier: Action<{ id: string; tierId: string; tier: Partial<PricingTier> }, SaaS>
+  updateTier: Action<{ id: string; tierId: string; tier: Partial<PricingTier> }, SaaS>;
 
   /** Remove tier */
-  removeTier: Action<{ id: string; tierId: string }, SaaS>
+  removeTier: Action<{ id: string; tierId: string }, SaaS>;
 
   /** Get metrics */
-  getMetrics: Action<{ id: string; from?: Date; to?: Date }, SaaSMetrics>
+  getMetrics: Action<{ id: string; from?: Date; to?: Date }, SaaSMetrics>;
 
   /** Get feature usage */
-  getFeatureUsage: Action<{ id: string; from?: Date; to?: Date }, Record<string, number>>
+  getFeatureUsage: Action<{ id: string; from?: Date; to?: Date }, Record<string, number>>;
 }
 
 // SubscriptionActions is re-exported from core/entities
@@ -445,51 +432,54 @@ export interface SaaSActions extends CRUDResource<SaaS, SaaSInput> {
 // =============================================================================
 
 export interface ServiceEngagement {
-  id: string
-  serviceId: string
-  customerId: string
-  status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled'
-  startDate?: Date
-  endDate?: Date
-  deliverables?: string[]
-  notes?: string
-  satisfaction?: number
-  value?: number
-  createdAt: Date
-  updatedAt: Date
+  id: string;
+  serviceId: string;
+  customerId: string;
+  status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+  startDate?: Date;
+  endDate?: Date;
+  deliverables?: string[];
+  notes?: string;
+  satisfaction?: number;
+  value?: number;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface ServiceMetrics {
-  serviceId: string
-  period: { from: Date; to: Date }
+  serviceId: string;
+  period: { from: Date; to: Date };
   engagements: {
-    total: number
-    completed: number
-    cancelled: number
-    inProgress: number
-  }
-  revenue: number
-  avgDuration: number
-  satisfaction: number
+    total: number;
+    completed: number;
+    cancelled: number;
+    inProgress: number;
+  };
+  revenue: number;
+  avgDuration: number;
+  satisfaction: number;
 }
 
 export interface SaaSMetrics {
-  saasId: string
-  period: { from: Date; to: Date }
-  mrr: number
-  arr: number
-  newSubscriptions: number
-  churnedSubscriptions: number
-  upgrades: number
-  downgrades: number
-  trialConversions: number
-  trialConversionRate: number
-  churnRate: number
-  avgRevenuePerUser: number
-  byTier: Record<string, {
-    subscriptions: number
-    mrr: number
-  }>
+  saasId: string;
+  period: { from: Date; to: Date };
+  mrr: number;
+  arr: number;
+  newSubscriptions: number;
+  churnedSubscriptions: number;
+  upgrades: number;
+  downgrades: number;
+  trialConversions: number;
+  trialConversionRate: number;
+  churnRate: number;
+  avgRevenuePerUser: number;
+  byTier: Record<
+    string,
+    {
+      subscriptions: number;
+      mrr: number;
+    }
+  >;
 }
 
 // =============================================================================
@@ -497,29 +487,29 @@ export interface SaaSMetrics {
 // =============================================================================
 
 export interface ServiceEvents {
-  created: BaseEvent<'service.created', Service>
-  updated: BaseEvent<'service.updated', Service>
-  deleted: BaseEvent<'service.deleted', { id: string }>
-  published: BaseEvent<'service.published', Service>
-  unpublished: BaseEvent<'service.unpublished', { id: string }>
-  deprecated: BaseEvent<'service.deprecated', { id: string; reason?: string }>
-  archived: BaseEvent<'service.archived', { id: string }>
-  engagement_created: BaseEvent<'service.engagement_created', ServiceEngagement>
-  engagement_completed: BaseEvent<'service.engagement_completed', ServiceEngagement>
-  engagement_cancelled: BaseEvent<'service.engagement_cancelled', { engagementId: string }>
+  created: BaseEvent<'service.created', Service>;
+  updated: BaseEvent<'service.updated', Service>;
+  deleted: BaseEvent<'service.deleted', { id: string }>;
+  published: BaseEvent<'service.published', Service>;
+  unpublished: BaseEvent<'service.unpublished', { id: string }>;
+  deprecated: BaseEvent<'service.deprecated', { id: string; reason?: string }>;
+  archived: BaseEvent<'service.archived', { id: string }>;
+  engagement_created: BaseEvent<'service.engagement_created', ServiceEngagement>;
+  engagement_completed: BaseEvent<'service.engagement_completed', ServiceEngagement>;
+  engagement_cancelled: BaseEvent<'service.engagement_cancelled', { engagementId: string }>;
 }
 
 export interface SaaSEvents {
-  created: BaseEvent<'saas.created', SaaS>
-  updated: BaseEvent<'saas.updated', SaaS>
-  deleted: BaseEvent<'saas.deleted', { id: string }>
-  launched: BaseEvent<'saas.launched', SaaS>
-  maintenance_started: BaseEvent<'saas.maintenance_started', { id: string; message?: string; estimatedEnd?: Date }>
-  maintenance_ended: BaseEvent<'saas.maintenance_ended', { id: string }>
-  deprecated: BaseEvent<'saas.deprecated', { id: string; sunsetDate?: Date }>
-  tier_added: BaseEvent<'saas.tier_added', { saasId: string; tier: PricingTier }>
-  tier_updated: BaseEvent<'saas.tier_updated', { saasId: string; tierId: string }>
-  tier_removed: BaseEvent<'saas.tier_removed', { saasId: string; tierId: string }>
+  created: BaseEvent<'saas.created', SaaS>;
+  updated: BaseEvent<'saas.updated', SaaS>;
+  deleted: BaseEvent<'saas.deleted', { id: string }>;
+  launched: BaseEvent<'saas.launched', SaaS>;
+  maintenance_started: BaseEvent<'saas.maintenance_started', { id: string; message?: string; estimatedEnd?: Date }>;
+  maintenance_ended: BaseEvent<'saas.maintenance_ended', { id: string }>;
+  deprecated: BaseEvent<'saas.deprecated', { id: string; sunsetDate?: Date }>;
+  tier_added: BaseEvent<'saas.tier_added', { saasId: string; tier: PricingTier }>;
+  tier_updated: BaseEvent<'saas.tier_updated', { saasId: string; tierId: string }>;
+  tier_removed: BaseEvent<'saas.tier_removed', { saasId: string; tierId: string }>;
 }
 
 // SubscriptionEvents is re-exported from core/entities
@@ -529,17 +519,11 @@ export interface SaaSEvents {
 // =============================================================================
 
 export interface ServiceResource extends ServiceActions {
-  on: <K extends keyof ServiceEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ServiceEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ServiceEvents, TProxy = unknown>(event: K, handler: EventHandler<ServiceEvents[K], TProxy>) => () => void;
 }
 
 export interface SaaSResource extends SaaSActions {
-  on: <K extends keyof SaaSEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<SaaSEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof SaaSEvents, TProxy = unknown>(event: K, handler: EventHandler<SaaSEvents[K], TProxy>) => () => void;
 }
 
 // SubscriptionResource is re-exported from core/entities

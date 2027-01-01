@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Vault (Secret Management)
@@ -92,32 +92,10 @@ export const Vault: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'delete',
-    'seal',
-    'unseal',
-    'addSecret',
-    'removeSecret',
-    'rotateSecrets',
-    'setPolicy',
-    'backup',
-    'restore',
-  ],
+  actions: ['create', 'delete', 'seal', 'unseal', 'addSecret', 'removeSecret', 'rotateSecrets', 'setPolicy', 'backup', 'restore'],
 
-  events: [
-    'created',
-    'deleted',
-    'sealed',
-    'unsealed',
-    'secretAdded',
-    'secretRemoved',
-    'secretsRotated',
-    'policySet',
-    'backedUp',
-    'restored',
-  ],
-}
+  events: ['created', 'deleted', 'sealed', 'unsealed', 'secretAdded', 'secretRemoved', 'secretsRotated', 'policySet', 'backedUp', 'restored'],
+};
 
 /**
  * Vault secret entity
@@ -218,16 +196,8 @@ export const VaultSecret: Noun = {
 
   actions: ['create', 'update', 'delete', 'rotate', 'access', 'revoke'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'rotated',
-    'accessed',
-    'revoked',
-    'expired',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'rotated', 'accessed', 'revoked', 'expired'],
+};
 
 /**
  * Secret version entity
@@ -274,7 +244,7 @@ export const SecretVersion: Noun = {
   actions: ['create', 'destroy', 'restore'],
 
   events: ['created', 'destroyed', 'restored'],
-}
+};
 
 /**
  * Vault policy entity
@@ -311,7 +281,7 @@ export const VaultPolicy: Noun = {
   actions: ['create', 'update', 'delete', 'assign', 'revoke'],
 
   events: ['created', 'updated', 'deleted', 'assigned', 'revoked'],
-}
+};
 
 // =============================================================================
 // SSO Connection
@@ -448,18 +418,7 @@ export const SSOConnection: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'activate',
-    'deactivate',
-    'verify',
-    'test',
-    'addDomain',
-    'removeDomain',
-    'setAttributeMapping',
-  ],
+  actions: ['create', 'update', 'delete', 'activate', 'deactivate', 'verify', 'test', 'addDomain', 'removeDomain', 'setAttributeMapping'],
 
   events: [
     'created',
@@ -474,7 +433,7 @@ export const SSOConnection: Noun = {
     'loginSucceeded',
     'loginFailed',
   ],
-}
+};
 
 // =============================================================================
 // Directory
@@ -576,16 +535,7 @@ export const Directory: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'activate',
-    'deactivate',
-    'sync',
-    'forceSync',
-    'regenerateToken',
-  ],
+  actions: ['create', 'update', 'delete', 'activate', 'deactivate', 'sync', 'forceSync', 'regenerateToken'],
 
   events: [
     'created',
@@ -601,7 +551,7 @@ export const Directory: Noun = {
     'groupCreated',
     'groupDeleted',
   ],
-}
+};
 
 /**
  * Directory user entity
@@ -672,7 +622,7 @@ export const DirectoryUser: Noun = {
   actions: ['provision', 'deprovision', 'suspend', 'reactivate', 'sync'],
 
   events: ['provisioned', 'deprovisioned', 'suspended', 'reactivated', 'synced'],
-}
+};
 
 /**
  * Directory group entity
@@ -723,7 +673,7 @@ export const DirectoryGroup: Noun = {
   actions: ['create', 'delete', 'addMember', 'removeMember', 'sync'],
 
   events: ['created', 'deleted', 'memberAdded', 'memberRemoved', 'synced'],
-}
+};
 
 // =============================================================================
 // Audit Log
@@ -870,7 +820,7 @@ export const AuditLog: Noun = {
   actions: ['log', 'query', 'export', 'archive'],
 
   events: ['logged'],
-}
+};
 
 // =============================================================================
 // Organization
@@ -969,18 +919,7 @@ export const Organization: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'suspend',
-    'reactivate',
-    'addMember',
-    'removeMember',
-    'verifyDomain',
-    'removeDomain',
-    'setMfaRequired',
-  ],
+  actions: ['create', 'update', 'delete', 'suspend', 'reactivate', 'addMember', 'removeMember', 'verifyDomain', 'removeDomain', 'setMfaRequired'],
 
   events: [
     'created',
@@ -994,7 +933,7 @@ export const Organization: Noun = {
     'domainRemoved',
     'mfaRequirementChanged',
   ],
-}
+};
 
 /**
  * Organization member entity
@@ -1041,15 +980,8 @@ export const OrganizationMember: Noun = {
 
   actions: ['invite', 'accept', 'remove', 'setRole', 'suspend', 'reactivate'],
 
-  events: [
-    'invited',
-    'accepted',
-    'removed',
-    'roleChanged',
-    'suspended',
-    'reactivated',
-  ],
-}
+  events: ['invited', 'accepted', 'removed', 'roleChanged', 'suspended', 'reactivated'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1079,7 +1011,7 @@ export const IdentityEntities = {
   // Organizations
   Organization,
   OrganizationMember,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1090,4 +1022,4 @@ export const IdentityCategories = {
   directory: ['Directory', 'DirectoryUser', 'DirectoryGroup'],
   audit: ['AuditLog'],
   organization: ['Organization', 'OrganizationMember'],
-} as const
+} as const;

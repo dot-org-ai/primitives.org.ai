@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Session
@@ -170,7 +170,7 @@ export const Session: Noun = {
   actions: ['track', 'identify', 'end', 'merge'],
 
   events: ['started', 'identified', 'ended', 'converted', 'bounced'],
-}
+};
 
 // =============================================================================
 // Analytics Event
@@ -276,7 +276,7 @@ export const AnalyticsEvent: Noun = {
   actions: ['track', 'query', 'aggregate', 'export'],
 
   events: ['tracked'],
-}
+};
 
 /**
  * Pageview entity
@@ -332,7 +332,7 @@ export const Pageview: Noun = {
   actions: ['track', 'query'],
 
   events: ['tracked'],
-}
+};
 
 // =============================================================================
 // Segment
@@ -422,27 +422,10 @@ export const Segment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'addUser',
-    'removeUser',
-    'sync',
-    'refresh',
-    'export',
-  ],
+  actions: ['create', 'update', 'delete', 'addUser', 'removeUser', 'sync', 'refresh', 'export'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'userAdded',
-    'userRemoved',
-    'synced',
-    'refreshed',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'userAdded', 'userRemoved', 'synced', 'refreshed'],
+};
 
 // =============================================================================
 // Feature Flag
@@ -585,7 +568,7 @@ export const FeatureFlag: Noun = {
     'ruleRemoved',
     'evaluated',
   ],
-}
+};
 
 // =============================================================================
 // Experiment
@@ -783,7 +766,7 @@ export const Experiment: Noun = {
     'winnerDeclared',
     'reachedSignificance',
   ],
-}
+};
 
 /**
  * Experiment result entity
@@ -858,7 +841,7 @@ export const ExperimentResult: Noun = {
   actions: ['calculate', 'refresh', 'export'],
 
   events: ['calculated', 'refreshed'],
-}
+};
 
 // =============================================================================
 // Funnel
@@ -942,7 +925,7 @@ export const Funnel: Noun = {
   actions: ['create', 'update', 'delete', 'calculate', 'compare', 'export'],
 
   events: ['created', 'updated', 'deleted', 'calculated'],
-}
+};
 
 /**
  * Funnel step entity
@@ -1003,7 +986,7 @@ export const FunnelStep: Noun = {
   actions: ['view'],
 
   events: ['entered', 'completed', 'droppedOff'],
-}
+};
 
 // =============================================================================
 // Cohort
@@ -1094,7 +1077,7 @@ export const Cohort: Noun = {
   actions: ['create', 'update', 'delete', 'calculate', 'compare', 'export'],
 
   events: ['created', 'updated', 'deleted', 'calculated'],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1125,7 +1108,7 @@ export const ExperimentEntities = {
 
   // Cohorts
   Cohort,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1136,4 +1119,4 @@ export const ExperimentCategories = {
   featureFlags: ['FeatureFlag'],
   experimentation: ['Experiment', 'ExperimentResult'],
   funnels: ['Funnel', 'FunnelStep'],
-} as const
+} as const;

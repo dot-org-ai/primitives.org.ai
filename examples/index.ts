@@ -38,43 +38,43 @@
 // SaaS Business (CloudMetrics)
 // =============================================================================
 
-export * as saas from './saas/index.js'
-export { default as SaaSExample } from './saas/index.js'
+export * as saas from './saas/index.js';
+export { default as SaaSExample } from './saas/index.js';
 
 // =============================================================================
 // API Business (APIHub)
 // =============================================================================
 
-export * as apiPlatform from './api-business/index.js'
-export { default as APIBusinessExample } from './api-business/index.js'
+export * as apiPlatform from './api-business/index.js';
+export { default as APIBusinessExample } from './api-business/index.js';
 
 // =============================================================================
 // Directory Business (TechDirectory)
 // =============================================================================
 
-export * as directory from './directory/index.js'
-export { default as DirectoryExample } from './directory/index.js'
+export * as directory from './directory/index.js';
+export { default as DirectoryExample } from './directory/index.js';
 
 // =============================================================================
 // Marketplace Business (TalentHub)
 // =============================================================================
 
-export * as marketplace from './marketplace/index.js'
-export { default as MarketplaceExample } from './marketplace/index.js'
+export * as marketplace from './marketplace/index.js';
+export { default as MarketplaceExample } from './marketplace/index.js';
 
 // =============================================================================
 // Startup Studio (VentureForge)
 // =============================================================================
 
-export * as startupStudio from './startup-studio/index.js'
-export { default as StartupStudioExample } from './startup-studio/index.js'
+export * as startupStudio from './startup-studio/index.js';
+export { default as StartupStudioExample } from './startup-studio/index.js';
 
 // =============================================================================
 // VC Firm (Catalyst Ventures)
 // =============================================================================
 
-export * as vcFirm from './vc-firm/index.js'
-export { default as VCFirmExample } from './vc-firm/index.js'
+export * as vcFirm from './vc-firm/index.js';
+export { default as VCFirmExample } from './vc-firm/index.js';
 
 // =============================================================================
 // Convenience exports
@@ -90,20 +90,20 @@ export const examples = {
   marketplace: () => import('./marketplace/index.js'),
   startupStudio: () => import('./startup-studio/index.js'),
   vcFirm: () => import('./vc-firm/index.js'),
-}
+};
 
 /**
  * Example business types
  */
-export type ExampleType = keyof typeof examples
+export type ExampleType = keyof typeof examples;
 
 /**
  * Get a list of all available examples
  */
 export function listExamples(): Array<{
-  id: ExampleType
-  name: string
-  description: string
+  id: ExampleType;
+  name: string;
+  description: string;
 }> {
   return [
     {
@@ -136,16 +136,16 @@ export function listExamples(): Array<{
       name: 'VC Firm',
       description: 'Early-stage enterprise VC (Catalyst Ventures)',
     },
-  ]
+  ];
 }
 
 /**
  * Load an example by its ID
  */
 export async function loadExample(id: ExampleType) {
-  const loader = examples[id]
+  const loader = examples[id];
   if (!loader) {
-    throw new Error(`Unknown example: ${id}. Available: ${Object.keys(examples).join(', ')}`)
+    throw new Error(`Unknown example: ${id}. Available: ${Object.keys(examples).join(', ')}`);
   }
-  return loader()
+  return loader();
 }

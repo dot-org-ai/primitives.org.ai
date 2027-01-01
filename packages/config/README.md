@@ -13,6 +13,7 @@ Shared TypeScript and ESLint configurations for the primitives.org.ai monorepo.
 ```
 
 Includes:
+
 - ES2022 target
 - ESNext modules with bundler resolution
 - Strict mode with additional checks
@@ -44,41 +45,43 @@ Extends base with React-specific settings and DOM lib.
 
 ```javascript
 // eslint.config.js
-import config from '@dotdo/config/eslint'
+import config from '@dotdo/config/eslint';
 
-export default config
+export default config;
 ```
 
 Or import parts:
 
 ```javascript
-import { base, ignores } from '@dotdo/config/eslint'
+import { base, ignores } from '@dotdo/config/eslint';
 
 export default [
   ...base,
   // your overrides
-]
+];
 ```
 
 ### React Configuration
 
 ```javascript
-import { react } from '@dotdo/config/eslint'
+import { react } from '@dotdo/config/eslint';
 
 export default [
   ...react,
   // your overrides
-]
+];
 ```
 
 ## Included Rules
 
 ### TypeScript
+
 - `@typescript-eslint/no-unused-vars` — Error with `_` prefix exceptions
 - `@typescript-eslint/consistent-type-imports` — Prefer type imports
 - `@typescript-eslint/no-explicit-any` — Warning
 
 ### Ignored Paths
+
 - `dist/`
 - `node_modules/`
 - `.turbo/`
@@ -118,6 +121,6 @@ Reference in any package's `tsconfig.json`:
 Reference in `eslint.config.js`:
 
 ```javascript
-import config from '@dotdo/config/eslint'
-export default config
+import config from '@dotdo/config/eslint';
+export default config;
 ```

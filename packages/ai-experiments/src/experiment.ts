@@ -2,16 +2,9 @@
  * Experiment execution and management
  */
 
-import { randomUUID } from 'crypto'
-import type {
-  ExperimentConfig,
-  ExperimentContext,
-  ExperimentResult,
-  ExperimentSummary,
-  RunExperimentOptions,
-  ExperimentVariant,
-} from './types.js'
-import { track } from './tracking.js'
+import { randomUUID } from 'crypto';
+import type { ExperimentConfig, ExperimentContext, ExperimentResult, ExperimentSummary, RunExperimentOptions, ExperimentVariant } from './types.js';
+import { track } from './tracking.js';
 
 /**
  * Create and run an A/B experiment with multiple variants
@@ -48,17 +41,9 @@ export async function Experiment<TConfig = unknown, TResult = unknown>(
   config: ExperimentConfig<TConfig, TResult>,
   options: RunExperimentOptions = {}
 ): Promise<ExperimentSummary<TResult>> {
-  const {
-    parallel = true,
-    maxConcurrency,
-    stopOnError = false,
-    context: contextData,
-    onVariantStart,
-    onVariantComplete,
-    onVariantError,
-  } = options
+  const { parallel = true, maxConcurrency, stopOnError = false, context: contextData, onVariantStart, onVariantComplete, onVariantError } = options;
 
-  const experimentStartTime = new Date()
+  const experimentStartTime = new Date();
 
   // Track experiment start
   track({
@@ -71,39 +56,37 @@ export async function Experiment<TConfig = unknown, TResult = unknown>(
       parallel,
       ...config.metadata,
     },
-  })
+  });
 
-  const results: ExperimentResult<TResult>[] = []
+  const results: ExperimentResult<TResult>[] = [];
 
   // Execute variants
   if (parallel) {
     // Parallel execution with optional concurrency limit
-    const executeVariant = async (
-      variant: ExperimentVariant<TConfig>
-    ): Promise<ExperimentResult<TResult>> => {
+    const executeVariant = async (variant: ExperimentVariant<TConfig>): Promise<ExperimentResult<TResult>> => {
       return runVariant(config, variant, contextData, {
         onVariantStart,
         onVariantComplete,
         onVariantError,
-      })
-    }
+      });
+    };
 
     if (maxConcurrency && maxConcurrency > 0) {
       // Execute with concurrency limit
-      const chunks = chunkArray(config.variants, maxConcurrency)
+      const chunks = chunkArray(config.variants, maxConcurrency);
       for (const chunk of chunks) {
-        const chunkResults = await Promise.all(chunk.map(executeVariant))
-        results.push(...chunkResults)
+        const chunkResults = await Promise.all(chunk.map(executeVariant));
+        results.push(...chunkResults);
 
         // Stop on first error if configured
         if (stopOnError && chunkResults.some((r) => !r.success)) {
-          break
+          break;
         }
       }
     } else {
       // Execute all in parallel
-      const allResults = await Promise.all(config.variants.map(executeVariant))
-      results.push(...allResults)
+      const allResults = await Promise.all(config.variants.map(executeVariant));
+      results.push(...allResults);
     }
   } else {
     // Sequential execution
@@ -112,31 +95,29 @@ export async function Experiment<TConfig = unknown, TResult = unknown>(
         onVariantStart,
         onVariantComplete,
         onVariantError,
-      })
-      results.push(result)
+      });
+      results.push(result);
 
       // Stop on first error if configured
       if (stopOnError && !result.success) {
-        break
+        break;
       }
     }
   }
 
-  const experimentEndTime = new Date()
-  const totalDuration = experimentEndTime.getTime() - experimentStartTime.getTime()
+  const experimentEndTime = new Date();
+  const totalDuration = experimentEndTime.getTime() - experimentStartTime.getTime();
 
   // Find best variant by metric
-  let bestVariant: ExperimentSummary<TResult>['bestVariant']
-  const successfulResults = results.filter((r) => r.success && r.metricValue !== undefined)
+  let bestVariant: ExperimentSummary<TResult>['bestVariant'];
+  const successfulResults = results.filter((r) => r.success && r.metricValue !== undefined);
   if (successfulResults.length > 0) {
-    const best = successfulResults.reduce((prev, current) =>
-      (current.metricValue ?? -Infinity) > (prev.metricValue ?? -Infinity) ? current : prev
-    )
+    const best = successfulResults.reduce((prev, current) => ((current.metricValue ?? -Infinity) > (prev.metricValue ?? -Infinity) ? current : prev));
     bestVariant = {
       variantId: best.variantId,
       variantName: best.variantName,
       metricValue: best.metricValue!,
-    }
+    };
   }
 
   const summary: ExperimentSummary<TResult> = {
@@ -149,7 +130,7 @@ export async function Experiment<TConfig = unknown, TResult = unknown>(
     failureCount: results.filter((r) => !r.success).length,
     startedAt: experimentStartTime,
     completedAt: experimentEndTime,
-  }
+  };
 
   // Track experiment completion
   track({
@@ -164,9 +145,9 @@ export async function Experiment<TConfig = unknown, TResult = unknown>(
       bestVariant: bestVariant?.variantId,
       ...config.metadata,
     },
-  })
+  });
 
-  return summary
+  return summary;
 }
 
 /**
@@ -177,13 +158,13 @@ async function runVariant<TConfig, TResult>(
   variant: ExperimentVariant<TConfig>,
   contextData: Record<string, unknown> | undefined,
   callbacks: {
-    onVariantStart?: (variantId: string, variantName: string) => void
-    onVariantComplete?: (result: ExperimentResult<TResult>) => void
-    onVariantError?: (variantId: string, error: Error) => void
+    onVariantStart?: (variantId: string, variantName: string) => void;
+    onVariantComplete?: (result: ExperimentResult<TResult>) => void;
+    onVariantError?: (variantId: string, error: Error) => void;
   }
 ): Promise<ExperimentResult<TResult>> {
-  const runId = randomUUID()
-  const startTime = new Date()
+  const runId = randomUUID();
+  const startTime = new Date();
 
   const context: ExperimentContext = {
     experimentId: config.id,
@@ -191,7 +172,7 @@ async function runVariant<TConfig, TResult>(
     runId,
     startedAt: startTime,
     data: contextData,
-  }
+  };
 
   // Track variant start
   track({
@@ -203,20 +184,20 @@ async function runVariant<TConfig, TResult>(
       variantName: variant.name,
       runId,
     },
-  })
+  });
 
-  callbacks.onVariantStart?.(variant.id, variant.name)
+  callbacks.onVariantStart?.(variant.id, variant.name);
 
   try {
     // Execute the variant
-    const result = await config.execute(variant.config, context)
-    const endTime = new Date()
-    const duration = endTime.getTime() - startTime.getTime()
+    const result = await config.execute(variant.config, context);
+    const endTime = new Date();
+    const duration = endTime.getTime() - startTime.getTime();
 
     // Compute metric if provided
-    let metricValue: number | undefined
+    let metricValue: number | undefined;
     if (config.metric) {
-      metricValue = await config.metric(result)
+      metricValue = await config.metric(result);
 
       track({
         type: 'metric.computed',
@@ -227,7 +208,7 @@ async function runVariant<TConfig, TResult>(
           runId,
           metricValue,
         },
-      })
+      });
     }
 
     const experimentResult: ExperimentResult<TResult> = {
@@ -241,7 +222,7 @@ async function runVariant<TConfig, TResult>(
       startedAt: startTime,
       completedAt: endTime,
       success: true,
-    }
+    };
 
     // Track variant completion
     track({
@@ -256,15 +237,15 @@ async function runVariant<TConfig, TResult>(
         metricValue,
         success: true,
       },
-    })
+    });
 
-    callbacks.onVariantComplete?.(experimentResult)
+    callbacks.onVariantComplete?.(experimentResult);
 
-    return experimentResult
+    return experimentResult;
   } catch (error) {
-    const endTime = new Date()
-    const duration = endTime.getTime() - startTime.getTime()
-    const err = error instanceof Error ? error : new Error(String(error))
+    const endTime = new Date();
+    const duration = endTime.getTime() - startTime.getTime();
+    const err = error instanceof Error ? error : new Error(String(error));
 
     // Track variant error
     track({
@@ -279,9 +260,9 @@ async function runVariant<TConfig, TResult>(
         error: err.message,
         stack: err.stack,
       },
-    })
+    });
 
-    callbacks.onVariantError?.(variant.id, err)
+    callbacks.onVariantError?.(variant.id, err);
 
     return {
       experimentId: config.id,
@@ -294,7 +275,7 @@ async function runVariant<TConfig, TResult>(
       completedAt: endTime,
       error: err,
       success: false,
-    }
+    };
   }
 }
 
@@ -302,11 +283,11 @@ async function runVariant<TConfig, TResult>(
  * Split array into chunks
  */
 function chunkArray<T>(array: T[], size: number): T[][] {
-  const chunks: T[][] = []
+  const chunks: T[][] = [];
   for (let i = 0; i < array.length; i += size) {
-    chunks.push(array.slice(i, i + size))
+    chunks.push(array.slice(i, i + size));
   }
-  return chunks
+  return chunks;
 }
 
 /**
@@ -322,37 +303,33 @@ function chunkArray<T>(array: T[], size: number): T[][] {
  * // Returns 12 variants (3 * 2 * 2 combinations)
  * ```
  */
-export function createVariantsFromGrid<T extends Record<string, unknown[]>>(
-  grid: T
-): ExperimentVariant<{ [K in keyof T]: T[K][number] }>[] {
-  const keys = Object.keys(grid) as (keyof T)[]
-  const values = keys.map((k) => grid[k])
+export function createVariantsFromGrid<T extends Record<string, unknown[]>>(grid: T): ExperimentVariant<{ [K in keyof T]: T[K][number] }>[] {
+  const keys = Object.keys(grid) as (keyof T)[];
+  const values = keys.map((k) => grid[k]);
 
   // Generate all combinations
-  const combinations = cartesianProduct(values)
+  const combinations = cartesianProduct(values);
 
   return combinations.map((combo, index) => {
-    const config = Object.fromEntries(
-      keys.map((key, i) => [key, combo[i]])
-    ) as { [K in keyof T]: T[K][number] }
+    const config = Object.fromEntries(keys.map((key, i) => [key, combo[i]])) as { [K in keyof T]: T[K][number] };
 
     return {
       id: `variant-${index}`,
       name: keys.map((k, i) => `${String(k)}=${combo[i]}`).join(', '),
       config,
-    }
-  })
+    };
+  });
 }
 
 /**
  * Cartesian product helper
  */
 function cartesianProduct<T>(arrays: T[][]): T[][] {
-  if (arrays.length === 0) return [[]]
-  if (arrays.length === 1) return arrays[0]!.map((x) => [x])
+  if (arrays.length === 0) return [[]];
+  if (arrays.length === 1) return arrays[0]!.map((x) => [x]);
 
-  const [first, ...rest] = arrays
-  const restProduct = cartesianProduct(rest)
+  const [first, ...rest] = arrays;
+  const restProduct = cartesianProduct(rest);
 
-  return first!.flatMap((x) => restProduct.map((arr) => [x, ...arr]))
+  return first!.flatMap((x) => restProduct.map((arr) => [x, ...arr]));
 }

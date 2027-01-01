@@ -20,117 +20,117 @@ import {
   type BatchResult,
   type BatchSubmitResult,
   type BatchStatus,
-} from '../batch-queue.js'
-import { schema as convertSchema } from '../schema.js'
+} from '../batch-queue.js';
+import { schema as convertSchema } from '../schema.js';
 
 // ============================================================================
 // Types
 // ============================================================================
 
 interface BedrockBatchRequest {
-  recordId: string
+  recordId: string;
   modelInput: {
-    anthropic_version?: string
-    max_tokens: number
-    messages: Array<{ role: string; content: string }>
-    system?: string
-    temperature?: number
-  }
+    anthropic_version?: string;
+    max_tokens: number;
+    messages: Array<{ role: string; content: string }>;
+    system?: string;
+    temperature?: number;
+  };
 }
 
 interface BedrockBatchResponse {
-  recordId: string
+  recordId: string;
   modelOutput?: {
-    content: Array<{ type: string; text?: string }>
+    content: Array<{ type: string; text?: string }>;
     usage: {
-      input_tokens: number
-      output_tokens: number
-    }
-    stop_reason: string
-  }
+      input_tokens: number;
+      output_tokens: number;
+    };
+    stop_reason: string;
+  };
   error?: {
-    errorCode: string
-    errorMessage: string
-  }
+    errorCode: string;
+    errorMessage: string;
+  };
 }
 
 interface BedrockBatchJobStatus {
-  jobArn: string
-  jobName: string
-  status: 'Submitted' | 'InProgress' | 'Completed' | 'Failed' | 'Stopping' | 'Stopped'
-  modelId: string
+  jobArn: string;
+  jobName: string;
+  status: 'Submitted' | 'InProgress' | 'Completed' | 'Failed' | 'Stopping' | 'Stopped';
+  modelId: string;
   inputDataConfig: {
     s3InputDataConfig: {
-      s3Uri: string
-    }
-  }
+      s3Uri: string;
+    };
+  };
   outputDataConfig: {
     s3OutputDataConfig: {
-      s3Uri: string
-    }
-  }
-  creationTime: string
-  lastModifiedTime: string
-  endTime?: string
-  failureMessage?: string
+      s3Uri: string;
+    };
+  };
+  creationTime: string;
+  lastModifiedTime: string;
+  endTime?: string;
+  failureMessage?: string;
   statistics?: {
-    inputRecordCount: number
-    outputRecordCount: number
-    errorCount: number
-  }
+    inputRecordCount: number;
+    outputRecordCount: number;
+    errorCount: number;
+  };
 }
 
 // ============================================================================
 // AWS Configuration
 // ============================================================================
 
-let awsRegion: string | undefined
-let awsAccessKeyId: string | undefined
-let awsSecretAccessKey: string | undefined
-let awsSessionToken: string | undefined
-let s3Bucket: string | undefined
-let roleArn: string | undefined
+let awsRegion: string | undefined;
+let awsAccessKeyId: string | undefined;
+let awsSecretAccessKey: string | undefined;
+let awsSessionToken: string | undefined;
+let s3Bucket: string | undefined;
+let roleArn: string | undefined;
 
 // AI Gateway configuration (optional - for routing through Cloudflare AI Gateway)
-let gatewayUrl: string | undefined
-let gatewayToken: string | undefined
+let gatewayUrl: string | undefined;
+let gatewayToken: string | undefined;
 
 /**
  * Configure AWS credentials and settings
  */
 export function configureAWSBedrock(options: {
-  region?: string
-  accessKeyId?: string
-  secretAccessKey?: string
-  sessionToken?: string
-  s3Bucket?: string
-  roleArn?: string
+  region?: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  sessionToken?: string;
+  s3Bucket?: string;
+  roleArn?: string;
   /** Optional: Cloudflare AI Gateway URL for routing requests */
-  gatewayUrl?: string
+  gatewayUrl?: string;
   /** Optional: Cloudflare AI Gateway token */
-  gatewayToken?: string
+  gatewayToken?: string;
 }): void {
-  if (options.region) awsRegion = options.region
-  if (options.accessKeyId) awsAccessKeyId = options.accessKeyId
-  if (options.secretAccessKey) awsSecretAccessKey = options.secretAccessKey
-  if (options.sessionToken) awsSessionToken = options.sessionToken
-  if (options.s3Bucket) s3Bucket = options.s3Bucket
-  if (options.roleArn) roleArn = options.roleArn
-  if (options.gatewayUrl) gatewayUrl = options.gatewayUrl
-  if (options.gatewayToken) gatewayToken = options.gatewayToken
+  if (options.region) awsRegion = options.region;
+  if (options.accessKeyId) awsAccessKeyId = options.accessKeyId;
+  if (options.secretAccessKey) awsSecretAccessKey = options.secretAccessKey;
+  if (options.sessionToken) awsSessionToken = options.sessionToken;
+  if (options.s3Bucket) s3Bucket = options.s3Bucket;
+  if (options.roleArn) roleArn = options.roleArn;
+  if (options.gatewayUrl) gatewayUrl = options.gatewayUrl;
+  if (options.gatewayToken) gatewayToken = options.gatewayToken;
 }
 
 function getConfig() {
-  const region = awsRegion || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1'
-  const accessKeyId = awsAccessKeyId || process.env.AWS_ACCESS_KEY_ID
-  const secretAccessKey = awsSecretAccessKey || process.env.AWS_SECRET_ACCESS_KEY
-  const sessionToken = awsSessionToken || process.env.AWS_SESSION_TOKEN
-  const bucket = s3Bucket || process.env.BEDROCK_BATCH_S3_BUCKET
-  const role = roleArn || process.env.BEDROCK_BATCH_ROLE_ARN
+  const region = awsRegion || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'us-east-1';
+  const accessKeyId = awsAccessKeyId || process.env.AWS_ACCESS_KEY_ID;
+  const secretAccessKey = awsSecretAccessKey || process.env.AWS_SECRET_ACCESS_KEY;
+  const sessionToken = awsSessionToken || process.env.AWS_SESSION_TOKEN;
+  const bucket = s3Bucket || process.env.BEDROCK_BATCH_S3_BUCKET;
+  const role = roleArn || process.env.BEDROCK_BATCH_ROLE_ARN;
 
   // Check for AI Gateway configuration
-  const gwUrl = gatewayUrl || process.env.AI_GATEWAY_URL
-  const gwToken = gatewayToken || process.env.AI_GATEWAY_TOKEN
+  const gwUrl = gatewayUrl || process.env.AI_GATEWAY_URL;
+  const gwToken = gatewayToken || process.env.AI_GATEWAY_TOKEN;
 
   // If using gateway, we don't need AWS credentials
   if (gwUrl && gwToken) {
@@ -143,41 +143,35 @@ function getConfig() {
       role,
       gatewayUrl: gwUrl,
       gatewayToken: gwToken,
-    }
+    };
   }
 
   if (!accessKeyId || !secretAccessKey) {
-    throw new Error('AWS credentials not configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or use AI_GATEWAY_URL and AI_GATEWAY_TOKEN')
+    throw new Error('AWS credentials not configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or use AI_GATEWAY_URL and AI_GATEWAY_TOKEN');
   }
 
   if (!bucket) {
-    throw new Error('S3 bucket for Bedrock batch not configured. Set BEDROCK_BATCH_S3_BUCKET')
+    throw new Error('S3 bucket for Bedrock batch not configured. Set BEDROCK_BATCH_S3_BUCKET');
   }
 
-  return { region, accessKeyId, secretAccessKey, sessionToken, bucket, role, gatewayUrl: undefined, gatewayToken: undefined }
+  return { region, accessKeyId, secretAccessKey, sessionToken, bucket, role, gatewayUrl: undefined, gatewayToken: undefined };
 }
 
 // ============================================================================
 // AWS Signature V4 (Simplified)
 // ============================================================================
 
-async function signRequest(
-  method: string,
-  url: string,
-  body: string,
-  config: ReturnType<typeof getConfig>,
-  service: string
-): Promise<Headers> {
+async function signRequest(method: string, url: string, body: string, config: ReturnType<typeof getConfig>, service: string): Promise<Headers> {
   // In production, use @aws-sdk/signature-v4 or similar
   // This is a simplified implementation for demonstration
 
   const headers = new Headers({
     'Content-Type': 'application/json',
     'X-Amz-Date': new Date().toISOString().replace(/[:-]|\.\d{3}/g, ''),
-  })
+  });
 
   if (config.sessionToken) {
-    headers.set('X-Amz-Security-Token', config.sessionToken)
+    headers.set('X-Amz-Security-Token', config.sessionToken);
   }
 
   // For actual implementation, compute proper AWS Signature V4
@@ -187,12 +181,12 @@ async function signRequest(
   try {
     // Dynamic import to avoid build-time dependency
     // @ts-expect-error - Optional dependency
-    const signatureV4Module = await import('@smithy/signature-v4')
+    const signatureV4Module = await import('@smithy/signature-v4');
     // @ts-expect-error - Optional dependency
-    const sha256Module = await import('@aws-crypto/sha256-js')
+    const sha256Module = await import('@aws-crypto/sha256-js');
 
-    const SignatureV4 = signatureV4Module.SignatureV4
-    const Sha256 = sha256Module.Sha256
+    const SignatureV4 = signatureV4Module.SignatureV4;
+    const Sha256 = sha256Module.Sha256;
 
     const signer = new SignatureV4({
       service,
@@ -203,7 +197,7 @@ async function signRequest(
         sessionToken: config.sessionToken,
       },
       sha256: Sha256,
-    })
+    });
 
     const signedRequest = await signer.sign({
       method,
@@ -211,14 +205,14 @@ async function signRequest(
       hostname: new URL(url).hostname,
       path: new URL(url).pathname,
       body,
-    })
+    });
 
-    return new Headers(signedRequest.headers as Record<string, string>)
+    return new Headers(signedRequest.headers as Record<string, string>);
   } catch {
     // AWS SDK not available - return basic headers
     // In production, the SDK should always be available
-    console.warn('AWS SDK not available for request signing. Install @smithy/signature-v4 and @aws-crypto/sha256-js')
-    return headers
+    console.warn('AWS SDK not available for request signing. Install @smithy/signature-v4 and @aws-crypto/sha256-js');
+    return headers;
   }
 }
 
@@ -226,17 +220,20 @@ async function signRequest(
 // In-memory job tracking
 // ============================================================================
 
-const pendingJobs = new Map<string, {
-  items: BatchItem[]
-  options: BatchQueueOptions
-  jobArn?: string
-  results: BatchResult[]
-  status: BatchStatus
-  createdAt: Date
-  completedAt?: Date
-}>()
+const pendingJobs = new Map<
+  string,
+  {
+    items: BatchItem[];
+    options: BatchQueueOptions;
+    jobArn?: string;
+    results: BatchResult[];
+    status: BatchStatus;
+    createdAt: Date;
+    completedAt?: Date;
+  }
+>();
 
-let jobCounter = 0
+let jobCounter = 0;
 
 // ============================================================================
 // Bedrock Batch Adapter
@@ -255,11 +252,11 @@ let jobCounter = 0
  */
 const bedrockAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const config = getConfig()
-    const jobId = `bedrock_batch_${++jobCounter}_${Date.now()}`
+    const config = getConfig();
+    const jobId = `bedrock_batch_${++jobCounter}_${Date.now()}`;
 
     // Default to Claude on Bedrock
-    const model = options.model || 'anthropic.claude-3-sonnet-20240229-v1:0'
+    const model = options.model || 'anthropic.claude-3-sonnet-20240229-v1:0';
 
     // Store job state
     pendingJobs.set(jobId, {
@@ -268,7 +265,7 @@ const bedrockAdapter: BatchAdapter = {
       results: [],
       status: 'pending',
       createdAt: new Date(),
-    })
+    });
 
     // For true Bedrock batch processing:
     // 1. Create JSONL file with requests
@@ -279,7 +276,7 @@ const bedrockAdapter: BatchAdapter = {
 
     // For now, we implement a concurrent processing approach
     // (similar to Cloudflare) that works without S3 setup
-    const completion = processBedrockRequestsConcurrently(jobId, items, config, model, options)
+    const completion = processBedrockRequestsConcurrently(jobId, items, config, model, options);
 
     const job: BatchJob = {
       id: jobId,
@@ -290,19 +287,19 @@ const bedrockAdapter: BatchAdapter = {
       failedItems: 0,
       createdAt: new Date(),
       webhookUrl: options.webhookUrl,
-    }
+    };
 
-    return { job, completion }
+    return { job, completion };
   },
 
   async getStatus(batchId: string): Promise<BatchJob> {
-    const job = pendingJobs.get(batchId)
+    const job = pendingJobs.get(batchId);
     if (!job) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
 
-    const completedItems = job.results.filter((r) => r.status === 'completed').length
-    const failedItems = job.results.filter((r) => r.status === 'failed').length
+    const completedItems = job.results.filter((r) => r.status === 'completed').length;
+    const failedItems = job.results.filter((r) => r.status === 'failed').length;
 
     return {
       id: batchId,
@@ -313,52 +310,52 @@ const bedrockAdapter: BatchAdapter = {
       failedItems,
       createdAt: job.createdAt,
       completedAt: job.completedAt,
-    }
+    };
   },
 
   async cancel(batchId: string): Promise<void> {
-    const job = pendingJobs.get(batchId)
+    const job = pendingJobs.get(batchId);
     if (job) {
-      job.status = 'cancelled'
+      job.status = 'cancelled';
 
       // If we have a Bedrock job ARN, cancel it
       if (job.jobArn) {
-        const config = getConfig()
-        const url = `https://bedrock.${config.region}.amazonaws.com/model-invocation-job/${encodeURIComponent(job.jobArn)}/stop`
+        const config = getConfig();
+        const url = `https://bedrock.${config.region}.amazonaws.com/model-invocation-job/${encodeURIComponent(job.jobArn)}/stop`;
 
         try {
           await fetch(url, {
             method: 'POST',
             headers: await signRequest('POST', url, '', config, 'bedrock'),
-          })
+          });
         } catch (error) {
-          console.warn('Failed to cancel Bedrock job:', error)
+          console.warn('Failed to cancel Bedrock job:', error);
         }
       }
     }
   },
 
   async getResults(batchId: string): Promise<BatchResult[]> {
-    const job = pendingJobs.get(batchId)
+    const job = pendingJobs.get(batchId);
     if (!job) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
-    return job.results
+    return job.results;
   },
 
   async waitForCompletion(batchId: string, pollInterval = 5000): Promise<BatchResult[]> {
-    const job = pendingJobs.get(batchId)
+    const job = pendingJobs.get(batchId);
     if (!job) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
 
     while (job.status !== 'completed' && job.status !== 'failed' && job.status !== 'cancelled') {
-      await new Promise((resolve) => setTimeout(resolve, pollInterval))
+      await new Promise((resolve) => setTimeout(resolve, pollInterval));
     }
 
-    return job.results
+    return job.results;
   },
-}
+};
 
 // ============================================================================
 // Processing (Concurrent Mode)
@@ -375,64 +372,60 @@ async function processBedrockRequestsConcurrently(
   model: string,
   options: BatchQueueOptions
 ): Promise<BatchResult[]> {
-  const job = pendingJobs.get(jobId)
+  const job = pendingJobs.get(jobId);
   if (!job) {
-    throw new Error(`Job not found: ${jobId}`)
+    throw new Error(`Job not found: ${jobId}`);
   }
 
-  job.status = 'in_progress'
+  job.status = 'in_progress';
 
   // Process with concurrency limit
-  const CONCURRENCY = 5 // Bedrock has stricter rate limits
-  const results: BatchResult[] = []
+  const CONCURRENCY = 5; // Bedrock has stricter rate limits
+  const results: BatchResult[] = [];
 
   for (let i = 0; i < items.length; i += CONCURRENCY) {
-    const batch = items.slice(i, i + CONCURRENCY)
+    const batch = items.slice(i, i + CONCURRENCY);
 
     const batchResults = await Promise.all(
       batch.map(async (item) => {
         try {
-          return await processBedrockItem(item, config, model)
+          return await processBedrockItem(item, config, model);
         } catch (error) {
           return {
             id: item.id,
             customId: item.id,
             status: 'failed' as const,
             error: error instanceof Error ? error.message : 'Unknown error',
-          }
+          };
         }
       })
-    )
+    );
 
-    results.push(...batchResults)
-    job.results = results
+    results.push(...batchResults);
+    job.results = results;
 
     // Respect rate limits
     if (i + CONCURRENCY < items.length) {
-      await new Promise((resolve) => setTimeout(resolve, 1000))
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
 
-  job.status = results.every((r) => r.status === 'completed') ? 'completed' : 'failed'
-  job.completedAt = new Date()
+  job.status = results.every((r) => r.status === 'completed') ? 'completed' : 'failed';
+  job.completedAt = new Date();
 
-  return results
+  return results;
 }
 
-async function processBedrockItem(
-  item: BatchItem,
-  config: ReturnType<typeof getConfig>,
-  model: string
-): Promise<BatchResult> {
+async function processBedrockItem(item: BatchItem, config: ReturnType<typeof getConfig>, model: string): Promise<BatchResult> {
   // Check if using AI Gateway
   if (config.gatewayUrl && config.gatewayToken) {
-    return processBedrockItemViaGateway(item, config, model)
+    return processBedrockItemViaGateway(item, config, model);
   }
 
-  const url = `https://bedrock-runtime.${config.region}.amazonaws.com/model/${encodeURIComponent(model)}/invoke`
+  const url = `https://bedrock-runtime.${config.region}.amazonaws.com/model/${encodeURIComponent(model)}/invoke`;
 
   // Build the request body based on the model type
-  let body: Record<string, unknown>
+  let body: Record<string, unknown>;
 
   if (model.includes('anthropic')) {
     // Anthropic models on Bedrock
@@ -442,7 +435,7 @@ async function processBedrockItem(
       messages: [{ role: 'user', content: item.prompt }],
       system: item.options?.system,
       temperature: item.options?.temperature,
-    }
+    };
   } else if (model.includes('amazon')) {
     // Amazon Titan models
     body = {
@@ -451,21 +444,21 @@ async function processBedrockItem(
         maxTokenCount: item.options?.maxTokens || 4096,
         temperature: item.options?.temperature || 0.7,
       },
-    }
+    };
   } else if (model.includes('meta')) {
     // Meta Llama models
     body = {
       prompt: item.prompt,
       max_gen_len: item.options?.maxTokens || 4096,
       temperature: item.options?.temperature || 0.7,
-    }
+    };
   } else if (model.includes('mistral')) {
     // Mistral models
     body = {
       prompt: `<s>[INST] ${item.prompt} [/INST]`,
       max_tokens: item.options?.maxTokens || 4096,
       temperature: item.options?.temperature || 0.7,
-    }
+    };
   } else {
     // Generic format (Claude-style)
     body = {
@@ -473,76 +466,76 @@ async function processBedrockItem(
       max_tokens: item.options?.maxTokens || 4096,
       messages: [{ role: 'user', content: item.prompt }],
       temperature: item.options?.temperature,
-    }
+    };
   }
 
-  const bodyStr = JSON.stringify(body)
-  const headers = await signRequest('POST', url, bodyStr, config, 'bedrock')
+  const bodyStr = JSON.stringify(body);
+  const headers = await signRequest('POST', url, bodyStr, config, 'bedrock');
 
   const response = await fetch(url, {
     method: 'POST',
     headers,
     body: bodyStr,
-  })
+  });
 
   if (!response.ok) {
-    const error = await response.text()
-    throw new Error(`Bedrock API error: ${response.status} ${error}`)
+    const error = await response.text();
+    throw new Error(`Bedrock API error: ${response.status} ${error}`);
   }
 
-  const data = await response.json() as {
+  const data = (await response.json()) as {
     // Anthropic format
-    content?: Array<{ type: string; text?: string }>
-    usage?: { input_tokens: number; output_tokens: number }
+    content?: Array<{ type: string; text?: string }>;
+    usage?: { input_tokens: number; output_tokens: number };
     // Titan format
-    results?: Array<{ outputText: string; tokenCount: number }>
+    results?: Array<{ outputText: string; tokenCount: number }>;
     // Llama/Mistral format
-    generation?: string
-    generation_token_count?: number
-    prompt_token_count?: number
-  }
+    generation?: string;
+    generation_token_count?: number;
+    prompt_token_count?: number;
+  };
 
   // Extract content based on model response format
-  let content: string | undefined
-  let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
+  let content: string | undefined;
+  let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined;
 
   if (data.content) {
     // Anthropic format
-    const textContent = data.content.find((c) => c.type === 'text')
-    content = textContent?.text
+    const textContent = data.content.find((c) => c.type === 'text');
+    content = textContent?.text;
     if (data.usage) {
       usage = {
         promptTokens: data.usage.input_tokens,
         completionTokens: data.usage.output_tokens,
         totalTokens: data.usage.input_tokens + data.usage.output_tokens,
-      }
+      };
     }
   } else if (data.results?.[0]) {
     // Titan format
-    content = data.results[0].outputText
+    content = data.results[0].outputText;
     usage = {
       promptTokens: 0, // Titan doesn't return this
       completionTokens: data.results[0].tokenCount || 0,
       totalTokens: data.results[0].tokenCount || 0,
-    }
+    };
   } else if (data.generation) {
     // Llama/Mistral format
-    content = data.generation
+    content = data.generation;
     if (data.generation_token_count !== undefined) {
       usage = {
         promptTokens: data.prompt_token_count || 0,
         completionTokens: data.generation_token_count,
         totalTokens: (data.prompt_token_count || 0) + data.generation_token_count,
-      }
+      };
     }
   }
 
-  let result: unknown = content
+  let result: unknown = content;
 
   // Try to parse JSON if schema was provided
   if (item.schema && content) {
     try {
-      result = JSON.parse(content)
+      result = JSON.parse(content);
     } catch {
       // Keep as string
     }
@@ -554,7 +547,7 @@ async function processBedrockItem(
     status: 'completed',
     result,
     usage,
-  }
+  };
 }
 
 /**
@@ -566,14 +559,10 @@ async function processBedrockItem(
  *
  * Gateway URL format: {gateway_url}/aws-bedrock/bedrock-runtime/{region}/model/{model}/invoke
  */
-async function processBedrockItemViaGateway(
-  item: BatchItem,
-  config: ReturnType<typeof getConfig>,
-  model: string
-): Promise<BatchResult> {
+async function processBedrockItemViaGateway(item: BatchItem, config: ReturnType<typeof getConfig>, model: string): Promise<BatchResult> {
   // AI Gateway URL for Bedrock - requires full path including region
   // Format: {gateway_url}/aws-bedrock/bedrock-runtime/{region}/model/{model}/invoke
-  const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/model/${encodeURIComponent(model)}/invoke`
+  const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/model/${encodeURIComponent(model)}/invoke`;
 
   // Build the request body (Anthropic format for Claude models)
   const body: Record<string, unknown> = {
@@ -582,57 +571,54 @@ async function processBedrockItemViaGateway(
     messages: [{ role: 'user', content: item.prompt }],
     system: item.options?.system,
     temperature: item.options?.temperature,
-  }
+  };
 
-  const bodyStr = JSON.stringify(body)
+  const bodyStr = JSON.stringify(body);
 
   // NOTE: Bedrock via Gateway still requires AWS SigV4 signing
   // We need both the gateway token AND AWS credentials
   if (!config.accessKeyId || !config.secretAccessKey) {
-    throw new Error(
-      'Bedrock via AI Gateway still requires AWS credentials for SigV4 signing. ' +
-      'Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.'
-    )
+    throw new Error('Bedrock via AI Gateway still requires AWS credentials for SigV4 signing. ' + 'Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.');
   }
 
-  const headers = await signRequest('POST', url, bodyStr, config, 'bedrock')
-  headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`)
+  const headers = await signRequest('POST', url, bodyStr, config, 'bedrock');
+  headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`);
 
   const response = await fetch(url, {
     method: 'POST',
     headers,
     body: bodyStr,
-  })
+  });
 
   if (!response.ok) {
-    const error = await response.text()
-    throw new Error(`Bedrock via Gateway error: ${response.status} ${error}`)
+    const error = await response.text();
+    throw new Error(`Bedrock via Gateway error: ${response.status} ${error}`);
   }
 
-  const data = await response.json() as {
-    content?: Array<{ type: string; text?: string }>
-    usage?: { input_tokens: number; output_tokens: number }
-  }
+  const data = (await response.json()) as {
+    content?: Array<{ type: string; text?: string }>;
+    usage?: { input_tokens: number; output_tokens: number };
+  };
 
   // Extract content (Anthropic format)
-  const textContent = data.content?.find((c) => c.type === 'text')
-  let content = textContent?.text
-  let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined
+  const textContent = data.content?.find((c) => c.type === 'text');
+  let content = textContent?.text;
+  let usage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined;
 
   if (data.usage) {
     usage = {
       promptTokens: data.usage.input_tokens,
       completionTokens: data.usage.output_tokens,
       totalTokens: data.usage.input_tokens + data.usage.output_tokens,
-    }
+    };
   }
 
-  let result: unknown = content
+  let result: unknown = content;
 
   // Try to parse JSON if schema was provided
   if (item.schema && content) {
     try {
-      result = JSON.parse(content)
+      result = JSON.parse(content);
     } catch {
       // Keep as string
     }
@@ -644,7 +630,7 @@ async function processBedrockItemViaGateway(
     status: 'completed',
     result,
     usage,
-  }
+  };
 }
 
 // ============================================================================
@@ -659,13 +645,13 @@ export async function createBedrockBatchJob(
   items: BatchItem[],
   model: string,
   options: {
-    jobName: string
-    s3InputPrefix?: string
-    s3OutputPrefix?: string
-    roleArn: string
+    jobName: string;
+    s3InputPrefix?: string;
+    s3OutputPrefix?: string;
+    roleArn: string;
   }
 ): Promise<{ jobArn: string }> {
-  const config = getConfig()
+  const config = getConfig();
 
   // Build JSONL content
   const jsonlLines = items.map((item) => {
@@ -678,30 +664,30 @@ export async function createBedrockBatchJob(
         system: item.options?.system,
         temperature: item.options?.temperature,
       },
-    }
-    return JSON.stringify(request)
-  })
+    };
+    return JSON.stringify(request);
+  });
 
-  const inputKey = `${options.s3InputPrefix || 'bedrock-batch/input'}/${options.jobName}.jsonl`
-  const outputPrefix = `${options.s3OutputPrefix || 'bedrock-batch/output'}/${options.jobName}/`
+  const inputKey = `${options.s3InputPrefix || 'bedrock-batch/input'}/${options.jobName}.jsonl`;
+  const outputPrefix = `${options.s3OutputPrefix || 'bedrock-batch/output'}/${options.jobName}/`;
 
   // Upload to S3
   // In production, use @aws-sdk/client-s3
-  const s3Url = `https://${config.bucket}.s3.${config.region}.amazonaws.com/${inputKey}`
-  const content = jsonlLines.join('\n')
+  const s3Url = `https://${config.bucket}.s3.${config.region}.amazonaws.com/${inputKey}`;
+  const content = jsonlLines.join('\n');
 
   const s3Response = await fetch(s3Url, {
     method: 'PUT',
     headers: await signRequest('PUT', s3Url, content, config, 's3'),
     body: content,
-  })
+  });
 
   if (!s3Response.ok) {
-    throw new Error(`Failed to upload to S3: ${s3Response.status}`)
+    throw new Error(`Failed to upload to S3: ${s3Response.status}`);
   }
 
   // Create batch inference job
-  const jobUrl = `https://bedrock.${config.region}.amazonaws.com/model-invocation-job`
+  const jobUrl = `https://bedrock.${config.region}.amazonaws.com/model-invocation-job`;
   const jobBody = JSON.stringify({
     jobName: options.jobName,
     modelId: model,
@@ -716,21 +702,21 @@ export async function createBedrockBatchJob(
         s3Uri: `s3://${config.bucket}/${outputPrefix}`,
       },
     },
-  })
+  });
 
   const jobResponse = await fetch(jobUrl, {
     method: 'POST',
     headers: await signRequest('POST', jobUrl, jobBody, config, 'bedrock'),
     body: jobBody,
-  })
+  });
 
   if (!jobResponse.ok) {
-    const error = await jobResponse.text()
-    throw new Error(`Failed to create Bedrock batch job: ${jobResponse.status} ${error}`)
+    const error = await jobResponse.text();
+    throw new Error(`Failed to create Bedrock batch job: ${jobResponse.status} ${error}`);
   }
 
-  const jobData = await jobResponse.json() as { jobArn: string }
-  return jobData
+  const jobData = (await jobResponse.json()) as { jobArn: string };
+  return jobData;
 }
 
 // ============================================================================
@@ -754,48 +740,48 @@ export async function createBedrockBatchJob(
  */
 const bedrockFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const config = getConfig()
-    const model = options.model || 'anthropic.claude-3-sonnet-20240229-v1:0'
-    const CONCURRENCY = 8 // Bedrock has stricter rate limits than OpenAI
+    const config = getConfig();
+    const model = options.model || 'anthropic.claude-3-sonnet-20240229-v1:0';
+    const CONCURRENCY = 8; // Bedrock has stricter rate limits than OpenAI
 
-    const results: BatchResult[] = []
+    const results: BatchResult[] = [];
 
     // Process items concurrently with rate limiting
     for (let i = 0; i < items.length; i += CONCURRENCY) {
-      const batch = items.slice(i, i + CONCURRENCY)
+      const batch = items.slice(i, i + CONCURRENCY);
 
       const batchResults = await Promise.all(
         batch.map(async (item) => {
           try {
-            return await processBedrockItem(item, config, model)
+            return await processBedrockItem(item, config, model);
           } catch (error) {
             return {
               id: item.id,
               customId: item.id,
               status: 'failed' as const,
               error: error instanceof Error ? error.message : 'Unknown error',
-            }
+            };
           }
         })
-      )
+      );
 
-      results.push(...batchResults)
+      results.push(...batchResults);
 
       // Add delay between batches to respect rate limits
       if (i + CONCURRENCY < items.length) {
-        await new Promise((resolve) => setTimeout(resolve, 500))
+        await new Promise((resolve) => setTimeout(resolve, 500));
       }
     }
 
-    return results
+    return results;
   },
-}
+};
 
 // ============================================================================
 // Register Adapters
 // ============================================================================
 
-registerBatchAdapter('bedrock', bedrockAdapter)
-registerFlexAdapter('bedrock', bedrockFlexAdapter)
+registerBatchAdapter('bedrock', bedrockAdapter);
+registerFlexAdapter('bedrock', bedrockFlexAdapter);
 
-export { bedrockAdapter, bedrockFlexAdapter }
+export { bedrockAdapter, bedrockFlexAdapter };

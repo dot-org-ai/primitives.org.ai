@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // SLA
@@ -157,23 +157,10 @@ export const SLA: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'supersede',
-    'expire',
-  ],
+  actions: ['create', 'update', 'activate', 'supersede', 'expire'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'superseded',
-    'expired',
-    'breached',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'superseded', 'expired', 'breached'],
+};
 
 // =============================================================================
 // SLO
@@ -312,25 +299,10 @@ export const SLO: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'recalculate',
-    'alert',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'recalculate', 'alert'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'breached',
-    'recovered',
-    'alertTriggered',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'breached', 'recovered', 'alertTriggered'],
+};
 
 // =============================================================================
 // ServiceIncident
@@ -524,29 +496,10 @@ export const ServiceIncident: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'acknowledge',
-    'investigate',
-    'mitigate',
-    'resolve',
-    'close',
-    'reopen',
-    'escalate',
-  ],
+  actions: ['create', 'acknowledge', 'investigate', 'mitigate', 'resolve', 'close', 'reopen', 'escalate'],
 
-  events: [
-    'created',
-    'acknowledged',
-    'investigating',
-    'identified',
-    'mitigating',
-    'resolved',
-    'closed',
-    'reopened',
-    'escalated',
-  ],
-}
+  events: ['created', 'acknowledged', 'investigating', 'identified', 'mitigating', 'resolved', 'closed', 'reopened', 'escalated'],
+};
 
 // =============================================================================
 // SupportTicket
@@ -746,27 +699,10 @@ export const SupportTicket: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'assign',
-    'respond',
-    'escalate',
-    'solve',
-    'close',
-    'reopen',
-  ],
+  actions: ['create', 'assign', 'respond', 'escalate', 'solve', 'close', 'reopen'],
 
-  events: [
-    'created',
-    'assigned',
-    'responded',
-    'escalated',
-    'solved',
-    'closed',
-    'reopened',
-    'ratedByCustomer',
-  ],
-}
+  events: ['created', 'assigned', 'responded', 'escalated', 'solved', 'closed', 'reopened', 'ratedByCustomer'],
+};
 
 // =============================================================================
 // ServiceFeedback
@@ -905,22 +841,10 @@ export const ServiceFeedback: Noun = {
     },
   },
 
-  actions: [
-    'submit',
-    'review',
-    'action',
-    'followUp',
-    'archive',
-  ],
+  actions: ['submit', 'review', 'action', 'followUp', 'archive'],
 
-  events: [
-    'submitted',
-    'reviewed',
-    'actioned',
-    'followedUp',
-    'archived',
-  ],
-}
+  events: ['submitted', 'reviewed', 'actioned', 'followedUp', 'archived'],
+};
 
 // =============================================================================
 // ServiceMetric
@@ -1060,23 +984,10 @@ export const ServiceMetric: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'record',
-    'aggregate',
-    'alert',
-  ],
+  actions: ['create', 'update', 'record', 'aggregate', 'alert'],
 
-  events: [
-    'created',
-    'updated',
-    'recorded',
-    'aggregated',
-    'thresholdExceeded',
-    'recovered',
-  ],
-}
+  events: ['created', 'updated', 'recorded', 'aggregated', 'thresholdExceeded', 'recovered'],
+};
 
 // =============================================================================
 // Exports
@@ -1089,11 +1000,11 @@ export const OperationsEntities = {
   SupportTicket,
   ServiceFeedback,
   ServiceMetric,
-}
+};
 
 export const OperationsCategories = {
   agreements: ['SLA', 'SLO'],
   incidents: ['ServiceIncident'],
   support: ['SupportTicket', 'ServiceFeedback'],
   metrics: ['ServiceMetric'],
-} as const
+} as const;

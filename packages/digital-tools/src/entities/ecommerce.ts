@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database';
 
 // =============================================================================
 // Product
@@ -292,7 +292,7 @@ export const Product: Noun = {
     'outOfStock',
     'lowStock',
   ],
-}
+};
 
 /**
  * Product variant entity
@@ -409,30 +409,10 @@ export const ProductVariant: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'updatePrice',
-    'updateInventory',
-    'enable',
-    'disable',
-    'addToCart',
-  ],
+  actions: ['create', 'update', 'delete', 'updatePrice', 'updateInventory', 'enable', 'disable', 'addToCart'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'priceChanged',
-    'inventoryUpdated',
-    'enabled',
-    'disabled',
-    'purchased',
-    'outOfStock',
-    'restocked',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'priceChanged', 'inventoryUpdated', 'enabled', 'disabled', 'purchased', 'outOfStock', 'restocked'],
+};
 
 // =============================================================================
 // Order
@@ -664,7 +644,7 @@ export const Order: Noun = {
     'printed',
     'exported',
   ],
-}
+};
 
 /**
  * Order item entity
@@ -766,26 +746,10 @@ export const OrderItem: Noun = {
     },
   },
 
-  actions: [
-    'add',
-    'update',
-    'remove',
-    'fulfill',
-    'unfulfill',
-    'return',
-    'refund',
-  ],
+  actions: ['add', 'update', 'remove', 'fulfill', 'unfulfill', 'return', 'refund'],
 
-  events: [
-    'added',
-    'updated',
-    'removed',
-    'fulfilled',
-    'unfulfilled',
-    'returned',
-    'refunded',
-  ],
-}
+  events: ['added', 'updated', 'removed', 'fulfilled', 'unfulfilled', 'returned', 'refunded'],
+};
 
 // =============================================================================
 // Cart
@@ -893,19 +857,7 @@ export const Cart: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'addItem',
-    'removeItem',
-    'updateItem',
-    'clear',
-    'applyCoupon',
-    'removeCoupon',
-    'checkout',
-    'abandon',
-    'recover',
-    'merge',
-  ],
+  actions: ['create', 'addItem', 'removeItem', 'updateItem', 'clear', 'applyCoupon', 'removeCoupon', 'checkout', 'abandon', 'recover', 'merge'],
 
   events: [
     'created',
@@ -920,7 +872,7 @@ export const Cart: Noun = {
     'recovered',
     'merged',
   ],
-}
+};
 
 // =============================================================================
 // Customer
@@ -1091,7 +1043,7 @@ export const Customer: Noun = {
     'orderPlaced',
     'emailVerified',
   ],
-}
+};
 
 // =============================================================================
 // Inventory
@@ -1192,17 +1144,7 @@ export const Inventory: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'adjust',
-    'reserve',
-    'release',
-    'restock',
-    'count',
-    'transfer',
-    'setThreshold',
-  ],
+  actions: ['create', 'update', 'adjust', 'reserve', 'release', 'restock', 'count', 'transfer', 'setThreshold'],
 
   events: [
     'created',
@@ -1218,7 +1160,7 @@ export const Inventory: Noun = {
     'outOfStock',
     'backInStock',
   ],
-}
+};
 
 // =============================================================================
 // Discount
@@ -1340,32 +1282,10 @@ export const Discount: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'activate',
-    'deactivate',
-    'delete',
-    'apply',
-    'remove',
-    'extend',
-    'duplicate',
-  ],
+  actions: ['create', 'update', 'activate', 'deactivate', 'delete', 'apply', 'remove', 'extend', 'duplicate'],
 
-  events: [
-    'created',
-    'updated',
-    'activated',
-    'deactivated',
-    'deleted',
-    'applied',
-    'removed',
-    'extended',
-    'duplicated',
-    'expired',
-    'limitReached',
-  ],
-}
+  events: ['created', 'updated', 'activated', 'deactivated', 'deleted', 'applied', 'removed', 'extended', 'duplicated', 'expired', 'limitReached'],
+};
 
 // =============================================================================
 // Review
@@ -1477,19 +1397,7 @@ export const Review: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'unpublish',
-    'approve',
-    'reject',
-    'delete',
-    'markHelpful',
-    'markNotHelpful',
-    'reply',
-    'flag',
-  ],
+  actions: ['create', 'update', 'publish', 'unpublish', 'approve', 'reject', 'delete', 'markHelpful', 'markNotHelpful', 'reply', 'flag'],
 
   events: [
     'created',
@@ -1504,7 +1412,7 @@ export const Review: Noun = {
     'replied',
     'flagged',
   ],
-}
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1523,7 +1431,7 @@ export const EcommerceEntities = {
   Inventory,
   Discount,
   Review,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1536,4 +1444,4 @@ export const EcommerceCategories = {
   inventory: ['Inventory'],
   marketing: ['Discount'],
   reviews: ['Review'],
-} as const
+} as const;

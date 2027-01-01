@@ -2,35 +2,35 @@
  * Endpoint helper for defining service endpoints
  */
 
-import type { EndpointDefinition, PricingConfig, JSONSchema } from './types.js'
+import type { EndpointDefinition, PricingConfig, JSONSchema } from './types.js';
 
 /**
  * Endpoint configuration (input to Endpoint function)
  */
 export interface EndpointConfig<TInput = unknown, TOutput = unknown> {
   /** Endpoint name */
-  name: string
+  name: string;
   /** Description of what this endpoint does */
-  description?: string
+  description?: string;
   /** HTTP method (for REST endpoints) */
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH'
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
   /** Path pattern (e.g., '/users/:id') */
-  path?: string
+  path?: string;
   /** Input schema */
-  input?: JSONSchema
+  input?: JSONSchema;
   /** Output schema */
-  output?: JSONSchema
+  output?: JSONSchema;
   /** Handler function */
-  handler: EndpointDefinition<TInput, TOutput>['handler']
+  handler: EndpointDefinition<TInput, TOutput>['handler'];
   /** Pricing specific to this endpoint */
-  pricing?: PricingConfig
+  pricing?: PricingConfig;
   /** Rate limiting */
   rateLimit?: {
-    requests: number
-    window: number // milliseconds
-  }
+    requests: number;
+    window: number; // milliseconds
+  };
   /** Whether authentication is required */
-  requiresAuth?: boolean
+  requiresAuth?: boolean;
 }
 
 /**
@@ -81,9 +81,7 @@ export interface EndpointConfig<TInput = unknown, TOutput = unknown> {
  * })
  * ```
  */
-export function Endpoint<TInput = unknown, TOutput = unknown>(
-  config: EndpointConfig<TInput, TOutput>
-): EndpointDefinition<TInput, TOutput> {
+export function Endpoint<TInput = unknown, TOutput = unknown>(config: EndpointConfig<TInput, TOutput>): EndpointDefinition<TInput, TOutput> {
   return {
     name: config.name,
     description: config.description,
@@ -95,7 +93,7 @@ export function Endpoint<TInput = unknown, TOutput = unknown>(
     pricing: config.pricing,
     rateLimit: config.rateLimit,
     requiresAuth: config.requiresAuth !== false, // Default to true
-  }
+  };
 }
 
 /**
@@ -104,7 +102,7 @@ export function Endpoint<TInput = unknown, TOutput = unknown>(
 export function GET<TInput = unknown, TOutput = unknown>(
   config: Omit<EndpointConfig<TInput, TOutput>, 'method'>
 ): EndpointDefinition<TInput, TOutput> {
-  return Endpoint({ ...config, method: 'GET' })
+  return Endpoint({ ...config, method: 'GET' });
 }
 
 /**
@@ -113,7 +111,7 @@ export function GET<TInput = unknown, TOutput = unknown>(
 export function POST<TInput = unknown, TOutput = unknown>(
   config: Omit<EndpointConfig<TInput, TOutput>, 'method'>
 ): EndpointDefinition<TInput, TOutput> {
-  return Endpoint({ ...config, method: 'POST' })
+  return Endpoint({ ...config, method: 'POST' });
 }
 
 /**
@@ -122,7 +120,7 @@ export function POST<TInput = unknown, TOutput = unknown>(
 export function PUT<TInput = unknown, TOutput = unknown>(
   config: Omit<EndpointConfig<TInput, TOutput>, 'method'>
 ): EndpointDefinition<TInput, TOutput> {
-  return Endpoint({ ...config, method: 'PUT' })
+  return Endpoint({ ...config, method: 'PUT' });
 }
 
 /**
@@ -131,7 +129,7 @@ export function PUT<TInput = unknown, TOutput = unknown>(
 export function DELETE<TInput = unknown, TOutput = unknown>(
   config: Omit<EndpointConfig<TInput, TOutput>, 'method'>
 ): EndpointDefinition<TInput, TOutput> {
-  return Endpoint({ ...config, method: 'DELETE' })
+  return Endpoint({ ...config, method: 'DELETE' });
 }
 
 /**
@@ -140,5 +138,5 @@ export function DELETE<TInput = unknown, TOutput = unknown>(
 export function PATCH<TInput = unknown, TOutput = unknown>(
   config: Omit<EndpointConfig<TInput, TOutput>, 'method'>
 ): EndpointDefinition<TInput, TOutput> {
-  return Endpoint({ ...config, method: 'PATCH' })
+  return Endpoint({ ...config, method: 'PATCH' });
 }

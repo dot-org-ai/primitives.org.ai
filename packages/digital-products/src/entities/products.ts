@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // DigitalProduct
@@ -175,30 +175,10 @@ export const DigitalProduct: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'launch',
-    'release',
-    'deploy',
-    'pause',
-    'resume',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'launch', 'release', 'deploy', 'pause', 'resume', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'launched',
-    'released',
-    'deployed',
-    'paused',
-    'resumed',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'launched', 'released', 'deployed', 'paused', 'resumed', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // SaaSProduct
@@ -333,30 +313,10 @@ export const SaaSProduct: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'launch',
-    'addPlan',
-    'removePlan',
-    'provisionTenant',
-    'deprovisionTenant',
-    'pause',
-    'sunset',
-  ],
+  actions: ['create', 'update', 'launch', 'addPlan', 'removePlan', 'provisionTenant', 'deprovisionTenant', 'pause', 'sunset'],
 
-  events: [
-    'created',
-    'updated',
-    'launched',
-    'planAdded',
-    'planRemoved',
-    'tenantProvisioned',
-    'tenantDeprovisioned',
-    'paused',
-    'sunset',
-  ],
-}
+  events: ['created', 'updated', 'launched', 'planAdded', 'planRemoved', 'tenantProvisioned', 'tenantDeprovisioned', 'paused', 'sunset'],
+};
 
 // =============================================================================
 // App
@@ -489,30 +449,10 @@ export const App: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'build',
-    'test',
-    'deploy',
-    'release',
-    'rollback',
-    'pause',
-    'deprecate',
-  ],
+  actions: ['create', 'update', 'build', 'test', 'deploy', 'release', 'rollback', 'pause', 'deprecate'],
 
-  events: [
-    'created',
-    'updated',
-    'built',
-    'tested',
-    'deployed',
-    'released',
-    'rolledBack',
-    'paused',
-    'deprecated',
-  ],
-}
+  events: ['created', 'updated', 'built', 'tested', 'deployed', 'released', 'rolledBack', 'paused', 'deprecated'],
+};
 
 // =============================================================================
 // Platform
@@ -646,30 +586,10 @@ export const Platform: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'launch',
-    'openAPI',
-    'closeAPI',
-    'addSide',
-    'removeSide',
-    'updateGovernance',
-    'scale',
-  ],
+  actions: ['create', 'update', 'launch', 'openAPI', 'closeAPI', 'addSide', 'removeSide', 'updateGovernance', 'scale'],
 
-  events: [
-    'created',
-    'updated',
-    'launched',
-    'apiOpened',
-    'apiClosed',
-    'sideAdded',
-    'sideRemoved',
-    'governanceUpdated',
-    'scaled',
-  ],
-}
+  events: ['created', 'updated', 'launched', 'apiOpened', 'apiClosed', 'sideAdded', 'sideRemoved', 'governanceUpdated', 'scaled'],
+};
 
 // =============================================================================
 // Marketplace
@@ -822,17 +742,7 @@ export const Marketplace: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'launch',
-    'addCategory',
-    'removeCategory',
-    'approveSeller',
-    'suspendSeller',
-    'updateFees',
-    'resolveDispute',
-  ],
+  actions: ['create', 'update', 'launch', 'addCategory', 'removeCategory', 'approveSeller', 'suspendSeller', 'updateFees', 'resolveDispute'],
 
   events: [
     'created',
@@ -845,7 +755,7 @@ export const Marketplace: Noun = {
     'feesUpdated',
     'disputeResolved',
   ],
-}
+};
 
 // =============================================================================
 // Exports
@@ -857,11 +767,11 @@ export const ProductEntities = {
   App,
   Platform,
   Marketplace,
-}
+};
 
 export const ProductCategories = {
   core: ['DigitalProduct'],
   saas: ['SaaSProduct'],
   apps: ['App'],
   platforms: ['Platform', 'Marketplace'],
-} as const
+} as const;

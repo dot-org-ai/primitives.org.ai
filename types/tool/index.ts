@@ -10,10 +10,10 @@
  */
 
 // Base tool types
-export * from '@/tool/base'
+export * from '@/tool/base';
 
 // CRM types
-export * from '@/tool/crm'
+export * from '@/tool/crm';
 
 // Payment types
-export * from '@/tool/payments'
+export * from '@/tool/payments';

@@ -1,4 +1,4 @@
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 /**
  * Asset & Inventory Entities
@@ -12,9 +12,17 @@ export const Asset: Noun = {
   properties: {
     name: { type: 'string', description: 'Asset name' },
     description: { type: 'string', description: 'Asset description' },
-    type: { type: 'string', description: 'Type of asset', examples: ['hardware', 'software', 'furniture', 'vehicle', 'equipment', 'real-estate', 'digital', 'IP', 'financial'] },
+    type: {
+      type: 'string',
+      description: 'Type of asset',
+      examples: ['hardware', 'software', 'furniture', 'vehicle', 'equipment', 'real-estate', 'digital', 'IP', 'financial'],
+    },
     category: { type: 'string', description: 'Asset category' },
-    status: { type: 'string', description: 'Asset status', examples: ['active', 'inactive', 'maintenance', 'retired', 'disposed', 'lost', 'stolen', 'reserved'] },
+    status: {
+      type: 'string',
+      description: 'Asset status',
+      examples: ['active', 'inactive', 'maintenance', 'retired', 'disposed', 'lost', 'stolen', 'reserved'],
+    },
     assetTag: { type: 'string', description: 'Asset tag or identifier' },
     serialNumber: { type: 'string', description: 'Serial number' },
     barcode: { type: 'string', description: 'Barcode', optional: true },
@@ -35,13 +43,21 @@ export const Asset: Noun = {
     poNumber: { type: 'string', description: 'Purchase order number', optional: true },
     invoiceNumber: { type: 'string', description: 'Invoice number', optional: true },
     currentValue: { type: 'number', description: 'Current book value' },
-    depreciationMethod: { type: 'string', description: 'Depreciation method', examples: ['straight-line', 'declining-balance', 'units-of-production', 'none'] },
+    depreciationMethod: {
+      type: 'string',
+      description: 'Depreciation method',
+      examples: ['straight-line', 'declining-balance', 'units-of-production', 'none'],
+    },
     depreciationRate: { type: 'number', description: 'Annual depreciation rate' },
     salvageValue: { type: 'number', description: 'Salvage value' },
     usefulLife: { type: 'number', description: 'Useful life in years' },
     warrantyExpiry: { type: 'date', description: 'Warranty expiration', optional: true },
     warrantyProvider: { type: 'string', description: 'Warranty provider', optional: true },
-    maintenanceSchedule: { type: 'string', description: 'Maintenance schedule', examples: ['monthly', 'quarterly', 'semi-annual', 'annual', 'as-needed'] },
+    maintenanceSchedule: {
+      type: 'string',
+      description: 'Maintenance schedule',
+      examples: ['monthly', 'quarterly', 'semi-annual', 'annual', 'as-needed'],
+    },
     lastMaintenanceDate: { type: 'date', description: 'Last maintenance date', optional: true },
     nextMaintenanceDate: { type: 'date', description: 'Next maintenance date', optional: true },
     disposalDate: { type: 'date', description: 'Disposal date', optional: true },
@@ -62,9 +78,37 @@ export const Asset: Noun = {
     childAssets: { type: 'asset[]', description: 'Child assets', backref: 'parentAsset' },
     maintenanceRecords: { type: 'maintenanceRecord[]', description: 'Maintenance history', backref: 'asset' },
   },
-  actions: ['create', 'update', 'assign', 'unassign', 'transfer', 'maintain', 'repair', 'retire', 'dispose', 'audit', 'reserve', 'check-in', 'check-out'],
-  events: ['created', 'updated', 'assigned', 'unassigned', 'transferred', 'maintained', 'repaired', 'retired', 'disposed', 'audited', 'reserved', 'checkedIn', 'checkedOut'],
-}
+  actions: [
+    'create',
+    'update',
+    'assign',
+    'unassign',
+    'transfer',
+    'maintain',
+    'repair',
+    'retire',
+    'dispose',
+    'audit',
+    'reserve',
+    'check-in',
+    'check-out',
+  ],
+  events: [
+    'created',
+    'updated',
+    'assigned',
+    'unassigned',
+    'transferred',
+    'maintained',
+    'repaired',
+    'retired',
+    'disposed',
+    'audited',
+    'reserved',
+    'checkedIn',
+    'checkedOut',
+  ],
+};
 
 export const Inventory: Noun = {
   singular: 'inventory',
@@ -75,7 +119,11 @@ export const Inventory: Noun = {
     description: { type: 'string', description: 'Item description' },
     sku: { type: 'string', description: 'Stock keeping unit' },
     barcode: { type: 'string', description: 'Barcode' },
-    type: { type: 'string', description: 'Type of inventory', examples: ['raw-material', 'work-in-progress', 'finished-goods', 'supplies', 'spare-parts', 'consumables'] },
+    type: {
+      type: 'string',
+      description: 'Type of inventory',
+      examples: ['raw-material', 'work-in-progress', 'finished-goods', 'supplies', 'spare-parts', 'consumables'],
+    },
     category: { type: 'string', description: 'Item category' },
     status: { type: 'string', description: 'Item status', examples: ['active', 'inactive', 'discontinued', 'on-hold', 'backordered'] },
     unitOfMeasure: { type: 'string', description: 'Unit of measure', examples: ['each', 'box', 'case', 'pallet', 'kg', 'liter', 'meter'] },
@@ -122,7 +170,7 @@ export const Inventory: Noun = {
   },
   actions: ['create', 'update', 'receive', 'ship', 'transfer', 'adjust', 'count', 'reserve', 'unreserve', 'reorder', 'discontinue'],
   events: ['created', 'updated', 'received', 'shipped', 'transferred', 'adjusted', 'counted', 'reserved', 'unreserved', 'reordered', 'discontinued'],
-}
+};
 
 export const Equipment: Noun = {
   singular: 'equipment',
@@ -131,7 +179,11 @@ export const Equipment: Noun = {
   properties: {
     name: { type: 'string', description: 'Equipment name' },
     description: { type: 'string', description: 'Equipment description' },
-    type: { type: 'string', description: 'Type of equipment', examples: ['computer', 'server', 'network', 'printer', 'phone', 'machinery', 'vehicle', 'tool', 'AV', 'safety'] },
+    type: {
+      type: 'string',
+      description: 'Type of equipment',
+      examples: ['computer', 'server', 'network', 'printer', 'phone', 'machinery', 'vehicle', 'tool', 'AV', 'safety'],
+    },
     status: { type: 'string', description: 'Equipment status', examples: ['available', 'in-use', 'maintenance', 'repair', 'retired', 'disposed'] },
     assetTag: { type: 'string', description: 'Asset tag' },
     serialNumber: { type: 'string', description: 'Serial number' },
@@ -165,7 +217,7 @@ export const Equipment: Noun = {
   },
   actions: ['create', 'update', 'assign', 'unassign', 'service', 'repair', 'calibrate', 'retire', 'dispose', 'reserve', 'return'],
   events: ['created', 'updated', 'assigned', 'unassigned', 'serviced', 'repaired', 'calibrated', 'retired', 'disposed', 'reserved', 'returned'],
-}
+};
 
 export const Facility: Noun = {
   singular: 'facility',
@@ -174,7 +226,11 @@ export const Facility: Noun = {
   properties: {
     name: { type: 'string', description: 'Facility name' },
     description: { type: 'string', description: 'Facility description' },
-    type: { type: 'string', description: 'Type of facility', examples: ['office', 'warehouse', 'factory', 'datacenter', 'retail', 'lab', 'headquarters', 'branch', 'remote'] },
+    type: {
+      type: 'string',
+      description: 'Type of facility',
+      examples: ['office', 'warehouse', 'factory', 'datacenter', 'retail', 'lab', 'headquarters', 'branch', 'remote'],
+    },
     status: { type: 'string', description: 'Facility status', examples: ['active', 'inactive', 'construction', 'renovation', 'closing', 'closed'] },
     code: { type: 'string', description: 'Facility code' },
     address: { type: 'string', description: 'Street address' },
@@ -218,7 +274,7 @@ export const Facility: Noun = {
   },
   actions: ['create', 'update', 'open', 'close', 'renovate', 'expand', 'consolidate', 'audit', 'inspect'],
   events: ['created', 'updated', 'opened', 'closed', 'renovated', 'expanded', 'consolidated', 'audited', 'inspected'],
-}
+};
 
 export const Software: Noun = {
   singular: 'software',
@@ -227,8 +283,16 @@ export const Software: Noun = {
   properties: {
     name: { type: 'string', description: 'Software name' },
     description: { type: 'string', description: 'Software description' },
-    type: { type: 'string', description: 'Type of software', examples: ['SaaS', 'on-premise', 'desktop', 'mobile', 'embedded', 'open-source', 'custom'] },
-    category: { type: 'string', description: 'Software category', examples: ['productivity', 'communication', 'development', 'security', 'analytics', 'CRM', 'ERP', 'HR'] },
+    type: {
+      type: 'string',
+      description: 'Type of software',
+      examples: ['SaaS', 'on-premise', 'desktop', 'mobile', 'embedded', 'open-source', 'custom'],
+    },
+    category: {
+      type: 'string',
+      description: 'Software category',
+      examples: ['productivity', 'communication', 'development', 'security', 'analytics', 'CRM', 'ERP', 'HR'],
+    },
     status: { type: 'string', description: 'Software status', examples: ['active', 'evaluating', 'deprecated', 'retired', 'blocked'] },
     vendor: { type: 'string', description: 'Software vendor' },
     version: { type: 'string', description: 'Current version' },
@@ -242,7 +306,11 @@ export const Software: Noun = {
     ssoEnabled: { type: 'boolean', description: 'SSO enabled' },
     ssoProvider: { type: 'string', description: 'SSO provider', optional: true },
     dataClassification: { type: 'string', description: 'Data classification', examples: ['public', 'internal', 'confidential', 'restricted'] },
-    businessCriticality: { type: 'string', description: 'Business criticality', examples: ['mission-critical', 'business-critical', 'important', 'operational'] },
+    businessCriticality: {
+      type: 'string',
+      description: 'Business criticality',
+      examples: ['mission-critical', 'business-critical', 'important', 'operational'],
+    },
     owner: { type: 'string', description: 'Application owner' },
     technicalOwner: { type: 'string', description: 'Technical owner' },
     supportContact: { type: 'string', description: 'Support contact' },
@@ -269,7 +337,7 @@ export const Software: Noun = {
   },
   actions: ['create', 'update', 'deploy', 'upgrade', 'downgrade', 'renew', 'deprecate', 'retire', 'review', 'integrate'],
   events: ['created', 'updated', 'deployed', 'upgraded', 'downgraded', 'renewed', 'deprecated', 'retired', 'reviewed', 'integrated'],
-}
+};
 
 export const DataAsset: Noun = {
   singular: 'dataAsset',
@@ -278,10 +346,22 @@ export const DataAsset: Noun = {
   properties: {
     name: { type: 'string', description: 'Data asset name' },
     description: { type: 'string', description: 'Data asset description' },
-    type: { type: 'string', description: 'Type of data asset', examples: ['database', 'data-lake', 'file', 'API', 'report', 'model', 'dataset', 'stream'] },
-    category: { type: 'string', description: 'Data category', examples: ['customer', 'financial', 'operational', 'product', 'HR', 'marketing', 'analytics'] },
+    type: {
+      type: 'string',
+      description: 'Type of data asset',
+      examples: ['database', 'data-lake', 'file', 'API', 'report', 'model', 'dataset', 'stream'],
+    },
+    category: {
+      type: 'string',
+      description: 'Data category',
+      examples: ['customer', 'financial', 'operational', 'product', 'HR', 'marketing', 'analytics'],
+    },
     status: { type: 'string', description: 'Data asset status', examples: ['active', 'deprecated', 'archived', 'draft', 'under-review'] },
-    classification: { type: 'string', description: 'Data classification', examples: ['public', 'internal', 'confidential', 'restricted', 'PII', 'PHI', 'financial'] },
+    classification: {
+      type: 'string',
+      description: 'Data classification',
+      examples: ['public', 'internal', 'confidential', 'restricted', 'PII', 'PHI', 'financial'],
+    },
     format: { type: 'string', description: 'Data format', examples: ['SQL', 'JSON', 'CSV', 'Parquet', 'Avro', 'XML', 'binary'] },
     schema: { type: 'object', description: 'Data schema', optional: true },
     size: { type: 'string', description: 'Data size' },
@@ -289,7 +369,11 @@ export const DataAsset: Noun = {
     location: { type: 'string', description: 'Storage location' },
     source: { type: 'string', description: 'Data source' },
     sourceSystem: { type: 'string', description: 'Source system' },
-    refreshFrequency: { type: 'string', description: 'Refresh frequency', examples: ['real-time', 'hourly', 'daily', 'weekly', 'monthly', 'on-demand'] },
+    refreshFrequency: {
+      type: 'string',
+      description: 'Refresh frequency',
+      examples: ['real-time', 'hourly', 'daily', 'weekly', 'monthly', 'on-demand'],
+    },
     lastRefresh: { type: 'date', description: 'Last refresh date' },
     nextRefresh: { type: 'date', description: 'Next scheduled refresh' },
     retentionPeriod: { type: 'string', description: 'Data retention period' },
@@ -301,7 +385,11 @@ export const DataAsset: Noun = {
     lineage: { type: 'string', description: 'Data lineage documentation' },
     documentation: { type: 'string', description: 'Documentation URL' },
     accessControl: { type: 'string', description: 'Access control policy' },
-    encryptionStatus: { type: 'string', description: 'Encryption status', examples: ['encrypted-at-rest', 'encrypted-in-transit', 'fully-encrypted', 'not-encrypted'] },
+    encryptionStatus: {
+      type: 'string',
+      description: 'Encryption status',
+      examples: ['encrypted-at-rest', 'encrypted-in-transit', 'fully-encrypted', 'not-encrypted'],
+    },
     complianceRequirements: { type: 'string[]', description: 'Compliance requirements', examples: ['GDPR', 'CCPA', 'HIPAA', 'PCI'] },
     createdDate: { type: 'date', description: 'Creation date' },
     notes: { type: 'string', description: 'Internal notes', optional: true },
@@ -317,7 +405,7 @@ export const DataAsset: Noun = {
   },
   actions: ['create', 'update', 'refresh', 'archive', 'delete', 'share', 'restrict', 'classify', 'audit', 'document'],
   events: ['created', 'updated', 'refreshed', 'archived', 'deleted', 'shared', 'restricted', 'classified', 'audited', 'documented'],
-}
+};
 
 // Export all asset entities
 export const AssetEntities = {
@@ -327,6 +415,6 @@ export const AssetEntities = {
   Facility,
   Software,
   DataAsset,
-}
+};
 
-export default AssetEntities
+export default AssetEntities;

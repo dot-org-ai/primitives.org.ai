@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Ad
@@ -187,30 +187,10 @@ export const Ad: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'enable',
-    'pause',
-    'duplicate',
-    'preview',
-    'submitForReview',
-  ],
+  actions: ['create', 'update', 'delete', 'enable', 'pause', 'duplicate', 'preview', 'submitForReview'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'enabled',
-    'paused',
-    'approved',
-    'disapproved',
-    'impressionServed',
-    'clicked',
-    'converted',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'enabled', 'paused', 'approved', 'disapproved', 'impressionServed', 'clicked', 'converted'],
+};
 
 // =============================================================================
 // Ad Group
@@ -329,28 +309,10 @@ export const AdGroup: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'enable',
-    'pause',
-    'setBid',
-    'addAudience',
-    'removeAudience',
-  ],
+  actions: ['create', 'update', 'delete', 'enable', 'pause', 'setBid', 'addAudience', 'removeAudience'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'enabled',
-    'paused',
-    'bidChanged',
-    'audienceAdded',
-    'audienceRemoved',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'enabled', 'paused', 'bidChanged', 'audienceAdded', 'audienceRemoved'],
+};
 
 // =============================================================================
 // Ad Campaign
@@ -526,30 +488,10 @@ export const AdCampaign: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'enable',
-    'pause',
-    'setBudget',
-    'extendSchedule',
-    'duplicate',
-    'optimize',
-  ],
+  actions: ['create', 'update', 'delete', 'enable', 'pause', 'setBudget', 'extendSchedule', 'duplicate', 'optimize'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'enabled',
-    'paused',
-    'budgetChanged',
-    'scheduleExtended',
-    'budgetExhausted',
-    'ended',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'enabled', 'paused', 'budgetChanged', 'scheduleExtended', 'budgetExhausted', 'ended'],
+};
 
 // =============================================================================
 // Keyword
@@ -670,26 +612,10 @@ export const Keyword: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'enable',
-    'pause',
-    'setBid',
-    'changeMatchType',
-  ],
+  actions: ['create', 'update', 'delete', 'enable', 'pause', 'setBid', 'changeMatchType'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'enabled',
-    'paused',
-    'bidChanged',
-    'matchTypeChanged',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'enabled', 'paused', 'bidChanged', 'matchTypeChanged'],
+};
 
 /**
  * Negative keyword entity
@@ -732,7 +658,7 @@ export const NegativeKeyword: Noun = {
   actions: ['create', 'delete'],
 
   events: ['created', 'deleted'],
-}
+};
 
 // =============================================================================
 // Conversion
@@ -845,7 +771,7 @@ export const Conversion: Noun = {
   actions: ['track', 'import', 'adjust', 'delete'],
 
   events: ['tracked', 'imported', 'adjusted', 'deleted'],
-}
+};
 
 // =============================================================================
 // Budget
@@ -931,7 +857,7 @@ export const Budget: Noun = {
   actions: ['create', 'update', 'delete', 'increase', 'decrease'],
 
   events: ['created', 'updated', 'deleted', 'increased', 'decreased', 'depleted'],
-}
+};
 
 // =============================================================================
 // Audience (for advertising)
@@ -1025,27 +951,10 @@ export const AdAudience: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'refresh',
-    'expand',
-    'createLookalike',
-    'share',
-  ],
+  actions: ['create', 'update', 'delete', 'refresh', 'expand', 'createLookalike', 'share'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'refreshed',
-    'expanded',
-    'lookalikeCreated',
-    'shared',
-    'ready',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'refreshed', 'expanded', 'lookalikeCreated', 'shared', 'ready'],
+};
 
 // =============================================================================
 // Export all entities as a schema
@@ -1072,7 +981,7 @@ export const AdvertisingEntities = {
 
   // Audiences
   AdAudience,
-}
+};
 
 /**
  * Entity categories for organization
@@ -1083,4 +992,4 @@ export const AdvertisingCategories = {
   conversions: ['Conversion'],
   budget: ['Budget'],
   audiences: ['AdAudience'],
-} as const
+} as const;

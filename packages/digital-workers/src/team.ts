@@ -2,7 +2,7 @@
  * Team definition for digital workers
  */
 
-import type { WorkerTeam } from './types.js'
+import type { WorkerTeam } from './types.js';
 
 /**
  * Define a team of workers
@@ -53,7 +53,7 @@ import type { WorkerTeam } from './types.js'
  * ```
  */
 export function Team(definition: WorkerTeam): WorkerTeam {
-  return definition
+  return definition;
 }
 
 /**
@@ -73,13 +73,10 @@ export function Team(definition: WorkerTeam): WorkerTeam {
  * })
  * ```
  */
-Team.addMember = (
-  team: WorkerTeam,
-  member: WorkerTeam['members'][number]
-): WorkerTeam => ({
+Team.addMember = (team: WorkerTeam, member: WorkerTeam['members'][number]): WorkerTeam => ({
   ...team,
   members: [...team.members, member],
-})
+});
 
 /**
  * Remove a member from a team
@@ -96,7 +93,7 @@ Team.addMember = (
 Team.removeMember = (team: WorkerTeam, memberId: string): WorkerTeam => ({
   ...team,
   members: team.members.filter((m) => m.id !== memberId),
-})
+});
 
 /**
  * Get all AI members of a team
@@ -110,7 +107,7 @@ Team.removeMember = (team: WorkerTeam, memberId: string): WorkerTeam => ({
  * console.log(aiMembers) // [Support Bot Alpha, Support Bot Beta]
  * ```
  */
-Team.aiMembers = (team: WorkerTeam) => team.members.filter((m) => m.type === 'agent')
+Team.aiMembers = (team: WorkerTeam) => team.members.filter((m) => m.type === 'agent');
 
 /**
  * Get all human members of a team
@@ -124,7 +121,7 @@ Team.aiMembers = (team: WorkerTeam) => team.members.filter((m) => m.type === 'ag
  * console.log(humans) // [Alice, Bob]
  * ```
  */
-Team.humanMembers = (team: WorkerTeam) => team.members.filter((m) => m.type === 'human')
+Team.humanMembers = (team: WorkerTeam) => team.members.filter((m) => m.type === 'human');
 
 /**
  * Get members by role
@@ -138,5 +135,4 @@ Team.humanMembers = (team: WorkerTeam) => team.members.filter((m) => m.type === 
  * const engineers = Team.byRole(engineeringTeam, 'Engineer')
  * ```
  */
-Team.byRole = (team: WorkerTeam, role: string) =>
-  team.members.filter((m) => m.role === role)
+Team.byRole = (team: WorkerTeam, role: string) => team.members.filter((m) => m.role === role);

@@ -7,7 +7,7 @@
  */
 
 // Provider types and registry
-export * from './types.js'
+export * from './types.js';
 export {
   providerRegistry,
   createProviderRegistry,
@@ -16,7 +16,7 @@ export {
   createProvider,
   listProviders,
   defineProvider,
-} from './registry.js'
+} from './registry.js';
 
 // Email providers
 export {
@@ -28,7 +28,7 @@ export {
   createResendProvider,
   registerEmailProviders,
   emailProviders,
-} from './email/index.js'
+} from './email/index.js';
 
 // Messaging providers
 export {
@@ -40,7 +40,7 @@ export {
   createTwilioSmsProvider,
   registerMessagingProviders,
   messagingProviders,
-} from './messaging/index.js'
+} from './messaging/index.js';
 
 // Spreadsheet providers
 export {
@@ -52,43 +52,19 @@ export {
   createGoogleSheetsProvider,
   registerSpreadsheetProviders,
   spreadsheetProviders,
-} from './spreadsheet/index.js'
+} from './spreadsheet/index.js';
 
 // Media providers
-export {
-  cloudinaryInfo,
-  cloudinaryProvider,
-  createCloudinaryProvider,
-  registerMediaProviders,
-  mediaProviders,
-} from './media/index.js'
+export { cloudinaryInfo, cloudinaryProvider, createCloudinaryProvider, registerMediaProviders, mediaProviders } from './media/index.js';
 
 // Task providers
-export {
-  todoistInfo,
-  todoistProvider,
-  createTodoistProvider,
-  registerTaskProviders,
-  taskProviders,
-} from './tasks/index.js'
+export { todoistInfo, todoistProvider, createTodoistProvider, registerTaskProviders, taskProviders } from './tasks/index.js';
 
 // Finance providers
-export {
-  stripeInfo,
-  stripeProvider,
-  createStripeProvider,
-  registerFinanceProviders,
-  financeProviders,
-} from './finance/index.js'
+export { stripeInfo, stripeProvider, createStripeProvider, registerFinanceProviders, financeProviders } from './finance/index.js';
 
 // Support providers
-export {
-  zendeskInfo,
-  zendeskProvider,
-  createZendeskProvider,
-  registerSupportProviders,
-  supportProviders,
-} from './support/index.js'
+export { zendeskInfo, zendeskProvider, createZendeskProvider, registerSupportProviders, supportProviders } from './support/index.js';
 
 // Project management providers
 export {
@@ -97,61 +73,25 @@ export {
   createLinearProvider,
   registerProjectManagementProviders,
   projectManagementProviders,
-} from './project-management/index.js'
+} from './project-management/index.js';
 
 // Knowledge providers
-export {
-  notionInfo,
-  notionProvider,
-  createNotionProvider,
-  registerKnowledgeProviders,
-  knowledgeProviders,
-} from './knowledge/index.js'
+export { notionInfo, notionProvider, createNotionProvider, registerKnowledgeProviders, knowledgeProviders } from './knowledge/index.js';
 
 // CRM providers
-export {
-  hubspotInfo,
-  hubspotProvider,
-  createHubSpotProvider,
-  registerCRMProviders,
-  crmProviders,
-} from './crm/index.js'
+export { hubspotInfo, hubspotProvider, createHubSpotProvider, registerCRMProviders, crmProviders } from './crm/index.js';
 
 // E-commerce providers
-export {
-  shopifyInfo,
-  shopifyProvider,
-  createShopifyProvider,
-  registerEcommerceProviders,
-  ecommerceProviders,
-} from './ecommerce/index.js'
+export { shopifyInfo, shopifyProvider, createShopifyProvider, registerEcommerceProviders, ecommerceProviders } from './ecommerce/index.js';
 
 // Development providers
-export {
-  githubInfo,
-  githubProvider,
-  createGitHubProvider,
-  registerDevelopmentProviders,
-  developmentProviders,
-} from './development/index.js'
+export { githubInfo, githubProvider, createGitHubProvider, registerDevelopmentProviders, developmentProviders } from './development/index.js';
 
 // Forms providers
-export {
-  typeformInfo,
-  typeformProvider,
-  createTypeformProvider,
-  registerFormsProviders,
-  formsProviders,
-} from './forms/index.js'
+export { typeformInfo, typeformProvider, createTypeformProvider, registerFormsProviders, formsProviders } from './forms/index.js';
 
 // Analytics providers
-export {
-  mixpanelInfo,
-  mixpanelProvider,
-  createMixpanelProvider,
-  registerAnalyticsProviders,
-  analyticsProviders,
-} from './analytics/index.js'
+export { mixpanelInfo, mixpanelProvider, createMixpanelProvider, registerAnalyticsProviders, analyticsProviders } from './analytics/index.js';
 
 // Video conferencing providers
 export {
@@ -169,7 +109,7 @@ export {
   createJitsiProvider,
   registerVideoConferencingProviders,
   videoConferencingProviders,
-} from './video-conferencing/index.js'
+} from './video-conferencing/index.js';
 
 // Calendar providers
 export {
@@ -178,58 +118,51 @@ export {
   createGoogleCalendarProvider,
   registerCalendarProviders,
   calendarProviders,
-} from './calendar/index.js'
+} from './calendar/index.js';
 
 // Storage providers
-export {
-  s3Info,
-  s3Provider,
-  createS3Provider,
-  registerStorageProviders,
-  storageProviders,
-} from './storage/index.js'
+export { s3Info, s3Provider, createS3Provider, registerStorageProviders, storageProviders } from './storage/index.js';
 
 // Import for registration
-import { registerEmailProviders } from './email/index.js'
-import { registerMessagingProviders } from './messaging/index.js'
-import { registerSpreadsheetProviders } from './spreadsheet/index.js'
-import { registerMediaProviders } from './media/index.js'
-import { registerTaskProviders } from './tasks/index.js'
-import { registerFinanceProviders } from './finance/index.js'
-import { registerKnowledgeProviders } from './knowledge/index.js'
-import { registerCRMProviders } from './crm/index.js'
-import { registerSupportProviders } from './support/index.js'
-import { registerProjectManagementProviders } from './project-management/index.js'
-import { registerEcommerceProviders } from './ecommerce/index.js'
-import { registerDevelopmentProviders } from './development/index.js'
-import { registerFormsProviders } from './forms/index.js'
-import { registerAnalyticsProviders } from './analytics/index.js'
-import { registerVideoConferencingProviders } from './video-conferencing/index.js'
-import { registerCalendarProviders } from './calendar/index.js'
-import { registerStorageProviders } from './storage/index.js'
-
+import { registerEmailProviders } from './email/index.js';
+import { registerMessagingProviders } from './messaging/index.js';
+import { registerSpreadsheetProviders } from './spreadsheet/index.js';
+import { registerMediaProviders } from './media/index.js';
+import { registerTaskProviders } from './tasks/index.js';
+import { registerFinanceProviders } from './finance/index.js';
+import { registerKnowledgeProviders } from './knowledge/index.js';
+import { registerCRMProviders } from './crm/index.js';
+import { registerSupportProviders } from './support/index.js';
+import { registerProjectManagementProviders } from './project-management/index.js';
+import { registerEcommerceProviders } from './ecommerce/index.js';
+import { registerDevelopmentProviders } from './development/index.js';
+import { registerFormsProviders } from './forms/index.js';
+import { registerAnalyticsProviders } from './analytics/index.js';
+import { registerVideoConferencingProviders } from './video-conferencing/index.js';
+import { registerCalendarProviders } from './calendar/index.js';
+import { registerStorageProviders } from './storage/index.js';
 
 /**
  * Register all built-in providers in the global registry
  */
 export function registerAllProviders(): void {
-  registerEmailProviders()
-  registerMessagingProviders()
-  registerSpreadsheetProviders()
-  registerMediaProviders()
-  registerTaskProviders()
-  registerFinanceProviders()
-  registerKnowledgeProviders()
-  registerSupportProviders()
-  registerProjectManagementProviders()
-  registerCRMProviders()
-  registerEcommerceProviders()
-  registerDevelopmentProviders()
-  registerFormsProviders()
-  registerAnalyticsProviders()
-  registerVideoConferencingProviders()
-  registerCalendarProviders()
-  registerStorageProviders()
+  registerEmailProviders();
+  registerMessagingProviders();
+  registerSpreadsheetProviders();
+  registerMediaProviders();
+  registerTaskProviders();
+  registerFinanceProviders();
+  registerKnowledgeProviders();
+  registerSupportProviders();
+  registerProjectManagementProviders();
+  registerCRMProviders();
+  registerEcommerceProviders();
+  registerDevelopmentProviders();
+  registerFormsProviders();
+  registerAnalyticsProviders();
+  registerVideoConferencingProviders();
+  registerCalendarProviders();
+  registerStorageProviders();
 }
 
 /**
@@ -266,16 +199,11 @@ export const allProviders = {
   presentation: [], // TODO: Google Slides, PowerPoint providers
 
   // Communication
-  meeting: [
-    'meeting.zoom',
-    'meeting.google-meet',
-    'meeting.teams',
-    'meeting.jitsi',
-  ],
+  meeting: ['meeting.zoom', 'meeting.google-meet', 'meeting.teams', 'meeting.jitsi'],
 
   // Infrastructure
   storage: ['storage.s3'],
 
   // Signature (e-sign)
   signature: [], // TODO: DocuSign, DocuSeal providers
-} as const
+} as const;

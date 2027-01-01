@@ -1,4 +1,4 @@
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 /**
  * Communication & Collaboration Entities
@@ -12,10 +12,36 @@ export const Meeting: Noun = {
   properties: {
     name: { type: 'string', description: 'Meeting name' },
     description: { type: 'string', description: 'Meeting description' },
-    type: { type: 'string', description: 'Type of meeting', examples: ['one-on-one', 'team', 'all-hands', 'standup', 'planning', 'review', 'retrospective', 'interview', 'client', 'board', 'workshop', 'training'] },
-    status: { type: 'string', description: 'Meeting status', examples: ['scheduled', 'confirmed', 'in-progress', 'completed', 'cancelled', 'rescheduled', 'no-show'] },
+    type: {
+      type: 'string',
+      description: 'Type of meeting',
+      examples: [
+        'one-on-one',
+        'team',
+        'all-hands',
+        'standup',
+        'planning',
+        'review',
+        'retrospective',
+        'interview',
+        'client',
+        'board',
+        'workshop',
+        'training',
+      ],
+    },
+    status: {
+      type: 'string',
+      description: 'Meeting status',
+      examples: ['scheduled', 'confirmed', 'in-progress', 'completed', 'cancelled', 'rescheduled', 'no-show'],
+    },
     recurring: { type: 'boolean', description: 'Is recurring meeting' },
-    recurrencePattern: { type: 'string', description: 'Recurrence pattern', examples: ['daily', 'weekly', 'biweekly', 'monthly', 'quarterly'], optional: true },
+    recurrencePattern: {
+      type: 'string',
+      description: 'Recurrence pattern',
+      examples: ['daily', 'weekly', 'biweekly', 'monthly', 'quarterly'],
+      optional: true,
+    },
     startTime: { type: 'date', description: 'Start date and time' },
     endTime: { type: 'date', description: 'End date and time' },
     duration: { type: 'number', description: 'Duration in minutes' },
@@ -50,7 +76,7 @@ export const Meeting: Noun = {
   },
   actions: ['create', 'update', 'schedule', 'reschedule', 'cancel', 'start', 'end', 'summarize', 'record'],
   events: ['created', 'updated', 'scheduled', 'rescheduled', 'cancelled', 'started', 'ended', 'summarized', 'recorded'],
-}
+};
 
 export const Decision: Noun = {
   singular: 'decision',
@@ -59,8 +85,16 @@ export const Decision: Noun = {
   properties: {
     name: { type: 'string', description: 'Decision title' },
     description: { type: 'string', description: 'Decision description' },
-    type: { type: 'string', description: 'Type of decision', examples: ['strategic', 'tactical', 'operational', 'technical', 'policy', 'resource', 'budget', 'hiring', 'process'] },
-    status: { type: 'string', description: 'Decision status', examples: ['proposed', 'under-review', 'approved', 'rejected', 'deferred', 'superseded', 'implemented'] },
+    type: {
+      type: 'string',
+      description: 'Type of decision',
+      examples: ['strategic', 'tactical', 'operational', 'technical', 'policy', 'resource', 'budget', 'hiring', 'process'],
+    },
+    status: {
+      type: 'string',
+      description: 'Decision status',
+      examples: ['proposed', 'under-review', 'approved', 'rejected', 'deferred', 'superseded', 'implemented'],
+    },
     outcome: { type: 'string', description: 'Decision outcome' },
     rationale: { type: 'string', description: 'Decision rationale' },
     alternatives: { type: 'string[]', description: 'Alternatives considered' },
@@ -95,7 +129,7 @@ export const Decision: Noun = {
   },
   actions: ['create', 'update', 'propose', 'review', 'approve', 'reject', 'defer', 'implement', 'supersede', 'archive'],
   events: ['created', 'updated', 'proposed', 'reviewed', 'approved', 'rejected', 'deferred', 'implemented', 'superseded', 'archived'],
-}
+};
 
 export const ActionItem: Noun = {
   singular: 'actionItem',
@@ -104,7 +138,11 @@ export const ActionItem: Noun = {
   properties: {
     name: { type: 'string', description: 'Action item title' },
     description: { type: 'string', description: 'Action item description' },
-    status: { type: 'string', description: 'Action item status', examples: ['pending', 'in-progress', 'completed', 'cancelled', 'blocked', 'deferred'] },
+    status: {
+      type: 'string',
+      description: 'Action item status',
+      examples: ['pending', 'in-progress', 'completed', 'cancelled', 'blocked', 'deferred'],
+    },
     priority: { type: 'string', description: 'Priority level', examples: ['critical', 'high', 'medium', 'low'] },
     source: { type: 'string', description: 'Source of action item', examples: ['meeting', 'email', 'decision', 'review', 'audit', 'incident'] },
     assignee: { type: 'string', description: 'Assigned person' },
@@ -132,7 +170,7 @@ export const ActionItem: Noun = {
   },
   actions: ['create', 'update', 'assign', 'reassign', 'start', 'complete', 'cancel', 'defer', 'escalate'],
   events: ['created', 'updated', 'assigned', 'reassigned', 'started', 'completed', 'cancelled', 'deferred', 'escalated'],
-}
+};
 
 export const Announcement: Noun = {
   singular: 'announcement',
@@ -142,7 +180,11 @@ export const Announcement: Noun = {
     title: { type: 'string', description: 'Announcement title' },
     content: { type: 'string', description: 'Announcement content' },
     summary: { type: 'string', description: 'Brief summary' },
-    type: { type: 'string', description: 'Type of announcement', examples: ['general', 'product', 'company', 'HR', 'policy', 'event', 'milestone', 'emergency', 'recognition'] },
+    type: {
+      type: 'string',
+      description: 'Type of announcement',
+      examples: ['general', 'product', 'company', 'HR', 'policy', 'event', 'milestone', 'emergency', 'recognition'],
+    },
     status: { type: 'string', description: 'Announcement status', examples: ['draft', 'scheduled', 'published', 'archived', 'recalled'] },
     priority: { type: 'string', description: 'Priority level', examples: ['urgent', 'high', 'normal', 'low'] },
     audience: { type: 'string[]', description: 'Target audience', examples: ['all', 'engineering', 'sales', 'leadership', 'specific-team'] },
@@ -167,7 +209,7 @@ export const Announcement: Noun = {
   },
   actions: ['create', 'update', 'draft', 'schedule', 'publish', 'recall', 'archive', 'acknowledge', 'feature'],
   events: ['created', 'updated', 'drafted', 'scheduled', 'published', 'recalled', 'archived', 'acknowledged', 'featured'],
-}
+};
 
 export const Feedback: Noun = {
   singular: 'feedback',
@@ -176,13 +218,29 @@ export const Feedback: Noun = {
   properties: {
     title: { type: 'string', description: 'Feedback title' },
     content: { type: 'string', description: 'Feedback content' },
-    type: { type: 'string', description: 'Type of feedback', examples: ['feature-request', 'bug-report', 'complaint', 'praise', 'suggestion', 'review', 'survey-response', 'NPS'] },
-    source: { type: 'string', description: 'Feedback source', examples: ['customer', 'employee', 'partner', 'support', 'sales', 'survey', 'social', 'review-site'] },
-    status: { type: 'string', description: 'Feedback status', examples: ['new', 'acknowledged', 'under-review', 'in-progress', 'resolved', 'declined', 'archived'] },
+    type: {
+      type: 'string',
+      description: 'Type of feedback',
+      examples: ['feature-request', 'bug-report', 'complaint', 'praise', 'suggestion', 'review', 'survey-response', 'NPS'],
+    },
+    source: {
+      type: 'string',
+      description: 'Feedback source',
+      examples: ['customer', 'employee', 'partner', 'support', 'sales', 'survey', 'social', 'review-site'],
+    },
+    status: {
+      type: 'string',
+      description: 'Feedback status',
+      examples: ['new', 'acknowledged', 'under-review', 'in-progress', 'resolved', 'declined', 'archived'],
+    },
     sentiment: { type: 'string', description: 'Sentiment analysis', examples: ['positive', 'neutral', 'negative', 'mixed'] },
     rating: { type: 'number', description: 'Rating score (1-5 or 1-10)' },
     npsScore: { type: 'number', description: 'NPS score (-100 to 100)', optional: true },
-    category: { type: 'string', description: 'Feedback category', examples: ['product', 'service', 'support', 'pricing', 'UX', 'performance', 'documentation'] },
+    category: {
+      type: 'string',
+      description: 'Feedback category',
+      examples: ['product', 'service', 'support', 'pricing', 'UX', 'performance', 'documentation'],
+    },
     priority: { type: 'string', description: 'Priority level', examples: ['critical', 'high', 'medium', 'low'] },
     submitter: { type: 'string', description: 'Feedback submitter' },
     submitterEmail: { type: 'string', description: 'Submitter email', optional: true },
@@ -210,7 +268,7 @@ export const Feedback: Noun = {
   },
   actions: ['create', 'update', 'acknowledge', 'assign', 'respond', 'resolve', 'decline', 'archive', 'merge', 'upvote'],
   events: ['created', 'updated', 'acknowledged', 'assigned', 'responded', 'resolved', 'declined', 'archived', 'merged', 'upvoted'],
-}
+};
 
 export const Discussion: Noun = {
   singular: 'discussion',
@@ -219,7 +277,11 @@ export const Discussion: Noun = {
   properties: {
     title: { type: 'string', description: 'Discussion title' },
     content: { type: 'string', description: 'Initial post content' },
-    type: { type: 'string', description: 'Type of discussion', examples: ['question', 'proposal', 'brainstorm', 'announcement', 'decision', 'RFC', 'retrospective'] },
+    type: {
+      type: 'string',
+      description: 'Type of discussion',
+      examples: ['question', 'proposal', 'brainstorm', 'announcement', 'decision', 'RFC', 'retrospective'],
+    },
     status: { type: 'string', description: 'Discussion status', examples: ['open', 'active', 'resolved', 'closed', 'locked', 'archived'] },
     category: { type: 'string', description: 'Discussion category' },
     author: { type: 'string', description: 'Discussion author' },
@@ -249,7 +311,7 @@ export const Discussion: Noun = {
   },
   actions: ['create', 'update', 'reply', 'resolve', 'close', 'reopen', 'pin', 'unpin', 'lock', 'unlock', 'archive'],
   events: ['created', 'updated', 'replied', 'resolved', 'closed', 'reopened', 'pinned', 'unpinned', 'locked', 'unlocked', 'archived'],
-}
+};
 
 // Export all communication entities
 export const CommunicationEntities = {
@@ -259,6 +321,6 @@ export const CommunicationEntities = {
   Announcement,
   Feedback,
   Discussion,
-}
+};
 
-export default CommunicationEntities
+export default CommunicationEntities;

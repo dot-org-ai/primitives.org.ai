@@ -2,8 +2,8 @@
  * Content() - Define content
  */
 
-import type { ContentDefinition, WorkflowDefinition } from './types.js'
-import { registerProduct } from './product.js'
+import type { ContentDefinition, WorkflowDefinition } from './types.js';
+import { registerProduct } from './product.js';
 
 /**
  * Create a content definition
@@ -52,9 +52,9 @@ export function Content(config: Omit<ContentDefinition, 'type'>): ContentDefinit
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return registerProduct(content)
+  return registerProduct(content);
 }
 
 /**
@@ -78,5 +78,5 @@ export function Content(config: Omit<ContentDefinition, 'type'>): ContentDefinit
  * ```
  */
 export function Workflow(config: WorkflowDefinition): WorkflowDefinition {
-  return config
+  return config;
 }

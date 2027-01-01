@@ -15,36 +15,36 @@
  */
 
 // Use any for flexibility - these examples define the ideal API shape
-const Business = (def: any) => def
-const Product = (def: any) => def
-const Service = (def: any) => def
-const Goals = (defs: any[]) => defs
-const Vision = (def: any) => def
-const kpis = (defs: any[]) => defs
-const okrs = (defs: any[]) => defs
-const financials = (def: any) => def
-const Process = (def: any) => def
-const Workflow = (def: any) => def
-const createBusinessRole = (def: any) => def
+const Business = (def: any) => def;
+const Product = (def: any) => def;
+const Service = (def: any) => def;
+const Goals = (defs: any[]) => defs;
+const Vision = (def: any) => def;
+const kpis = (defs: any[]) => defs;
+const okrs = (defs: any[]) => defs;
+const financials = (def: any) => def;
+const Process = (def: any) => def;
+const Workflow = (def: any) => def;
+const createBusinessRole = (def: any) => def;
 
 // Re-export Organization type placeholder
 export interface Organization {
-  id: string
-  name: string
-  settings?: any
-  departments?: any[]
-  teams?: any[]
-  roles?: any[]
-  approvalChains?: any[]
-  routingRules?: any[]
+  id: string;
+  name: string;
+  settings?: any;
+  departments?: any[];
+  teams?: any[];
+  roles?: any[];
+  approvalChains?: any[];
+  routingRules?: any[];
 }
 
 // $ helper placeholder
 const $ = {
   format: (n: number) => `$${n.toLocaleString()}`,
-  growth: (current: number, previous: number) => ((current - previous) / previous * 100).toFixed(1),
-  margin: (revenue: number, cost: number) => ((revenue - cost) / revenue * 100).toFixed(1),
-}
+  growth: (current: number, previous: number) => (((current - previous) / previous) * 100).toFixed(1),
+  margin: (revenue: number, cost: number) => (((revenue - cost) / revenue) * 100).toFixed(1),
+};
 
 // =============================================================================
 // 1. BUSINESS DEFINITION
@@ -103,7 +103,7 @@ export const VentureForgeBusiness = Business({
       },
     ],
   },
-})
+});
 
 // =============================================================================
 // 2. VISION & GOALS
@@ -112,19 +112,14 @@ export const VentureForgeBusiness = Business({
 export const VentureForgeVision = Vision({
   statement: 'Build 100 enduring B2B companies that transform industries',
   timeHorizon: '2030',
-  pillars: [
-    'Idea Quality',
-    'Builder Excellence',
-    'Speed to Market',
-    'Portfolio Returns',
-  ],
+  pillars: ['Idea Quality', 'Builder Excellence', 'Speed to Market', 'Portfolio Returns'],
   successIndicators: [
     { name: 'Companies Built', target: 100 },
     { name: 'Portfolio Value', target: 5000000000, unit: 'USD' },
     { name: 'Successful Exits', target: 20 },
     { name: 'Combined ARR', target: 500000000, unit: 'USD' },
   ],
-})
+});
 
 export const VentureForgeGoals = Goals([
   {
@@ -167,7 +162,7 @@ export const VentureForgeGoals = Goals([
     dueDate: new Date('2024-09-30'),
     owner: 'Platform Lead',
   },
-])
+]);
 
 // =============================================================================
 // 3. STUDIO SERVICES & PRODUCTS
@@ -193,51 +188,27 @@ export const StudioServices = {
     name: 'Product Building',
     description: 'Full product development from 0 to MVP',
     pricingModel: 'equity',
-    deliverables: [
-      'Product strategy & roadmap',
-      'UX/UI design',
-      'Technical architecture',
-      'MVP development',
-      'Quality assurance',
-    ],
+    deliverables: ['Product strategy & roadmap', 'UX/UI design', 'Technical architecture', 'MVP development', 'Quality assurance'],
   }),
   growth: Service({
     name: 'Go-to-Market',
     description: 'Launch and scale the business',
     pricingModel: 'equity',
-    deliverables: [
-      'Brand & positioning',
-      'Marketing strategy',
-      'Sales playbook',
-      'First customers',
-      'Growth experiments',
-    ],
+    deliverables: ['Brand & positioning', 'Marketing strategy', 'Sales playbook', 'First customers', 'Growth experiments'],
   }),
   operations: Service({
     name: 'Operational Support',
     description: 'Back-office and operational support',
     pricingModel: 'equity',
-    deliverables: [
-      'Legal & incorporation',
-      'Finance & accounting',
-      'HR & recruiting',
-      'Compliance',
-      'Office & infrastructure',
-    ],
+    deliverables: ['Legal & incorporation', 'Finance & accounting', 'HR & recruiting', 'Compliance', 'Office & infrastructure'],
   }),
   capital: Service({
     name: 'Capital & Fundraising',
     description: 'Funding and investor relations',
     pricingModel: 'equity',
-    deliverables: [
-      'Initial capital ($500K-$2M)',
-      'Fundraising support',
-      'Investor introductions',
-      'Board setup',
-      'Follow-on capital',
-    ],
+    deliverables: ['Initial capital ($500K-$2M)', 'Fundraising support', 'Investor introductions', 'Board setup', 'Follow-on capital'],
   }),
-}
+};
 
 /**
  * Studio Products - Shared infrastructure for portfolio
@@ -260,15 +231,9 @@ export const StudioProducts = {
     name: 'Portfolio Analytics',
     description: 'Cross-portfolio insights and benchmarks',
     pricingModel: 'free',
-    features: [
-      'Revenue tracking',
-      'Growth metrics',
-      'Benchmark comparisons',
-      'Cohort analysis',
-      'Forecasting',
-    ],
+    features: ['Revenue tracking', 'Growth metrics', 'Benchmark comparisons', 'Cohort analysis', 'Forecasting'],
   }),
-}
+};
 
 /**
  * Investment Terms
@@ -281,7 +246,8 @@ export const InvestmentTerms = {
     boardSeat: true,
     investmentPeriod: '18 months',
   },
-  eir: { // Entrepreneur in Residence
+  eir: {
+    // Entrepreneur in Residence
     studioEquity: 25,
     founderEquity: 25, // Founder gets more
     initialCapital: 500000,
@@ -295,7 +261,7 @@ export const InvestmentTerms = {
     boardSeat: true,
     founderSearch: true,
   },
-}
+};
 
 // =============================================================================
 // 4. ORGANIZATION & ROLES
@@ -483,30 +449,30 @@ export const VentureForgeOrg: Organization = {
       assignTo: { roleId: 'venture-partner' },
     },
   ],
-}
+};
 
 // =============================================================================
 // 5. PORTFOLIO COMPANIES
 // =============================================================================
 
 export interface PortfolioCompany {
-  id: string
-  name: string
-  thesis: string
-  stage: 'ideation' | 'validation' | 'building' | 'growth' | 'scale' | 'exit'
-  founded: Date
-  founders: string[]
-  sector: string
+  id: string;
+  name: string;
+  thesis: string;
+  stage: 'ideation' | 'validation' | 'building' | 'growth' | 'scale' | 'exit';
+  founded: Date;
+  founders: string[];
+  sector: string;
   metrics: {
-    arr?: number
-    mrr?: number
-    customers?: number
-    employees?: number
-    funding?: number
-    valuation?: number
-  }
-  studioEquity: number
-  status: 'active' | 'graduated' | 'shut-down' | 'exited'
+    arr?: number;
+    mrr?: number;
+    customers?: number;
+    employees?: number;
+    funding?: number;
+    valuation?: number;
+  };
+  studioEquity: number;
+  status: 'active' | 'graduated' | 'shut-down' | 'exited';
 }
 
 export const Portfolio: PortfolioCompany[] = [
@@ -621,7 +587,7 @@ export const Portfolio: PortfolioCompany[] = [
     studioEquity: 25,
     status: 'exited', // Acquired
   },
-]
+];
 
 // =============================================================================
 // 6. KPIs & METRICS
@@ -735,7 +701,7 @@ export const VentureForgeKPIs = kpis([
     frequency: 'quarterly',
     owner: 'Managing Partner',
   },
-])
+]);
 
 // =============================================================================
 // 7. OKRs
@@ -850,7 +816,7 @@ export const VentureForgeOKRs = okrs([
       },
     ],
   },
-])
+]);
 
 // =============================================================================
 // 8. PROCESSES
@@ -922,7 +888,7 @@ export const IdeaValidationProcess = Process({
     { name: 'Pass Rate', target: 30, unit: '%' },
     { name: 'Customer Interviews', target: 20 },
   ],
-})
+});
 
 export const VentureBuildProcess = Process({
   name: 'Venture Building',
@@ -997,7 +963,7 @@ export const VentureBuildProcess = Process({
     { name: 'Time to First Customer', target: 16, unit: 'weeks' },
     { name: 'Time to $100K ARR', target: 9, unit: 'months' },
   ],
-})
+});
 
 export const PortfolioSupportProcess = Process({
   name: 'Portfolio Support',
@@ -1049,7 +1015,7 @@ export const PortfolioSupportProcess = Process({
     { name: 'Follow-on Funding Rate', target: 80, unit: '%' },
     { name: 'Founder Retention', target: 90, unit: '%' },
   ],
-})
+});
 
 // =============================================================================
 // 9. WORKFLOWS
@@ -1103,7 +1069,7 @@ export const IdeaScreeningWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const PortfolioAlertWorkflow = Workflow({
   name: 'Portfolio Health Alert',
@@ -1145,7 +1111,7 @@ export const PortfolioAlertWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 export const FundraisingWorkflow = Workflow({
   name: 'Fundraising Support',
@@ -1198,7 +1164,7 @@ export const FundraisingWorkflow = Workflow({
       },
     },
   ],
-})
+});
 
 // =============================================================================
 // 10. FINANCIALS
@@ -1212,7 +1178,7 @@ export const VentureForgeFinancials = financials({
   interestExpense: 0,
   otherIncome: 0,
   taxes: 100000,
-})
+});
 
 export const StudioMetrics = {
   fund: {
@@ -1220,7 +1186,7 @@ export const StudioMetrics = {
     deployed: 52000000,
     remaining: 28000000,
     managementFee: 0.02, // 2%
-    carry: 0.20, // 20%
+    carry: 0.2, // 20%
   },
   portfolio: {
     companies: 5,
@@ -1245,7 +1211,7 @@ export const StudioMetrics = {
     count: 25,
     reupRate: 75, // %
   },
-}
+};
 
 // =============================================================================
 // 11. UTILITY FUNCTIONS
@@ -1263,13 +1229,13 @@ export function getBusinessSummary() {
     okrs: VentureForgeOKRs,
     financials: VentureForgeFinancials,
     metrics: StudioMetrics,
-  }
+  };
 }
 
 export function getPortfolioSummary() {
-  const active = Portfolio.filter(c => c.status === 'active')
-  const totalArr = active.reduce((sum, c) => sum + (c.metrics.arr || 0), 0)
-  const totalValuation = active.reduce((sum, c) => sum + (c.metrics.valuation || 0), 0)
+  const active = Portfolio.filter((c) => c.status === 'active');
+  const totalArr = active.reduce((sum, c) => sum + (c.metrics.arr || 0), 0);
+  const totalValuation = active.reduce((sum, c) => sum + (c.metrics.valuation || 0), 0);
 
   return {
     activeCompanies: active.length,
@@ -1277,7 +1243,7 @@ export function getPortfolioSummary() {
     totalValuation: $.format(totalValuation),
     avgEquity: `${StudioMetrics.portfolio.avgEquity}%`,
     studioValue: $.format(totalValuation * (StudioMetrics.portfolio.avgEquity / 100)),
-  }
+  };
 }
 
 export function getFundMetrics() {
@@ -1287,15 +1253,18 @@ export function getFundMetrics() {
     remaining: $.format(StudioMetrics.fund.remaining),
     tvpi: `${StudioMetrics.performance.tvpi}x`,
     irr: `${StudioMetrics.performance.irr}%`,
-  }
+  };
 }
 
 export function getCompanyByStage() {
-  const byStage = Portfolio.reduce((acc, c) => {
-    acc[c.stage] = (acc[c.stage] || 0) + 1
-    return acc
-  }, {} as Record<string, number>)
-  return byStage
+  const byStage = Portfolio.reduce(
+    (acc, c) => {
+      acc[c.stage] = (acc[c.stage] || 0) + 1;
+      return acc;
+    },
+    {} as Record<string, number>
+  );
+  return byStage;
 }
 
 export default {
@@ -1321,4 +1290,4 @@ export default {
   },
   financials: VentureForgeFinancials,
   metrics: StudioMetrics,
-}
+};

@@ -2,7 +2,7 @@
  * Goals definition for digital workers
  */
 
-import type { WorkerGoals, KPI } from './types.js'
+import type { WorkerGoals, KPI } from './types.js';
 
 /**
  * Define worker goals
@@ -79,7 +79,7 @@ import type { WorkerGoals, KPI } from './types.js'
  * ```
  */
 export function Goals(definition: WorkerGoals): WorkerGoals {
-  return definition
+  return definition;
 }
 
 /**
@@ -97,7 +97,7 @@ export function Goals(definition: WorkerGoals): WorkerGoals {
 Goals.addShortTerm = (goals: WorkerGoals, goal: string): WorkerGoals => ({
   ...goals,
   shortTerm: [...goals.shortTerm, goal],
-})
+});
 
 /**
  * Add a long-term goal
@@ -114,7 +114,7 @@ Goals.addShortTerm = (goals: WorkerGoals, goal: string): WorkerGoals => ({
 Goals.addLongTerm = (goals: WorkerGoals, goal: string): WorkerGoals => ({
   ...goals,
   longTerm: [...goals.longTerm, goal],
-})
+});
 
 /**
  * Add a strategic goal
@@ -131,7 +131,7 @@ Goals.addLongTerm = (goals: WorkerGoals, goal: string): WorkerGoals => ({
 Goals.addStrategic = (goals: WorkerGoals, goal: string): WorkerGoals => ({
   ...goals,
   strategic: [...(goals.strategic || []), goal],
-})
+});
 
 /**
  * Add a KPI metric
@@ -156,7 +156,7 @@ Goals.addStrategic = (goals: WorkerGoals, goal: string): WorkerGoals => ({
 Goals.addMetric = (goals: WorkerGoals, kpi: KPI): WorkerGoals => ({
   ...goals,
   metrics: [...(goals.metrics || []), kpi],
-})
+});
 
 /**
  * Update a KPI metric
@@ -174,16 +174,10 @@ Goals.addMetric = (goals: WorkerGoals, kpi: KPI): WorkerGoals => ({
  * })
  * ```
  */
-Goals.updateMetric = (
-  goals: WorkerGoals,
-  name: string,
-  updates: Partial<Omit<KPI, 'name'>>
-): WorkerGoals => ({
+Goals.updateMetric = (goals: WorkerGoals, name: string, updates: Partial<Omit<KPI, 'name'>>): WorkerGoals => ({
   ...goals,
-  metrics: goals.metrics?.map((kpi) =>
-    kpi.name === name ? { ...kpi, ...updates } : kpi
-  ),
-})
+  metrics: goals.metrics?.map((kpi) => (kpi.name === name ? { ...kpi, ...updates } : kpi)),
+});
 
 /**
  * Get progress for a KPI (0-1)
@@ -198,9 +192,9 @@ Goals.updateMetric = (
  * ```
  */
 Goals.progress = (kpi: Pick<KPI, 'current' | 'target'>): number => {
-  if (kpi.target === 0) return 0
-  return Math.min(1, Math.max(0, kpi.current / kpi.target))
-}
+  if (kpi.target === 0) return 0;
+  return Math.min(1, Math.max(0, kpi.current / kpi.target));
+};
 
 /**
  * Check if a KPI is on track
@@ -216,5 +210,5 @@ Goals.progress = (kpi: Pick<KPI, 'current' | 'target'>): number => {
  * ```
  */
 Goals.onTrack = (kpi: Pick<KPI, 'current' | 'target'>, threshold = 0.8): boolean => {
-  return Goals.progress(kpi) >= threshold
-}
+  return Goals.progress(kpi) >= threshold;
+};

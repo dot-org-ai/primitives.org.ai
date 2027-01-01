@@ -5,11 +5,11 @@
  * with full RPC promise pipelining support via rpc.do.
  */
 
-import { RPC, http, ws, type RPCProxy, type RPCPromise as RpcPromiseType } from 'rpc.do'
+import { RPC, http, ws, type RPCProxy, type RPCPromise as RpcPromiseType } from 'rpc.do';
 
 // Use Promise as RpcPromise for type definitions
 // The actual RPC layer handles pipelining transparently
-type RpcPromise<T> = Promise<T>
+type RpcPromise<T> = Promise<T>;
 
 /**
  * Base class for RPC service targets
@@ -24,15 +24,15 @@ export abstract class RpcTarget {
  */
 export interface RPCSessionOptions {
   /** WebSocket URL for RPC connection */
-  wsUrl?: string
+  wsUrl?: string;
   /** HTTP URL for RPC fallback */
-  httpUrl?: string
+  httpUrl?: string;
   /** Authentication token */
-  token?: string
+  token?: string;
 }
-import { generateObject } from './generate.js'
-import type { SimpleSchema } from './schema.js'
-import type { LanguageModel } from 'ai'
+import { generateObject } from './generate.js';
+import type { SimpleSchema } from './schema.js';
+import type { LanguageModel } from 'ai';
 import type {
   AIClient,
   AIFunctionDefinition,
@@ -56,22 +56,22 @@ import type {
   HumanChannel,
   CodeLanguage,
   FunctionRegistry,
-  AutoDefineResult
-} from './types.js'
-import { schema as convertSchema, type SimpleSchema as SimpleSchemaType } from './schema.js'
+  AutoDefineResult,
+} from './types.js';
+import { schema as convertSchema, type SimpleSchema as SimpleSchemaType } from './schema.js';
 
 /**
  * Options for creating an AI RPC client instance
  */
 export interface AIClientOptions extends RPCSessionOptions {
   /** Default model to use */
-  model?: string
+  model?: string;
   /** Default temperature */
-  temperature?: number
+  temperature?: number;
   /** Default max tokens */
-  maxTokens?: number
+  maxTokens?: number;
   /** Custom functions available to the AI */
-  functions?: AIFunctionDefinition[]
+  functions?: AIFunctionDefinition[];
 }
 
 /**
@@ -79,37 +79,37 @@ export interface AIClientOptions extends RPCSessionOptions {
  */
 export interface AISchemaOptions {
   /** Model to use (string alias or LanguageModel) */
-  model?: string | LanguageModel
+  model?: string | LanguageModel;
   /** System prompt */
-  system?: string
+  system?: string;
   /** Generation mode */
-  mode?: 'auto' | 'json' | 'tool'
+  mode?: 'auto' | 'json' | 'tool';
   /** Temperature (0-2) */
-  temperature?: number
+  temperature?: number;
   /** Top P sampling */
-  topP?: number
+  topP?: number;
   /** Top K sampling */
-  topK?: number
+  topK?: number;
   /** Presence penalty */
-  presencePenalty?: number
+  presencePenalty?: number;
   /** Frequency penalty */
-  frequencyPenalty?: number
+  frequencyPenalty?: number;
   /** Max tokens to generate */
-  maxTokens?: number
+  maxTokens?: number;
   /** Max retries on failure */
-  maxRetries?: number
+  maxRetries?: number;
   /** Abort signal */
-  abortSignal?: AbortSignal
+  abortSignal?: AbortSignal;
   /** Custom headers */
-  headers?: Record<string, string>
+  headers?: Record<string, string>;
 }
 
 /**
  * Schema-based functions
  */
 type SchemaFunctions<T extends Record<string, SimpleSchema>> = {
-  [K in keyof T]: (prompt?: string, options?: AISchemaOptions) => Promise<InferSimpleSchemaResult<T[K]>>
-}
+  [K in keyof T]: (prompt?: string, options?: AISchemaOptions) => Promise<InferSimpleSchemaResult<T[K]>>;
+};
 
 /**
  * Create AI functions from schemas
@@ -144,10 +144,7 @@ type SchemaFunctions<T extends Record<string, SimpleSchema>> = {
  * const dinner = await ai.recipe('Italian pasta for 4 people')
  * ```
  */
-export function AI<T extends Record<string, SimpleSchema>>(
-  schemas: T,
-  defaultOptions?: AISchemaOptions
-): SchemaFunctions<T>
+export function AI<T extends Record<string, SimpleSchema>>(schemas: T, defaultOptions?: AISchemaOptions): SchemaFunctions<T>;
 
 /**
  * Create an AI RPC client instance
@@ -166,7 +163,7 @@ export function AI<T extends Record<string, SimpleSchema>>(
  * const summary = await ai.summarize({ text: longText })
  * ```
  */
-export function AI(options: AIClientOptions): AIClient & Record<string, (...args: unknown[]) => RpcPromise<unknown>>
+export function AI(options: AIClientOptions): AIClient & Record<string, (...args: unknown[]) => RpcPromise<unknown>>;
 
 export function AI<T extends Record<string, SimpleSchema>>(
   schemasOrOptions: T | AIClientOptions,
@@ -174,49 +171,49 @@ export function AI<T extends Record<string, SimpleSchema>>(
 ): SchemaFunctions<T> | (AIClient & Record<string, (...args: unknown[]) => RpcPromise<unknown>>) {
   // Check if this is RPC client mode
   if (isAIClientOptions(schemasOrOptions)) {
-    const { model, temperature, maxTokens, functions, wsUrl, httpUrl, token } = schemasOrOptions
+    const { model, temperature, maxTokens, functions, wsUrl, httpUrl, token } = schemasOrOptions;
 
     // Create transport based on provided URLs
-    let transport
+    let transport;
     if (wsUrl) {
-      transport = ws(wsUrl, token ? () => token : undefined)
+      transport = ws(wsUrl, token ? () => token : undefined);
     } else if (httpUrl) {
-      transport = http(httpUrl, token ? () => token : undefined)
+      transport = http(httpUrl, token ? () => token : undefined);
     } else {
-      throw new Error('AI client requires either wsUrl or httpUrl')
+      throw new Error('AI client requires either wsUrl or httpUrl');
     }
 
     // Create RPC client
-    const rpcClient = RPC<AIClient>(transport)
+    const rpcClient = RPC<AIClient>(transport);
 
     // Create a proxy that handles both defined methods and dynamic function calls
     return new Proxy(rpcClient, {
       get(target, prop: string) {
         // Return existing methods
         if (prop in target) {
-          return (target as unknown as Record<string, unknown>)[prop]
+          return (target as unknown as Record<string, unknown>)[prop];
         }
 
         // Handle dynamic function calls (ai.functionName())
         return (...args: unknown[]) => {
-          const client = target as unknown as AIClient
-          return client.do(prop, args.length === 1 ? args[0] : args)
-        }
-      }
-    }) as AIClient & Record<string, (...args: unknown[]) => RpcPromise<unknown>>
+          const client = target as unknown as AIClient;
+          return client.do(prop, args.length === 1 ? args[0] : args);
+        };
+      },
+    }) as AIClient & Record<string, (...args: unknown[]) => RpcPromise<unknown>>;
   }
 
   // Schema functions mode - create a function for each schema
-  return createSchemaFunctions(schemasOrOptions as Record<string, SimpleSchema>, defaultOptions) as SchemaFunctions<T>
+  return createSchemaFunctions(schemasOrOptions as Record<string, SimpleSchema>, defaultOptions) as SchemaFunctions<T>;
 }
 
 /**
  * Check if options are AI client options vs schemas
  */
 function isAIClientOptions(value: unknown): value is AIClientOptions {
-  if (typeof value !== 'object' || value === null) return false
-  const obj = value as Record<string, unknown>
-  return 'wsUrl' in obj || 'httpUrl' in obj || 'functions' in obj
+  if (typeof value !== 'object' || value === null) return false;
+  const obj = value as Record<string, unknown>;
+  return 'wsUrl' in obj || 'httpUrl' in obj || 'functions' in obj;
 }
 
 /**
@@ -225,27 +222,24 @@ function isAIClientOptions(value: unknown): value is AIClientOptions {
 type InferSimpleSchemaResult<T> = T extends string
   ? string
   : T extends [string]
-  ? string[]
-  : T extends { [K: string]: SimpleSchema }
-  ? { [K in keyof T]: InferSimpleSchemaResult<T[K]> }
-  : unknown
+    ? string[]
+    : T extends { [K: string]: SimpleSchema }
+      ? { [K in keyof T]: InferSimpleSchemaResult<T[K]> }
+      : unknown;
 
 /**
  * Create schema-based functions from a map of schemas
  */
-function createSchemaFunctions<T extends Record<string, SimpleSchema>>(
-  schemas: T,
-  defaultOptions: AISchemaOptions = {}
-): SchemaFunctions<T> {
-  const functions: Record<string, (prompt?: string, options?: AISchemaOptions) => Promise<unknown>> = {}
+function createSchemaFunctions<T extends Record<string, SimpleSchema>>(schemas: T, defaultOptions: AISchemaOptions = {}): SchemaFunctions<T> {
+  const functions: Record<string, (prompt?: string, options?: AISchemaOptions) => Promise<unknown>> = {};
 
   for (const [name, schema] of Object.entries(schemas)) {
     functions[name] = async (prompt?: string, options?: AISchemaOptions) => {
-      const mergedOptions = { ...defaultOptions, ...options }
-      const { model = 'sonnet', system, ...rest } = mergedOptions
+      const mergedOptions = { ...defaultOptions, ...options };
+      const { model = 'sonnet', system, ...rest } = mergedOptions;
 
       // Build prompt from schema descriptions if none provided
-      const schemaPrompt = prompt || buildPromptFromSchema(schema)
+      const schemaPrompt = prompt || buildPromptFromSchema(schema);
 
       const result = await generateObject({
         model,
@@ -253,13 +247,13 @@ function createSchemaFunctions<T extends Record<string, SimpleSchema>>(
         prompt: schemaPrompt,
         system,
         ...rest,
-      })
+      });
 
-      return result.object
-    }
+      return result.object;
+    };
   }
 
-  return functions as SchemaFunctions<T>
+  return functions as SchemaFunctions<T>;
 }
 
 /**
@@ -267,47 +261,45 @@ function createSchemaFunctions<T extends Record<string, SimpleSchema>>(
  */
 function buildPromptFromSchema(schema: SimpleSchema, path = ''): string {
   if (typeof schema === 'string') {
-    return schema
+    return schema;
   }
 
   if (Array.isArray(schema)) {
-    return schema[0] as string || 'Generate items'
+    return (schema[0] as string) || 'Generate items';
   }
 
   if (typeof schema === 'object' && schema !== null) {
-    const descriptions: string[] = []
+    const descriptions: string[] = [];
     for (const [key, value] of Object.entries(schema)) {
-      const subPrompt = buildPromptFromSchema(value as SimpleSchema, path ? `${path}.${key}` : key)
+      const subPrompt = buildPromptFromSchema(value as SimpleSchema, path ? `${path}.${key}` : key);
       if (subPrompt) {
-        descriptions.push(`${key}: ${subPrompt}`)
+        descriptions.push(`${key}: ${subPrompt}`);
       }
     }
-    return descriptions.length > 0 ? `Generate the following:\n${descriptions.join('\n')}` : ''
+    return descriptions.length > 0 ? `Generate the following:\n${descriptions.join('\n')}` : '';
   }
 
-  return ''
+  return '';
 }
 
 /**
  * Create a defined function from a function definition
  */
-function createDefinedFunction<TArgs, TReturn>(
-  definition: FunctionDefinition<TArgs, TReturn>
-): DefinedFunction<TArgs, TReturn> {
+function createDefinedFunction<TArgs, TReturn>(definition: FunctionDefinition<TArgs, TReturn>): DefinedFunction<TArgs, TReturn> {
   const call = async (args: TArgs): Promise<TReturn> => {
     switch (definition.type) {
       case 'code':
-        return executeCodeFunction(definition, args) as Promise<TReturn>
+        return executeCodeFunction(definition, args) as Promise<TReturn>;
       case 'generative':
-        return executeGenerativeFunction(definition, args) as Promise<TReturn>
+        return executeGenerativeFunction(definition, args) as Promise<TReturn>;
       case 'agentic':
-        return executeAgenticFunction(definition, args) as Promise<TReturn>
+        return executeAgenticFunction(definition, args) as Promise<TReturn>;
       case 'human':
-        return executeHumanFunction(definition, args) as Promise<TReturn>
+        return executeHumanFunction(definition, args) as Promise<TReturn>;
       default:
-        throw new Error(`Unknown function type: ${(definition as FunctionDefinition).type}`)
+        throw new Error(`Unknown function type: ${(definition as FunctionDefinition).type}`);
     }
-  }
+  };
 
   const asTool = (): AIFunctionDefinition<TArgs, TReturn> => {
     return {
@@ -315,10 +307,10 @@ function createDefinedFunction<TArgs, TReturn>(
       description: definition.description || `Execute ${definition.name}`,
       parameters: convertArgsToJSONSchema(definition.args),
       handler: call,
-    }
-  }
+    };
+  };
 
-  return { definition, call, asTool }
+  return { definition, call, asTool };
 }
 
 /**
@@ -327,17 +319,17 @@ function createDefinedFunction<TArgs, TReturn>(
 function convertArgsToJSONSchema(args: unknown): JSONSchema {
   // If it's already a JSON schema-like object
   if (typeof args === 'object' && args !== null && 'type' in args) {
-    return args as JSONSchema
+    return args as JSONSchema;
   }
 
   // Convert SimpleSchema to JSON Schema
-  const properties: Record<string, JSONSchema> = {}
-  const required: string[] = []
+  const properties: Record<string, JSONSchema> = {};
+  const required: string[] = [];
 
   if (typeof args === 'object' && args !== null) {
     for (const [key, value] of Object.entries(args as Record<string, unknown>)) {
-      required.push(key) // All properties required for cross-provider compatibility
-      properties[key] = convertValueToJSONSchema(value)
+      required.push(key); // All properties required for cross-provider compatibility
+      properties[key] = convertValueToJSONSchema(value);
     }
   }
 
@@ -346,7 +338,7 @@ function convertArgsToJSONSchema(args: unknown): JSONSchema {
     properties,
     required,
     additionalProperties: false, // Required for OpenAI compatibility
-  }
+  };
 }
 
 /**
@@ -355,66 +347,63 @@ function convertArgsToJSONSchema(args: unknown): JSONSchema {
 function convertValueToJSONSchema(value: unknown): JSONSchema {
   if (typeof value === 'string') {
     // Check for type hints: 'description (number)', 'description (boolean)', etc.
-    const typeMatch = value.match(/^(.+?)\s*\((number|boolean|integer|date)\)$/i)
+    const typeMatch = value.match(/^(.+?)\s*\((number|boolean|integer|date)\)$/i);
     if (typeMatch) {
-      const description = typeMatch[1]!
-      const type = typeMatch[2]!
+      const description = typeMatch[1]!;
+      const type = typeMatch[2]!;
       switch (type.toLowerCase()) {
         case 'number':
-          return { type: 'number', description: description.trim() }
+          return { type: 'number', description: description.trim() };
         case 'integer':
-          return { type: 'integer', description: description.trim() }
+          return { type: 'integer', description: description.trim() };
         case 'boolean':
-          return { type: 'boolean', description: description.trim() }
+          return { type: 'boolean', description: description.trim() };
         case 'date':
-          return { type: 'string', format: 'date-time', description: description.trim() }
+          return { type: 'string', format: 'date-time', description: description.trim() };
       }
     }
 
     // Check for enum: 'option1 | option2 | option3'
     if (value.includes(' | ')) {
-      const options = value.split(' | ').map(s => s.trim())
-      return { type: 'string', enum: options }
+      const options = value.split(' | ').map((s) => s.trim());
+      return { type: 'string', enum: options };
     }
 
-    return { type: 'string', description: value }
+    return { type: 'string', description: value };
   }
 
   if (Array.isArray(value) && value.length === 1) {
-    const [desc] = value
+    const [desc] = value;
     if (typeof desc === 'string') {
-      return { type: 'array', items: { type: 'string' }, description: desc }
+      return { type: 'array', items: { type: 'string' }, description: desc };
     }
     if (typeof desc === 'number') {
-      return { type: 'array', items: { type: 'number' } }
+      return { type: 'array', items: { type: 'number' } };
     }
-    return { type: 'array', items: convertValueToJSONSchema(desc) }
+    return { type: 'array', items: convertValueToJSONSchema(desc) };
   }
 
   if (typeof value === 'object' && value !== null) {
-    return convertArgsToJSONSchema(value)
+    return convertArgsToJSONSchema(value);
   }
 
-  return { type: 'string' }
+  return { type: 'string' };
 }
 
 /**
  * Fill template with values
  */
 function fillTemplate(template: string, args: Record<string, unknown>): string {
-  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => String(args[key] ?? ''))
+  return template.replace(/\{\{(\w+)\}\}/g, (_, key) => String(args[key] ?? ''));
 }
 
 /**
  * Execute a code function - generates code with tests and examples
  */
-async function executeCodeFunction<TArgs>(
-  definition: CodeFunctionDefinition<TArgs>,
-  args: TArgs
-): Promise<CodeFunctionResult> {
-  const { name, description, language = 'typescript', instructions, includeTests = true, includeExamples = true } = definition
+async function executeCodeFunction<TArgs>(definition: CodeFunctionDefinition<TArgs>, args: TArgs): Promise<CodeFunctionResult> {
+  const { name, description, language = 'typescript', instructions, includeTests = true, includeExamples = true } = definition;
 
-  const argsDescription = JSON.stringify(args, null, 2)
+  const argsDescription = JSON.stringify(args, null, 2);
 
   const result = await generateObject({
     model: 'sonnet',
@@ -440,30 +429,25 @@ Requirements:
 - Handle edge cases appropriately
 ${includeTests ? '- Include vitest tests that cover main functionality and edge cases' : ''}
 ${includeExamples ? '- Include example usage showing how to call the function' : ''}`,
-  })
+  });
 
-  const obj = result.object as { code: string; tests?: string; examples?: string; documentation: string }
+  const obj = result.object as { code: string; tests?: string; examples?: string; documentation: string };
   return {
     code: obj.code,
     tests: obj.tests,
     examples: obj.examples,
     language,
     documentation: obj.documentation,
-  }
+  };
 }
 
 /**
  * Execute a generative function - uses AI to generate content
  */
-async function executeGenerativeFunction<TArgs, TReturn>(
-  definition: GenerativeFunctionDefinition<TArgs, TReturn>,
-  args: TArgs
-): Promise<TReturn> {
-  const { output, system, promptTemplate, model = 'sonnet', temperature, returnType } = definition
+async function executeGenerativeFunction<TArgs, TReturn>(definition: GenerativeFunctionDefinition<TArgs, TReturn>, args: TArgs): Promise<TReturn> {
+  const { output, system, promptTemplate, model = 'sonnet', temperature, returnType } = definition;
 
-  const prompt = promptTemplate
-    ? fillTemplate(promptTemplate, args as Record<string, unknown>)
-    : JSON.stringify(args)
+  const prompt = promptTemplate ? fillTemplate(promptTemplate, args as Record<string, unknown>) : JSON.stringify(args);
 
   switch (output) {
     case 'string': {
@@ -473,70 +457,65 @@ async function executeGenerativeFunction<TArgs, TReturn>(
         system,
         prompt,
         temperature,
-      })
-      return (result.object as { text: string }).text as TReturn
+      });
+      return (result.object as { text: string }).text as TReturn;
     }
 
     case 'object': {
-      const objectSchema = returnType || { result: 'The generated result' }
+      const objectSchema = returnType || { result: 'The generated result' };
       const result = await generateObject({
         model,
         schema: objectSchema as SimpleSchemaType,
         system,
         prompt,
         temperature,
-      })
-      return result.object as TReturn
+      });
+      return result.object as TReturn;
     }
 
     case 'image': {
-      const client = getDefaultAIClient()
-      return client.image(prompt) as unknown as Promise<TReturn>
+      const client = getDefaultAIClient();
+      return client.image(prompt) as unknown as Promise<TReturn>;
     }
 
     case 'video': {
-      const client = getDefaultAIClient()
-      return client.video(prompt) as unknown as Promise<TReturn>
+      const client = getDefaultAIClient();
+      return client.video(prompt) as unknown as Promise<TReturn>;
     }
 
     case 'audio': {
       // Audio generation would need a specific implementation
-      throw new Error('Audio generation not yet implemented')
+      throw new Error('Audio generation not yet implemented');
     }
 
     default:
-      throw new Error(`Unknown output type: ${output}`)
+      throw new Error(`Unknown output type: ${output}`);
   }
 }
 
 /**
  * Execute an agentic function - runs in a loop with tools
  */
-async function executeAgenticFunction<TArgs, TReturn>(
-  definition: AgenticFunctionDefinition<TArgs, TReturn>,
-  args: TArgs
-): Promise<TReturn> {
-  const { instructions, promptTemplate, tools = [], maxIterations = 10, model = 'sonnet', returnType } = definition
+async function executeAgenticFunction<TArgs, TReturn>(definition: AgenticFunctionDefinition<TArgs, TReturn>, args: TArgs): Promise<TReturn> {
+  const { instructions, promptTemplate, tools = [], maxIterations = 10, model = 'sonnet', returnType } = definition;
 
-  const prompt = promptTemplate
-    ? fillTemplate(promptTemplate, args as Record<string, unknown>)
-    : JSON.stringify(args)
+  const prompt = promptTemplate ? fillTemplate(promptTemplate, args as Record<string, unknown>) : JSON.stringify(args);
 
   // Build system prompt with tool descriptions
-  const toolDescriptions = tools.map(t => `- ${t.name}: ${t.description}`).join('\n')
+  const toolDescriptions = tools.map((t) => `- ${t.name}: ${t.description}`).join('\n');
   const systemPrompt = `${instructions}
 
 Available tools:
 ${toolDescriptions || 'No tools available'}
 
-Work step by step to accomplish the task. When you have completed the task, provide your final result.`
+Work step by step to accomplish the task. When you have completed the task, provide your final result.`;
 
-  let iteration = 0
-  const toolResults: unknown[] = []
+  let iteration = 0;
+  const toolResults: unknown[] = [];
 
   // Simple agent loop
   while (iteration < maxIterations) {
-    iteration++
+    iteration++;
 
     const result = await generateObject({
       model,
@@ -555,44 +534,39 @@ Previous tool results:
 ${toolResults.map((r, i) => `Step ${i + 1}: ${JSON.stringify(r)}`).join('\n') || 'None yet'}
 
 What is your next step?`,
-    })
+    });
 
     const response = result.object as {
-      thinking: string
-      toolCall: { name: string; arguments: string }
-      finalResult: unknown
-    }
+      thinking: string;
+      toolCall: { name: string; arguments: string };
+      finalResult: unknown;
+    };
 
     if (response.toolCall.name === 'done' || response.finalResult) {
-      return response.finalResult as TReturn
+      return response.finalResult as TReturn;
     }
 
     // Execute tool call
-    const tool = tools.find(t => t.name === response.toolCall.name)
+    const tool = tools.find((t) => t.name === response.toolCall.name);
     if (tool) {
-      const toolArgs = JSON.parse(response.toolCall.arguments || '{}')
-      const toolResult = await tool.handler(toolArgs)
-      toolResults.push({ tool: response.toolCall.name, result: toolResult })
+      const toolArgs = JSON.parse(response.toolCall.arguments || '{}');
+      const toolResult = await tool.handler(toolArgs);
+      toolResults.push({ tool: response.toolCall.name, result: toolResult });
     } else {
-      toolResults.push({ error: `Tool not found: ${response.toolCall.name}` })
+      toolResults.push({ error: `Tool not found: ${response.toolCall.name}` });
     }
   }
 
-  throw new Error(`Agent exceeded maximum iterations (${maxIterations})`)
+  throw new Error(`Agent exceeded maximum iterations (${maxIterations})`);
 }
 
 /**
  * Execute a human function - generates UI and waits for human input
  */
-async function executeHumanFunction<TArgs, TReturn>(
-  definition: HumanFunctionDefinition<TArgs, TReturn>,
-  args: TArgs
-): Promise<TReturn> {
-  const { channel, instructions, promptTemplate, returnType } = definition
+async function executeHumanFunction<TArgs, TReturn>(definition: HumanFunctionDefinition<TArgs, TReturn>, args: TArgs): Promise<TReturn> {
+  const { channel, instructions, promptTemplate, returnType } = definition;
 
-  const prompt = promptTemplate
-    ? fillTemplate(promptTemplate, args as Record<string, unknown>)
-    : JSON.stringify(args)
+  const prompt = promptTemplate ? fillTemplate(promptTemplate, args as Record<string, unknown>) : JSON.stringify(args);
 
   // Generate channel-specific UI
   const uiSchema: Record<string, SimpleSchemaType> = {
@@ -626,7 +600,7 @@ async function executeHumanFunction<TArgs, TReturn>(
       data: 'Structured data for custom implementation',
       instructions: 'Instructions for the human',
     },
-  }
+  };
 
   const result = await generateObject({
     model: 'sonnet',
@@ -641,7 +615,7 @@ Expected response format:
 ${JSON.stringify(returnType)}
 
 Generate the appropriate ${channel} UI/content to collect this response from a human.`,
-  })
+  });
 
   // In a real implementation, this would:
   // 1. Send the generated UI to the appropriate channel
@@ -654,7 +628,7 @@ Generate the appropriate ${channel} UI/content to collect this response from a h
     channel,
     artifacts: result.object,
     expectedResponseType: returnType,
-  } as unknown as TReturn
+  } as unknown as TReturn;
 }
 
 /**
@@ -670,24 +644,24 @@ export function withTemplate<TArgs extends unknown[], TReturn>(
   return function (promptOrStrings: string | TemplateStringsArray, ...args: unknown[]): TReturn {
     if (Array.isArray(promptOrStrings) && 'raw' in promptOrStrings) {
       // Tagged template literal call - pass empty args for optional params
-      const strings = promptOrStrings as TemplateStringsArray
-      const values = args
-      const prompt = strings.reduce((acc, str, i) => acc + str + (values[i] ?? ''), '')
-      return fn(prompt, ...([] as unknown as TArgs))
+      const strings = promptOrStrings as TemplateStringsArray;
+      const values = args;
+      const prompt = strings.reduce((acc, str, i) => acc + str + (values[i] ?? ''), '');
+      return fn(prompt, ...([] as unknown as TArgs));
     }
     // Regular function call
-    return fn(promptOrStrings as string, ...(args as TArgs))
-  } as ((prompt: string, ...args: TArgs) => TReturn) & ((strings: TemplateStringsArray, ...values: unknown[]) => TReturn)
+    return fn(promptOrStrings as string, ...(args as TArgs));
+  } as ((prompt: string, ...args: TArgs) => TReturn) & ((strings: TemplateStringsArray, ...values: unknown[]) => TReturn);
 }
 
 // Default client management
-let defaultClient: AIClient | null = null
+let defaultClient: AIClient | null = null;
 
 /**
  * Configure the default AI client
  */
 export function configureAI(options: AIClientOptions): void {
-  defaultClient = AI(options) as AIClient
+  defaultClient = AI(options) as AIClient;
 }
 
 /**
@@ -696,20 +670,18 @@ export function configureAI(options: AIClientOptions): void {
 function getDefaultAIClient(): AIClient {
   if (!defaultClient) {
     // Try to auto-configure from environment
-    const wsUrl = typeof process !== 'undefined' ? process.env?.AI_WS_URL : undefined
-    const httpUrl = typeof process !== 'undefined' ? process.env?.AI_HTTP_URL : undefined
+    const wsUrl = typeof process !== 'undefined' ? process.env?.AI_WS_URL : undefined;
+    const httpUrl = typeof process !== 'undefined' ? process.env?.AI_HTTP_URL : undefined;
 
     if (wsUrl) {
-      defaultClient = AI({ wsUrl } as AIClientOptions) as unknown as AIClient
+      defaultClient = AI({ wsUrl } as AIClientOptions) as unknown as AIClient;
     } else if (httpUrl) {
-      defaultClient = AI({ httpUrl } as AIClientOptions) as unknown as AIClient
+      defaultClient = AI({ httpUrl } as AIClientOptions) as unknown as AIClient;
     } else {
-      throw new Error(
-        'AI client not configured. Call configureAI() first or set AI_WS_URL/AI_HTTP_URL environment variables.'
-      )
+      throw new Error('AI client not configured. Call configureAI() first or set AI_WS_URL/AI_HTTP_URL environment variables.');
     }
   }
-  return defaultClient
+  return defaultClient;
 }
 
 /**
@@ -727,17 +699,17 @@ function getDefaultAIClient(): AIClient {
  * ```
  */
 export abstract class AIServiceTarget extends RpcTarget implements AIClient {
-  abstract generate(options: AIGenerateOptions): RpcPromise<AIGenerateResult>
-  abstract do(action: string, context?: unknown): RpcPromise<unknown>
-  abstract is(value: unknown, type: string | JSONSchema): RpcPromise<boolean>
-  abstract code(prompt: string, language?: string): RpcPromise<string>
-  abstract decide<T extends string>(options: T[], context?: string): RpcPromise<T>
-  abstract diagram(description: string, format?: 'mermaid' | 'svg' | 'ascii'): RpcPromise<string>
-  abstract image(prompt: string, options?: ImageOptions): RpcPromise<ImageResult>
-  abstract video(prompt: string, options?: VideoOptions): RpcPromise<VideoResult>
-  abstract write(prompt: string, options?: WriteOptions): RpcPromise<string>
-  abstract list(prompt: string): RpcPromise<ListResult>
-  abstract lists(prompt: string): RpcPromise<ListsResult>
+  abstract generate(options: AIGenerateOptions): RpcPromise<AIGenerateResult>;
+  abstract do(action: string, context?: unknown): RpcPromise<unknown>;
+  abstract is(value: unknown, type: string | JSONSchema): RpcPromise<boolean>;
+  abstract code(prompt: string, language?: string): RpcPromise<string>;
+  abstract decide<T extends string>(options: T[], context?: string): RpcPromise<T>;
+  abstract diagram(description: string, format?: 'mermaid' | 'svg' | 'ascii'): RpcPromise<string>;
+  abstract image(prompt: string, options?: ImageOptions): RpcPromise<ImageResult>;
+  abstract video(prompt: string, options?: VideoOptions): RpcPromise<VideoResult>;
+  abstract write(prompt: string, options?: WriteOptions): RpcPromise<string>;
+  abstract list(prompt: string): RpcPromise<ListResult>;
+  abstract lists(prompt: string): RpcPromise<ListsResult>;
 }
 
 /**
@@ -758,10 +730,8 @@ export abstract class AIServiceTarget extends RpcTarget implements AIClient {
  * const result = await summarize.call({ text: 'Long article...' })
  * ```
  */
-export function defineFunction<TArgs, TReturn>(
-  definition: FunctionDefinition<TArgs, TReturn>
-): DefinedFunction<TArgs, TReturn> {
-  return createDefinedFunction(definition)
+export function defineFunction<TArgs, TReturn>(definition: FunctionDefinition<TArgs, TReturn>): DefinedFunction<TArgs, TReturn> {
+  return createDefinedFunction(definition);
 }
 
 // ============================================================================
@@ -772,30 +742,30 @@ export function defineFunction<TArgs, TReturn>(
  * In-memory function registry
  */
 class InMemoryFunctionRegistry implements FunctionRegistry {
-  private functions = new Map<string, DefinedFunction>()
+  private functions = new Map<string, DefinedFunction>();
 
   get(name: string): DefinedFunction | undefined {
-    return this.functions.get(name)
+    return this.functions.get(name);
   }
 
   set(name: string, fn: DefinedFunction): void {
-    this.functions.set(name, fn)
+    this.functions.set(name, fn);
   }
 
   has(name: string): boolean {
-    return this.functions.has(name)
+    return this.functions.has(name);
   }
 
   list(): string[] {
-    return Array.from(this.functions.keys())
+    return Array.from(this.functions.keys());
   }
 
   delete(name: string): boolean {
-    return this.functions.delete(name)
+    return this.functions.delete(name);
   }
 
   clear(): void {
-    this.functions.clear()
+    this.functions.clear();
   }
 }
 
@@ -804,7 +774,7 @@ class InMemoryFunctionRegistry implements FunctionRegistry {
  *
  * Note: This is in-memory only. For persistence, use mdxai or mdxdb packages.
  */
-export const functions: FunctionRegistry = new InMemoryFunctionRegistry()
+export const functions: FunctionRegistry = new InMemoryFunctionRegistry();
 
 // ============================================================================
 // Auto-Define Functions
@@ -813,23 +783,20 @@ export const functions: FunctionRegistry = new InMemoryFunctionRegistry()
 /**
  * Analyze a function call and determine what type of function it should be
  */
-async function analyzeFunction(
-  name: string,
-  args: Record<string, unknown>
-): Promise<AutoDefineResult> {
+async function analyzeFunction(name: string, args: Record<string, unknown>): Promise<AutoDefineResult> {
   // Convert camelCase/snake_case to readable name
   const readableName = name
     .replace(/([A-Z])/g, ' $1')
     .replace(/_/g, ' ')
     .toLowerCase()
-    .trim()
+    .trim();
 
   const argDescriptions = Object.entries(args)
     .map(([key, value]) => {
-      const type = Array.isArray(value) ? 'array' : typeof value
-      return `  - ${key}: ${type} (example: ${JSON.stringify(value).slice(0, 50)})`
+      const type = Array.isArray(value) ? 'array' : typeof value;
+      return `  - ${key}: ${type} (example: ${JSON.stringify(value).slice(0, 50)})`;
     })
-    .join('\n')
+    .join('\n');
 
   const result = await generateObject({
     model: 'sonnet',
@@ -870,31 +837,31 @@ Determine:
 1. What type of function this should be
 2. What it should return
 3. How it should be implemented`,
-  })
+  });
 
   const analysis = result.object as {
-    type: string
-    reasoning: string
-    description: string
-    output: string
-    returnType: unknown
-    system: string
-    promptTemplate: string
-    instructions: string
-    needsTools: string
-    suggestedTools: string[]
-    channel: string
-  }
+    type: string;
+    reasoning: string;
+    description: string;
+    output: string;
+    returnType: unknown;
+    system: string;
+    promptTemplate: string;
+    instructions: string;
+    needsTools: string;
+    suggestedTools: string[];
+    channel: string;
+  };
 
   // Build the function definition based on the analysis
-  let definition: FunctionDefinition
+  let definition: FunctionDefinition;
 
   const baseDefinition = {
     name,
     description: analysis.description,
     args: inferArgsSchema(args),
     returnType: analysis.returnType as SimpleSchemaType,
-  }
+  };
 
   switch (analysis.type) {
     case 'code':
@@ -903,8 +870,8 @@ Determine:
         type: 'code' as const,
         language: 'typescript' as const,
         instructions: analysis.instructions,
-      }
-      break
+      };
+      break;
 
     case 'agentic':
       definition = {
@@ -914,8 +881,8 @@ Determine:
         promptTemplate: analysis.promptTemplate,
         tools: [], // Tools would need to be provided separately
         maxIterations: 10,
-      }
-      break
+      };
+      break;
 
     case 'human':
       definition = {
@@ -924,8 +891,8 @@ Determine:
         channel: (analysis.channel || 'web') as HumanChannel,
         instructions: analysis.instructions || `Please review and respond to this ${readableName} request`,
         promptTemplate: analysis.promptTemplate,
-      }
-      break
+      };
+      break;
 
     case 'generative':
     default:
@@ -935,44 +902,44 @@ Determine:
         output: (analysis.output || 'object') as 'string' | 'object' | 'image' | 'video' | 'audio',
         system: analysis.system,
         promptTemplate: analysis.promptTemplate || `{{${Object.keys(args)[0] || 'input'}}}`,
-      }
-      break
+      };
+      break;
   }
 
   return {
     type: analysis.type as 'code' | 'generative' | 'agentic' | 'human',
     reasoning: analysis.reasoning,
     definition,
-  }
+  };
 }
 
 /**
  * Infer a schema from example arguments
  */
 function inferArgsSchema(args: Record<string, unknown>): Record<string, string | string[] | Record<string, unknown>> {
-  const schema: Record<string, string | string[] | Record<string, unknown>> = {}
+  const schema: Record<string, string | string[] | Record<string, unknown>> = {};
 
   for (const [key, value] of Object.entries(args)) {
     if (typeof value === 'string') {
-      schema[key] = `The ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}`
+      schema[key] = `The ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}`;
     } else if (typeof value === 'number') {
-      schema[key] = `The ${key.replace(/([A-Z])/g, ' $1').toLowerCase()} (number)`
+      schema[key] = `The ${key.replace(/([A-Z])/g, ' $1').toLowerCase()} (number)`;
     } else if (typeof value === 'boolean') {
-      schema[key] = `Whether ${key.replace(/([A-Z])/g, ' $1').toLowerCase()} (boolean)`
+      schema[key] = `Whether ${key.replace(/([A-Z])/g, ' $1').toLowerCase()} (boolean)`;
     } else if (Array.isArray(value)) {
       if (value.length > 0 && typeof value[0] === 'string') {
-        schema[key] = [`List of ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}`]
+        schema[key] = [`List of ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}`];
       } else {
-        schema[key] = [`Items for ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}`]
+        schema[key] = [`Items for ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}`];
       }
     } else if (typeof value === 'object' && value !== null) {
-      schema[key] = inferArgsSchema(value as Record<string, unknown>)
+      schema[key] = inferArgsSchema(value as Record<string, unknown>);
     } else {
-      schema[key] = `The ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}`
+      schema[key] = `The ${key.replace(/([A-Z])/g, ' $1').toLowerCase()}`;
     }
   }
 
-  return schema
+  return schema;
 }
 
 /**
@@ -1006,26 +973,23 @@ function inferArgsSchema(args: Record<string, unknown>): Record<string, string |
  * })
  * ```
  */
-async function autoDefineImpl(
-  name: string,
-  args: Record<string, unknown>
-): Promise<DefinedFunction> {
+async function autoDefineImpl(name: string, args: Record<string, unknown>): Promise<DefinedFunction> {
   // Check if already defined
-  const existing = functions.get(name)
+  const existing = functions.get(name);
   if (existing) {
-    return existing
+    return existing;
   }
 
   // Analyze and define the function
-  const { definition } = await analyzeFunction(name, args)
+  const { definition } = await analyzeFunction(name, args);
 
   // Create the defined function
-  const definedFn = createDefinedFunction(definition)
+  const definedFn = createDefinedFunction(definition);
 
   // Store in registry
-  functions.set(name, definedFn)
+  functions.set(name, definedFn);
 
-  return definedFn
+  return definedFn;
 }
 
 /**
@@ -1035,47 +999,39 @@ export const define = Object.assign(autoDefineImpl, {
   /**
    * Define a code generation function
    */
-  code: <TArgs, TReturn>(
-    definition: Omit<CodeFunctionDefinition<TArgs, TReturn>, 'type'>
-  ): DefinedFunction<TArgs, TReturn> => {
-    const fn = defineFunction({ type: 'code', ...definition } as CodeFunctionDefinition<TArgs, TReturn>)
-    functions.set(definition.name, fn as DefinedFunction)
-    return fn
+  code: <TArgs, TReturn>(definition: Omit<CodeFunctionDefinition<TArgs, TReturn>, 'type'>): DefinedFunction<TArgs, TReturn> => {
+    const fn = defineFunction({ type: 'code', ...definition } as CodeFunctionDefinition<TArgs, TReturn>);
+    functions.set(definition.name, fn as DefinedFunction);
+    return fn;
   },
 
   /**
    * Define a generative function
    */
-  generative: <TArgs, TReturn>(
-    definition: Omit<GenerativeFunctionDefinition<TArgs, TReturn>, 'type'>
-  ): DefinedFunction<TArgs, TReturn> => {
-    const fn = defineFunction({ type: 'generative', ...definition } as GenerativeFunctionDefinition<TArgs, TReturn>)
-    functions.set(definition.name, fn as DefinedFunction)
-    return fn
+  generative: <TArgs, TReturn>(definition: Omit<GenerativeFunctionDefinition<TArgs, TReturn>, 'type'>): DefinedFunction<TArgs, TReturn> => {
+    const fn = defineFunction({ type: 'generative', ...definition } as GenerativeFunctionDefinition<TArgs, TReturn>);
+    functions.set(definition.name, fn as DefinedFunction);
+    return fn;
   },
 
   /**
    * Define an agentic function
    */
-  agentic: <TArgs, TReturn>(
-    definition: Omit<AgenticFunctionDefinition<TArgs, TReturn>, 'type'>
-  ): DefinedFunction<TArgs, TReturn> => {
-    const fn = defineFunction({ type: 'agentic', ...definition } as AgenticFunctionDefinition<TArgs, TReturn>)
-    functions.set(definition.name, fn as DefinedFunction)
-    return fn
+  agentic: <TArgs, TReturn>(definition: Omit<AgenticFunctionDefinition<TArgs, TReturn>, 'type'>): DefinedFunction<TArgs, TReturn> => {
+    const fn = defineFunction({ type: 'agentic', ...definition } as AgenticFunctionDefinition<TArgs, TReturn>);
+    functions.set(definition.name, fn as DefinedFunction);
+    return fn;
   },
 
   /**
    * Define a human-in-the-loop function
    */
-  human: <TArgs, TReturn>(
-    definition: Omit<HumanFunctionDefinition<TArgs, TReturn>, 'type'>
-  ): DefinedFunction<TArgs, TReturn> => {
-    const fn = defineFunction({ type: 'human', ...definition } as HumanFunctionDefinition<TArgs, TReturn>)
-    functions.set(definition.name, fn as DefinedFunction)
-    return fn
+  human: <TArgs, TReturn>(definition: Omit<HumanFunctionDefinition<TArgs, TReturn>, 'type'>): DefinedFunction<TArgs, TReturn> => {
+    const fn = defineFunction({ type: 'human', ...definition } as HumanFunctionDefinition<TArgs, TReturn>);
+    functions.set(definition.name, fn as DefinedFunction);
+    return fn;
   },
-})
+});
 
 // ============================================================================
 // AI() - Smart AI Client with Auto-Definition
@@ -1083,9 +1039,24 @@ export const define = Object.assign(autoDefineImpl, {
 
 /** Known built-in method names that should not be auto-defined */
 const BUILTIN_METHODS = new Set([
-  'do', 'is', 'code', 'decide', 'diagram', 'generate', 'image', 'video', 'write', 'list', 'lists',
-  'functions', 'define', 'defineFunction', 'then', 'catch', 'finally',
-])
+  'do',
+  'is',
+  'code',
+  'decide',
+  'diagram',
+  'generate',
+  'image',
+  'video',
+  'write',
+  'list',
+  'lists',
+  'functions',
+  'define',
+  'defineFunction',
+  'then',
+  'catch',
+  'finally',
+]);
 
 /**
  * Create a smart AI client that auto-defines functions on first call
@@ -1118,35 +1089,35 @@ function createSmartAI(): AIProxy {
     functions,
     define,
     defineFunction,
-  }
+  };
 
   return new Proxy(base as AIProxy, {
     get(target, prop: string) {
       // Return built-in properties
       if (prop in target) {
-        return (target as Record<string, unknown>)[prop]
+        return (target as Record<string, unknown>)[prop];
       }
 
       // Skip internal properties
       if (typeof prop === 'symbol' || prop.startsWith('_') || BUILTIN_METHODS.has(prop)) {
-        return undefined
+        return undefined;
       }
 
       // Return a function that auto-defines and calls
       return async (args: Record<string, unknown> = {}) => {
         // Check if function is already defined
-        let fn = functions.get(prop)
+        let fn = functions.get(prop);
 
         if (!fn) {
           // Auto-define the function
-          fn = await define(prop, args)
+          fn = await define(prop, args);
         }
 
         // Call the function
-        return fn.call(args)
-      }
+        return fn.call(args);
+      };
     },
-  })
+  });
 }
 
 /**
@@ -1154,13 +1125,13 @@ function createSmartAI(): AIProxy {
  */
 export interface AIProxy {
   /** Function registry */
-  functions: FunctionRegistry
+  functions: FunctionRegistry;
   /** Define functions */
-  define: typeof define
+  define: typeof define;
   /** Define a function with full definition */
-  defineFunction: typeof defineFunction
+  defineFunction: typeof defineFunction;
   /** Dynamic function calls */
-  [key: string]: unknown
+  [key: string]: unknown;
 }
 
 /**
@@ -1180,4 +1151,4 @@ export interface AIProxy {
  * ai.define.generative({ name: 'translate', ... })
  * ```
  */
-export const ai: AIProxy = createSmartAI()
+export const ai: AIProxy = createSmartAI();

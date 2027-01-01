@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Message
@@ -239,7 +239,7 @@ export const Message: Noun = {
     'reacted',
     'transcribed',
   ],
-}
+};
 
 // =============================================================================
 // Thread
@@ -355,37 +355,10 @@ export const Thread: Noun = {
     },
   },
 
-  actions: [
-    'archive',
-    'unarchive',
-    'delete',
-    'read',
-    'unread',
-    'mute',
-    'unmute',
-    'star',
-    'unstar',
-    'pin',
-    'unpin',
-    'label',
-    'unlabel',
-    'move',
-  ],
+  actions: ['archive', 'unarchive', 'delete', 'read', 'unread', 'mute', 'unmute', 'star', 'unstar', 'pin', 'unpin', 'label', 'unlabel', 'move'],
 
-  events: [
-    'created',
-    'updated',
-    'archived',
-    'deleted',
-    'read',
-    'muted',
-    'unmuted',
-    'starred',
-    'pinned',
-    'labeled',
-    'moved',
-  ],
-}
+  events: ['created', 'updated', 'archived', 'deleted', 'read', 'muted', 'unmuted', 'starred', 'pinned', 'labeled', 'moved'],
+};
 
 // =============================================================================
 // Call
@@ -554,20 +527,7 @@ export const Call: Noun = {
     },
   },
 
-  actions: [
-    'initiate',
-    'answer',
-    'reject',
-    'hold',
-    'unhold',
-    'mute',
-    'unmute',
-    'transfer',
-    'merge',
-    'record',
-    'transcribe',
-    'end',
-  ],
+  actions: ['initiate', 'answer', 'reject', 'hold', 'unhold', 'mute', 'unmute', 'transfer', 'merge', 'record', 'transcribe', 'end'],
 
   events: [
     'initiated',
@@ -585,7 +545,7 @@ export const Call: Noun = {
     'ended',
     'failed',
   ],
-}
+};
 
 // =============================================================================
 // Channel
@@ -686,22 +646,7 @@ export const Channel: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'rename',
-    'setTopic',
-    'archive',
-    'unarchive',
-    'delete',
-    'join',
-    'leave',
-    'invite',
-    'kick',
-    'mute',
-    'unmute',
-    'pin',
-    'unpin',
-  ],
+  actions: ['create', 'rename', 'setTopic', 'archive', 'unarchive', 'delete', 'join', 'leave', 'invite', 'kick', 'mute', 'unmute', 'pin', 'unpin'],
 
   events: [
     'created',
@@ -719,7 +664,7 @@ export const Channel: Noun = {
     'pinned',
     'unpinned',
   ],
-}
+};
 
 // =============================================================================
 // Workspace
@@ -800,26 +745,10 @@ export const Workspace: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'rename',
-    'invite',
-    'remove',
-    'archive',
-    'delete',
-    'transfer',
-  ],
+  actions: ['create', 'rename', 'invite', 'remove', 'archive', 'delete', 'transfer'],
 
-  events: [
-    'created',
-    'renamed',
-    'invited',
-    'removed',
-    'archived',
-    'deleted',
-    'transferred',
-  ],
-}
+  events: ['created', 'renamed', 'invited', 'removed', 'archived', 'deleted', 'transferred'],
+};
 
 // =============================================================================
 // Member
@@ -921,27 +850,10 @@ export const Member: Noun = {
     },
   },
 
-  actions: [
-    'invite',
-    'remove',
-    'promote',
-    'demote',
-    'activate',
-    'deactivate',
-    'setStatus',
-  ],
+  actions: ['invite', 'remove', 'promote', 'demote', 'activate', 'deactivate', 'setStatus'],
 
-  events: [
-    'invited',
-    'joined',
-    'removed',
-    'promoted',
-    'demoted',
-    'activated',
-    'deactivated',
-    'statusChanged',
-  ],
-}
+  events: ['invited', 'joined', 'removed', 'promoted', 'demoted', 'activated', 'deactivated', 'statusChanged'],
+};
 
 // =============================================================================
 // Contact
@@ -1058,27 +970,10 @@ export const Contact: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'delete',
-    'merge',
-    'tag',
-    'untag',
-    'block',
-    'unblock',
-  ],
+  actions: ['create', 'update', 'delete', 'merge', 'tag', 'untag', 'block', 'unblock'],
 
-  events: [
-    'created',
-    'updated',
-    'deleted',
-    'merged',
-    'tagged',
-    'blocked',
-    'unblocked',
-  ],
-}
+  events: ['created', 'updated', 'deleted', 'merged', 'tagged', 'blocked', 'unblocked'],
+};
 
 // =============================================================================
 // Attachment
@@ -1147,20 +1042,10 @@ export const Attachment: Noun = {
     },
   },
 
-  actions: [
-    'upload',
-    'download',
-    'preview',
-    'delete',
-  ],
+  actions: ['upload', 'download', 'preview', 'delete'],
 
-  events: [
-    'uploaded',
-    'downloaded',
-    'previewed',
-    'deleted',
-  ],
-}
+  events: ['uploaded', 'downloaded', 'previewed', 'deleted'],
+};
 
 // =============================================================================
 // Reaction
@@ -1214,16 +1099,10 @@ export const Reaction: Noun = {
     },
   },
 
-  actions: [
-    'add',
-    'remove',
-  ],
+  actions: ['add', 'remove'],
 
-  events: [
-    'added',
-    'removed',
-  ],
-}
+  events: ['added', 'removed'],
+};
 
 // =============================================================================
 // Export
@@ -1242,7 +1121,7 @@ export const CommunicationEntities = {
   Contact,
   Attachment,
   Reaction,
-}
+};
 
 /**
  * Communication categories
@@ -1252,4 +1131,4 @@ export const CommunicationCategories = {
   voice: ['Call'],
   team: ['Channel', 'Workspace', 'Member'],
   contacts: ['Contact'],
-} as const
+} as const;

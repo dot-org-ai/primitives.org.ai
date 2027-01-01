@@ -7,9 +7,11 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 ## Test Files
 
 ### 1. `src/schema.test.ts` (22 tests)
+
 **Purpose**: Schema parsing and bi-directional relationship validation
 
 **Coverage**:
+
 - Primitive field types (string, number, boolean, date, datetime, json, markdown, url)
 - Optional fields with `?` modifier
 - Array fields with `[]` and `[type]` syntax
@@ -21,6 +23,7 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 - TypeScript type inference validation
 
 **Key Tests**:
+
 - ✅ Parses all primitive types correctly
 - ✅ Handles optional and array modifiers
 - ✅ Creates automatic backrefs for one-to-many relations
@@ -30,9 +33,11 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 ---
 
 ### 2. `src/memory-provider.test.ts` (40 tests)
+
 **Purpose**: In-memory database provider implementation
 
 **Coverage**:
+
 - **CRUD Operations**: Create, get, update, delete
 - **Querying**: List with filtering, sorting, pagination
 - **Search**: Full-text search with scoring and field filtering
@@ -42,6 +47,7 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 - **Special Cases**: UUID generation, timestamp tracking, error handling
 
 **Key Tests**:
+
 - ✅ Creates entities with auto-generated or explicit IDs
 - ✅ Lists with where clauses, ordering, limits, and offsets
 - ✅ Searches with relevance scoring and min score filtering
@@ -52,9 +58,11 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 ---
 
 ### 3. `src/index.test.ts` (31 tests)
+
 **Purpose**: Integration tests for the full DB API
 
 **Coverage**:
+
 - **DB Factory**: Creating typed database instances from schemas
 - **Entity Operations**: All CRUD methods on typed entities
 - **List & Query**: Filtering, sorting, pagination
@@ -65,6 +73,7 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 - **Complex Scenarios**: Multi-entity operations, self-referential relations
 
 **Key Tests**:
+
 - ✅ Creates, reads, updates, deletes entities via typed API
 - ✅ Upserts work for both create and update scenarios
 - ✅ Lists with various query options and pagination
@@ -76,9 +85,11 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 ---
 
 ### 4. `test/provider-resolution.test.ts` (38 tests)
+
 **Purpose**: DATABASE_URL parsing and provider resolution
 
 **Coverage**:
+
 - **URL Format Detection**: All supported DATABASE_URL formats
   - `:memory:` → In-memory provider
   - `./content` → Filesystem provider
@@ -93,6 +104,7 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 - **Documentation Examples**: Verifying all README examples work
 
 **Key Tests**:
+
 - ✅ Detects all provider types from URL format
 - ✅ Generates correct .db folder paths for local providers
 - ✅ Handles query parameters and database names in URLs
@@ -103,9 +115,11 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 ---
 
 ### 5. `test/edge-cases.test.ts` (43 tests)
+
 **Purpose**: Edge cases, boundary conditions, and error scenarios
 
 **Coverage**:
+
 - **Empty/Minimal Schemas**: Handling edge case configurations
 - **Special Characters**: IDs and data with unicode, symbols, paths
 - **Large Data**: 100KB strings, 1000+ entities, bulk operations
@@ -118,6 +132,7 @@ Comprehensive test suite for the ai-database package with **174 tests** across *
 - **Type Coercion**: Handling different value types
 
 **Key Tests**:
+
 - ✅ Handles empty schemas and entities with no fields
 - ✅ Supports IDs with hyphens, underscores, dots, slashes, UUIDs
 - ✅ Stores unicode characters and emojis correctly
@@ -162,24 +177,26 @@ Duration    215ms
 
 ## Coverage Areas
 
-| Area | Test File | Tests | Status |
-|------|-----------|-------|--------|
-| Schema Parsing | `src/schema.test.ts` | 22 | ✅ 100% |
-| Memory Provider | `src/memory-provider.test.ts` | 40 | ✅ 100% |
-| Integration | `src/index.test.ts` | 31 | ✅ 100% |
-| Provider Resolution | `test/provider-resolution.test.ts` | 38 | ✅ 100% |
-| Edge Cases | `test/edge-cases.test.ts` | 43 | ✅ 100% |
-| **TOTAL** | | **174** | **✅ 100%** |
+| Area                | Test File                          | Tests   | Status      |
+| ------------------- | ---------------------------------- | ------- | ----------- |
+| Schema Parsing      | `src/schema.test.ts`               | 22      | ✅ 100%     |
+| Memory Provider     | `src/memory-provider.test.ts`      | 40      | ✅ 100%     |
+| Integration         | `src/index.test.ts`                | 31      | ✅ 100%     |
+| Provider Resolution | `test/provider-resolution.test.ts` | 38      | ✅ 100%     |
+| Edge Cases          | `test/edge-cases.test.ts`          | 43      | ✅ 100%     |
+| **TOTAL**           |                                    | **174** | **✅ 100%** |
 
 ## Key Features Tested
 
 ### ✅ Schema-First Design
+
 - Declarative schema definitions
 - Automatic bi-directional relationships
 - TypeScript type inference from schema
 - Support for all primitive types
 
 ### ✅ CRUD Operations
+
 - Create with auto-generated or explicit IDs
 - Get by ID with null for not-found
 - Update with partial data merging
@@ -187,6 +204,7 @@ Duration    215ms
 - Delete with cascade cleanup of relations
 
 ### ✅ Querying & Search
+
 - List with where clauses
 - Sorting (ascending/descending)
 - Pagination (limit/offset)
@@ -195,6 +213,7 @@ Duration    215ms
 - Global search across all entity types
 
 ### ✅ Relationships
+
 - One-to-many with automatic backrefs
 - Many-to-many with array syntax
 - Self-referential relations
@@ -202,6 +221,7 @@ Duration    215ms
 - Relation cleanup on entity deletion
 
 ### ✅ Provider System
+
 - In-memory provider (fully implemented)
 - Pluggable provider interface
 - DATABASE_URL parsing for all provider types
@@ -209,6 +229,7 @@ Duration    215ms
 - Provider isolation for testing
 
 ### ✅ Type Safety
+
 - Full TypeScript inference
 - Typed entity operations
 - Type-safe query results
@@ -239,6 +260,7 @@ Potential areas for expansion once additional providers are implemented:
 ## Conclusion
 
 The ai-database package has **comprehensive test coverage** with **174 passing tests** covering:
+
 - ✅ All core functionality
 - ✅ Schema parsing and validation
 - ✅ Complete CRUD operations

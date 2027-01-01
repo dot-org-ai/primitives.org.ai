@@ -2,8 +2,8 @@
  * Decision-making functionality for digital workers
  */
 
-import { generateObject } from 'ai-functions'
-import type { Decision, DecideOptions } from './types.js'
+import { generateObject } from 'ai-functions';
+import type { Decision, DecideOptions } from './types.js';
 
 /**
  * Make a decision from a set of options
@@ -51,40 +51,27 @@ import type { Decision, DecideOptions } from './types.js'
  * })
  * ```
  */
-export async function decide<T = string>(
-  options: DecideOptions<T>
-): Promise<Decision<T>> {
-  const {
-    options: choices,
-    context,
-    criteria = [],
-    includeReasoning = true,
-  } = options
+export async function decide<T = string>(options: DecideOptions<T>): Promise<Decision<T>> {
+  const { options: choices, context, criteria = [], includeReasoning = true } = options;
 
   // Format context for the prompt
-  const contextStr = typeof context === 'string'
-    ? context
-    : context
-    ? JSON.stringify(context, null, 2)
-    : 'No additional context provided'
+  const contextStr = typeof context === 'string' ? context : context ? JSON.stringify(context, null, 2) : 'No additional context provided';
 
   // Format choices for the prompt
   const choicesStr = choices
     .map((choice, i) => {
       if (typeof choice === 'object' && choice !== null) {
-        return `${i + 1}. ${JSON.stringify(choice)}`
+        return `${i + 1}. ${JSON.stringify(choice)}`;
       }
-      return `${i + 1}. ${choice}`
+      return `${i + 1}. ${choice}`;
     })
-    .join('\n')
+    .join('\n');
 
   const result = await generateObject({
     model: 'sonnet',
     schema: {
       choice: 'The chosen option (must be one of the provided options)',
-      reasoning: includeReasoning
-        ? 'Detailed reasoning explaining why this choice is best'
-        : 'Brief explanation of the choice',
+      reasoning: includeReasoning ? 'Detailed reasoning explaining why this choice is best' : 'Brief explanation of the choice',
       confidence: 'Confidence level in this decision as a decimal (number)',
       alternatives: [
         {
@@ -92,9 +79,7 @@ export async function decide<T = string>(
           score: 'Score for this alternative from 0-100 (number)',
         },
       ],
-      criteriaScores: criteria.length > 0
-        ? 'Scores for each criterion as object mapping criterion name to score (0-100)'
-        : undefined,
+      criteriaScores: criteria.length > 0 ? 'Scores for each criterion as object mapping criterion name to score (0-100)' : undefined,
     },
     system: `You are a decision-making expert. Analyze the options carefully and make the best choice based on the context and criteria provided.
 
@@ -110,22 +95,22 @@ ${choicesStr}
 ${criteria.length > 0 ? `\nEvaluate each option against these criteria:\n${criteria.join(', ')}` : ''}
 
 Provide your decision with clear reasoning.`,
-  })
+  });
 
   const response = result.object as unknown as {
-    choice: T
-    reasoning: string
-    confidence: number
-    alternatives: Array<{ option: T; score: number }>
-    criteriaScores?: Record<string, number>
-  }
+    choice: T;
+    reasoning: string;
+    confidence: number;
+    alternatives: Array<{ option: T; score: number }>;
+    criteriaScores?: Record<string, number>;
+  };
 
   return {
     choice: response.choice,
     reasoning: response.reasoning,
     confidence: Math.min(1, Math.max(0, response.confidence)),
     alternatives: response.alternatives,
-  }
+  };
 }
 
 /**
@@ -151,17 +136,12 @@ Provide your decision with clear reasoning.`,
  * }
  * ```
  */
-decide.yesNo = async (
-  question: string,
-  context?: string | Record<string, unknown>
-): Promise<Decision<'yes' | 'no'>> => {
+decide.yesNo = async (question: string, context?: string | Record<string, unknown>): Promise<Decision<'yes' | 'no'>> => {
   return decide({
     options: ['yes', 'no'] as const,
-    context: typeof context === 'string'
-      ? `${question}\n\n${context}`
-      : `${question}\n\n${context ? JSON.stringify(context, null, 2) : ''}`,
-  })
-}
+    context: typeof context === 'string' ? `${question}\n\n${context}` : `${question}\n\n${context ? JSON.stringify(context, null, 2) : ''}`,
+  });
+};
 
 /**
  * Make a prioritization decision
@@ -189,15 +169,9 @@ decide.prioritize = async <T = string>(
   context?: string | Record<string, unknown>,
   criteria: string[] = []
 ): Promise<Array<Decision<T> & { rank: number }>> => {
-  const contextStr = typeof context === 'string'
-    ? context
-    : context
-    ? JSON.stringify(context, null, 2)
-    : 'No additional context provided'
+  const contextStr = typeof context === 'string' ? context : context ? JSON.stringify(context, null, 2) : 'No additional context provided';
 
-  const itemsStr = items
-    .map((item, i) => `${i + 1}. ${typeof item === 'object' ? JSON.stringify(item) : item}`)
-    .join('\n')
+  const itemsStr = items.map((item, i) => `${i + 1}. ${typeof item === 'object' ? JSON.stringify(item) : item}`).join('\n');
 
   const result = await generateObject({
     model: 'sonnet',
@@ -225,24 +199,24 @@ ${itemsStr}
 ${criteria.length > 0 ? `\nConsider these criteria when prioritizing:\n${criteria.join(', ')}` : ''}
 
 Rank all items from highest to lowest priority.`,
-  })
+  });
 
   const response = result.object as unknown as {
     prioritized: Array<{
-      item: T
-      rank: number
-      reasoning: string
-      confidence: number
-    }>
-  }
+      item: T;
+      rank: number;
+      reasoning: string;
+      confidence: number;
+    }>;
+  };
 
   return response.prioritized.map((p) => ({
     choice: p.item,
     rank: p.rank,
     reasoning: p.reasoning,
     confidence: Math.min(1, Math.max(0, p.confidence)),
-  }))
-}
+  }));
+};
 
 /**
  * Make a decision with approval required
@@ -270,10 +244,10 @@ decide.withApproval = async <T = string>(
   approver: string
 ): Promise<Decision<T> & { approved: boolean; approvedBy?: string }> => {
   // First, make the decision
-  const decision = await decide(options)
+  const decision = await decide(options);
 
   // Then request approval
-  const { approve } = await import('./approve.js')
+  const { approve } = await import('./approve.js');
   const approval = await approve(
     `Approve decision: ${decision.choice}`,
     { id: approver },
@@ -285,11 +259,11 @@ decide.withApproval = async <T = string>(
         context: options.context,
       },
     }
-  )
+  );
 
   return {
     ...decision,
     approved: approval.approved,
     approvedBy: approval.approvedBy?.id ?? approval.approvedBy?.name,
-  }
-}
+  };
+};

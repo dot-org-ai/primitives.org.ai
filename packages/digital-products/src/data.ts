@@ -2,9 +2,9 @@
  * Data() - Define structured data
  */
 
-import type { DataDefinition, IndexDefinition, RelationshipDefinition, ValidationRule } from './types.js'
-import type { SimpleSchema } from 'ai-functions'
-import { registerProduct } from './product.js'
+import type { DataDefinition, IndexDefinition, RelationshipDefinition, ValidationRule } from './types.js';
+import type { SimpleSchema } from 'ai-functions';
+import { registerProduct } from './product.js';
 
 /**
  * Create a data definition
@@ -50,9 +50,9 @@ export function Data(config: Omit<DataDefinition, 'type'>): DataDefinition {
     metadata: config.metadata,
     tags: config.tags,
     status: config.status || 'active',
-  }
+  };
 
-  return registerProduct(data)
+  return registerProduct(data);
 }
 
 /**
@@ -65,16 +65,12 @@ export function Data(config: Omit<DataDefinition, 'type'>): DataDefinition {
  * const vectorIndex = Index('embedding_idx', ['embedding'], { type: 'vector' })
  * ```
  */
-export function Index(
-  name: string,
-  fields: string[],
-  options?: Omit<IndexDefinition, 'name' | 'fields'>
-): IndexDefinition {
+export function Index(name: string, fields: string[], options?: Omit<IndexDefinition, 'name' | 'fields'>): IndexDefinition {
   return {
     name,
     fields,
     ...options,
-  }
+  };
 }
 
 /**
@@ -86,18 +82,13 @@ export function Index(
  * const postTags = Relationship('many-to-many', 'postId', 'tags', 'posts')
  * ```
  */
-export function Relationship(
-  type: RelationshipDefinition['type'],
-  from: string,
-  to: string,
-  field: string
-): RelationshipDefinition {
+export function Relationship(type: RelationshipDefinition['type'], from: string, to: string, field: string): RelationshipDefinition {
   return {
     type,
     from,
     to,
     field,
-  }
+  };
 }
 
 /**
@@ -110,14 +101,9 @@ export function Relationship(
  * const uniqueRule = Validate('username', 'unique', 'Username already taken')
  * ```
  */
-export function Validate(
-  field: string,
-  rule: ValidationRule['rule'],
-  paramsOrMessage?: unknown | string,
-  message?: string
-): ValidationRule {
+export function Validate(field: string, rule: ValidationRule['rule'], paramsOrMessage?: unknown | string, message?: string): ValidationRule {
   if (typeof paramsOrMessage === 'string') {
-    return { field, rule, message: paramsOrMessage }
+    return { field, rule, message: paramsOrMessage };
   }
 
   return {
@@ -125,5 +111,5 @@ export function Validate(
     rule,
     params: paramsOrMessage,
     message,
-  }
+  };
 }

@@ -7,7 +7,7 @@
  * @module core/primitives
  */
 
-import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Property System
@@ -29,7 +29,7 @@ export type PropertyType =
   | 'array'
   | 'object'
   | 'enum'
-  | 'ref'
+  | 'ref';
 
 /**
  * Property definition for noun schemas.
@@ -46,46 +46,46 @@ export type PropertyType =
  */
 export interface Property {
   /** Property data type */
-  type: PropertyType
+  type: PropertyType;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Whether the property is required */
-  required?: boolean
+  required?: boolean;
 
   /** Default value */
-  default?: unknown
+  default?: unknown;
 
   /** Whether values must be unique */
-  unique?: boolean
+  unique?: boolean;
 
   /** For enum types, the allowed values */
-  enum?: string[]
+  enum?: string[];
 
   /** For ref types, the referenced noun */
-  ref?: string
+  ref?: string;
 
   /** For array types, the item type */
-  items?: Property
+  items?: Property;
 
   /** For object types, nested properties */
-  properties?: Record<string, Property>
+  properties?: Record<string, Property>;
 
   /** Validation pattern (regex) */
-  pattern?: string
+  pattern?: string;
 
   /** Minimum value (number) or length (string/array) */
-  min?: number
+  min?: number;
 
   /** Maximum value (number) or length (string/array) */
-  max?: number
+  max?: number;
 
   /** Whether this property is indexed for queries */
-  indexed?: boolean
+  indexed?: boolean;
 
   /** Whether this property is searchable */
-  searchable?: boolean
+  searchable?: boolean;
 }
 
 // =============================================================================
@@ -117,29 +117,29 @@ export interface Property {
  */
 export interface Thing {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Noun type name (e.g., 'contact', 'deal') */
-  $type: string
+  $type: string;
 
   /** Canonical resource URI */
-  $uri?: string
+  $uri?: string;
 
   /** Instance data conforming to the noun schema */
-  data: Record<string, unknown>
+  data: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
 /** Input type for creating/updating things */
-export type ThingInput = Input<Thing>
+export type ThingInput = Input<Thing>;
 
 /** Output type for thing responses */
-export type ThingOutput = Output<Thing>
+export type ThingOutput = Output<Thing>;
 
 /**
  * Thing with resolved relationships.
@@ -149,13 +149,13 @@ export type ThingOutput = Output<Thing>
  */
 export interface ThingWithRelations extends Thing {
   /** The noun type definition */
-  noun?: Noun
+  noun?: Noun;
 
   /** Parent domain namespace */
-  domain?: Domain
+  domain?: Domain;
 
   /** Related things (resolved references) */
-  relationships?: Thing[]
+  relationships?: Thing[];
 }
 
 // =============================================================================
@@ -185,48 +185,48 @@ export interface ThingWithRelations extends Thing {
  */
 export interface Noun {
   /** Singular form (e.g., 'contact') */
-  singular: string
+  singular: string;
 
   /** Plural form (e.g., 'contacts') */
-  plural: string
+  plural: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 
   /** Property definitions */
-  properties?: Record<string, Property>
+  properties?: Record<string, Property>;
 
   /** Additional metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Icon identifier for UI */
-  icon?: string
+  icon?: string;
 
   /** URL slug for routing */
-  slug?: string
+  slug?: string;
 }
 
 /** Input type for defining nouns */
-export type NounInput = Input<Noun & { id?: string; createdAt?: Date; updatedAt?: Date }>
+export type NounInput = Input<Noun & { id?: string; createdAt?: Date; updatedAt?: Date }>;
 
 /** Output type for noun responses */
-export type NounOutput = Output<Noun>
+export type NounOutput = Output<Noun>;
 
 /**
  * Noun with resolved relationships.
  */
 export interface NounWithRelations extends Noun {
   /** Parent domain namespace */
-  domain?: Domain
+  domain?: Domain;
 
   /** Instances of this noun */
-  things?: Thing[]
+  things?: Thing[];
 
   /** Operations available on this noun */
-  verbs?: Verb[]
+  verbs?: Verb[];
 
   /** Events emitted for this noun */
-  events?: string[]
+  events?: string[];
 }
 
 // =============================================================================
@@ -256,51 +256,51 @@ export interface NounWithRelations extends Noun {
  */
 export interface Verb {
   /** Infinitive form (e.g., 'create', 'update', 'send') */
-  action: string
+  action: string;
 
   /** Role that can perform this action */
-  actor?: string
+  actor?: string;
 
   /** Gerund form (e.g., 'creating', 'updating', 'sending') */
-  activity?: string
+  activity?: string;
 
   /** Noun form of the result (e.g., 'creation', 'update', 'delivery') */
-  result?: string
+  result?: string;
 
   /** Opposite action (e.g., 'delete' for 'create') */
-  inverse?: string
+  inverse?: string;
 
   /** Required conditions before execution */
-  preconditions?: Record<string, unknown>
+  preconditions?: Record<string, unknown>;
 
   /** State changes after execution */
-  effect?: Record<string, unknown>
+  effect?: Record<string, unknown>;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 }
 
 /** Input type for defining verbs */
-export type VerbInput = Input<Verb & { id?: string; createdAt?: Date; updatedAt?: Date }>
+export type VerbInput = Input<Verb & { id?: string; createdAt?: Date; updatedAt?: Date }>;
 
 /** Output type for verb responses */
-export type VerbOutput = Output<Verb>
+export type VerbOutput = Output<Verb>;
 
 /**
  * Verb with resolved relationships.
  */
 export interface VerbWithRelations extends Verb {
   /** Parent domain namespace */
-  domain?: Domain
+  domain?: Domain;
 
   /** Actor noun type */
-  subject?: Noun
+  subject?: Noun;
 
   /** Target noun type */
-  object?: Noun
+  object?: Noun;
 
   /** Events emitted by this verb */
-  events?: string[]
+  events?: string[];
 }
 
 // =============================================================================
@@ -331,51 +331,51 @@ export interface VerbWithRelations extends Verb {
  */
 export interface Event<TData = Record<string, unknown>> {
   /** Event type identifier (e.g., 'contact.created') */
-  type: string
+  type: string;
 
   /** When the event occurred */
-  timestamp: Date
+  timestamp: Date;
 
   /** Event payload */
-  data?: TData
+  data?: TData;
 
   /** Additional context */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Unique event ID */
-  id?: string
+  id?: string;
 
   /** Source system/service */
-  source?: string
+  source?: string;
 
   /** Correlation ID for tracking */
-  correlationId?: string
+  correlationId?: string;
 }
 
 /** Input type for emitting events */
-export type EventInput<TData = Record<string, unknown>> = Input<Event<TData>>
+export type EventInput<TData = Record<string, unknown>> = Input<Event<TData>>;
 
 /** Output type for event responses */
-export type EventOutput<TData = Record<string, unknown>> = Output<Event<TData>>
+export type EventOutput<TData = Record<string, unknown>> = Output<Event<TData>>;
 
 /**
  * Event with resolved relationships.
  */
 export interface EventWithRelations<TData = Record<string, unknown>> extends Event<TData> {
   /** Parent domain namespace */
-  domain?: Domain
+  domain?: Domain;
 
   /** The verb that triggered this event */
-  verb?: Verb
+  verb?: Verb;
 
   /** The actor (thing that performed the action) */
-  subject?: Thing
+  subject?: Thing;
 
   /** The target (thing that was acted upon) */
-  object?: Thing
+  object?: Thing;
 
   /** The action record */
-  action?: ActionRecord
+  action?: ActionRecord;
 }
 
 // =============================================================================
@@ -385,7 +385,7 @@ export interface EventWithRelations<TData = Record<string, unknown>> extends Eve
 /**
  * Execution status of an action.
  */
-export type ActionStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type ActionStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
 
 /**
  * Bound operation on a specific thing.
@@ -407,51 +407,51 @@ export type ActionStatus = 'pending' | 'running' | 'completed' | 'failed' | 'can
  */
 export interface ActionRecord {
   /** Action name (verb infinitive) */
-  name: string
+  name: string;
 
   /** Current execution status */
-  status: ActionStatus
+  status: ActionStatus;
 
   /** Input parameters */
-  input?: Record<string, unknown>
+  input?: Record<string, unknown>;
 
   /** Result data */
-  output?: Record<string, unknown>
+  output?: Record<string, unknown>;
 
   /** When execution started */
-  startedAt?: Date
+  startedAt?: Date;
 
   /** When execution completed */
-  completedAt?: Date
+  completedAt?: Date;
 
   /** Error message (if failed) */
-  error?: string
+  error?: string;
 
   /** Retry count */
-  retries?: number
+  retries?: number;
 }
 
 /** Input type for creating action records */
-export type ActionRecordInput = Input<ActionRecord & { id?: string; createdAt?: Date; updatedAt?: Date }>
+export type ActionRecordInput = Input<ActionRecord & { id?: string; createdAt?: Date; updatedAt?: Date }>;
 
 /** Output type for action record responses */
-export type ActionRecordOutput = Output<ActionRecord>
+export type ActionRecordOutput = Output<ActionRecord>;
 
 /**
  * Action record with resolved relationships.
  */
 export interface ActionRecordWithRelations extends ActionRecord {
   /** The verb definition */
-  verb?: Verb
+  verb?: Verb;
 
   /** The actor (who performed the action) */
-  subject?: Thing
+  subject?: Thing;
 
   /** The target (what was acted upon) */
-  object?: Thing
+  object?: Thing;
 
   /** The resulting event */
-  event?: Event
+  event?: Event;
 }
 
 // =============================================================================
@@ -477,42 +477,42 @@ export interface ActionRecordWithRelations extends ActionRecord {
  */
 export interface Domain {
   /** Display name */
-  name: string
+  name: string;
 
   /** Canonical URL (acts as namespace) */
-  url: string
+  url: string;
 
   /** Human-readable description */
-  description?: string
+  description?: string;
 }
 
 /** Input type for creating domains */
-export type DomainInput = Input<Domain & { id?: string; createdAt?: Date; updatedAt?: Date }>
+export type DomainInput = Input<Domain & { id?: string; createdAt?: Date; updatedAt?: Date }>;
 
 /** Output type for domain responses */
-export type DomainOutput = Output<Domain>
+export type DomainOutput = Output<Domain>;
 
 /**
  * Domain with resolved relationships.
  */
 export interface DomainWithRelations extends Domain {
   /** Type definitions in this domain */
-  nouns?: Noun[]
+  nouns?: Noun[];
 
   /** Available operations */
-  verbs?: Verb[]
+  verbs?: Verb[];
 
   /** Instances in this domain */
-  things?: Thing[]
+  things?: Thing[];
 
   /** AI functions */
-  functions?: unknown[]
+  functions?: unknown[];
 
   /** Autonomous actors */
-  agents?: unknown[]
+  agents?: unknown[];
 
   /** Orchestrated processes */
-  workflows?: unknown[]
+  workflows?: unknown[];
 }
 
 // =============================================================================
@@ -524,13 +524,13 @@ export interface DomainWithRelations extends Domain {
  */
 export interface ThingActions extends CRUDResource<Thing, ThingInput> {
   /** Archive a thing (soft delete) */
-  archive: Action<{ id: string }, Thing>
+  archive: Action<{ id: string }, Thing>;
 
   /** Restore an archived thing */
-  restore: Action<{ id: string }, Thing>
+  restore: Action<{ id: string }, Thing>;
 
   /** Find by type */
-  findByType: Action<{ $type: string } & ListParams, PaginatedResult<Thing>>
+  findByType: Action<{ $type: string } & ListParams, PaginatedResult<Thing>>;
 }
 
 /**
@@ -538,13 +538,13 @@ export interface ThingActions extends CRUDResource<Thing, ThingInput> {
  */
 export interface NounActions extends CRUDResource<Noun, NounInput> {
   /** Extend a noun (create child type) */
-  extend: Action<{ parentId: string; noun: NounInput }, Noun>
+  extend: Action<{ parentId: string; noun: NounInput }, Noun>;
 
   /** Validate a noun schema */
-  validate: Action<{ noun: NounInput }, { valid: boolean; errors?: string[] }>
+  validate: Action<{ noun: NounInput }, { valid: boolean; errors?: string[] }>;
 
   /** Get all verbs for a noun */
-  getVerbs: Action<{ nounId: string }, Verb[]>
+  getVerbs: Action<{ nounId: string }, Verb[]>;
 }
 
 /**
@@ -552,10 +552,10 @@ export interface NounActions extends CRUDResource<Noun, NounInput> {
  */
 export interface VerbActions extends CRUDResource<Verb, VerbInput> {
   /** Execute a verb on a thing */
-  execute: Action<{ verbId: string; thingId: string; input?: Record<string, unknown> }, ActionRecord>
+  execute: Action<{ verbId: string; thingId: string; input?: Record<string, unknown> }, ActionRecord>;
 
   /** Get verb conjugations */
-  conjugate: Action<{ verbId: string }, { infinitive: string; gerund: string; past: string; result: string }>
+  conjugate: Action<{ verbId: string }, { infinitive: string; gerund: string; past: string; result: string }>;
 }
 
 /**
@@ -563,16 +563,16 @@ export interface VerbActions extends CRUDResource<Verb, VerbInput> {
  */
 export interface EventActions {
   /** Emit an event */
-  emit: Action<EventInput, Event>
+  emit: Action<EventInput, Event>;
 
   /** List events */
-  list: Action<ListParams & { type?: string }, PaginatedResult<Event>>
+  list: Action<ListParams & { type?: string }, PaginatedResult<Event>>;
 
   /** Get event by ID */
-  get: Action<{ id: string }, Event>
+  get: Action<{ id: string }, Event>;
 
   /** Replay events */
-  replay: Action<{ from?: Date; to?: Date; types?: string[] }, { count: number }>
+  replay: Action<{ from?: Date; to?: Date; types?: string[] }, { count: number }>;
 }
 
 /**
@@ -580,10 +580,10 @@ export interface EventActions {
  */
 export interface DomainActions extends CRUDResource<Domain, DomainInput> {
   /** Federate with another domain */
-  federate: Action<{ targetUrl: string }, { success: boolean }>
+  federate: Action<{ targetUrl: string }, { success: boolean }>;
 
   /** Discover domain capabilities */
-  discover: Action<{ url: string }, DomainWithRelations>
+  discover: Action<{ url: string }, DomainWithRelations>;
 }
 
 // =============================================================================
@@ -594,44 +594,44 @@ export interface DomainActions extends CRUDResource<Domain, DomainInput> {
  * Standard events for Thing lifecycle.
  */
 export interface ThingEvents {
-  created: BaseEvent<'thing.created', Thing>
-  read: BaseEvent<'thing.read', Thing>
-  updated: BaseEvent<'thing.updated', { before: Thing; after: Thing }>
-  deleted: BaseEvent<'thing.deleted', { id: string; $type: string }>
-  archived: BaseEvent<'thing.archived', Thing>
-  restored: BaseEvent<'thing.restored', Thing>
+  created: BaseEvent<'thing.created', Thing>;
+  read: BaseEvent<'thing.read', Thing>;
+  updated: BaseEvent<'thing.updated', { before: Thing; after: Thing }>;
+  deleted: BaseEvent<'thing.deleted', { id: string; $type: string }>;
+  archived: BaseEvent<'thing.archived', Thing>;
+  restored: BaseEvent<'thing.restored', Thing>;
 }
 
 /**
  * Standard events for Noun lifecycle.
  */
 export interface NounEvents {
-  created: BaseEvent<'noun.created', Noun>
-  updated: BaseEvent<'noun.updated', { before: Noun; after: Noun }>
-  deleted: BaseEvent<'noun.deleted', { singular: string }>
-  extended: BaseEvent<'noun.extended', { parent: Noun; child: Noun }>
-  validated: BaseEvent<'noun.validated', { noun: Noun; valid: boolean }>
+  created: BaseEvent<'noun.created', Noun>;
+  updated: BaseEvent<'noun.updated', { before: Noun; after: Noun }>;
+  deleted: BaseEvent<'noun.deleted', { singular: string }>;
+  extended: BaseEvent<'noun.extended', { parent: Noun; child: Noun }>;
+  validated: BaseEvent<'noun.validated', { noun: Noun; valid: boolean }>;
 }
 
 /**
  * Standard events for Verb lifecycle.
  */
 export interface VerbEvents {
-  created: BaseEvent<'verb.created', Verb>
-  updated: BaseEvent<'verb.updated', { before: Verb; after: Verb }>
-  deleted: BaseEvent<'verb.deleted', { action: string }>
-  executed: BaseEvent<'verb.executed', ActionRecord>
+  created: BaseEvent<'verb.created', Verb>;
+  updated: BaseEvent<'verb.updated', { before: Verb; after: Verb }>;
+  deleted: BaseEvent<'verb.deleted', { action: string }>;
+  executed: BaseEvent<'verb.executed', ActionRecord>;
 }
 
 /**
  * Standard events for Domain lifecycle.
  */
 export interface DomainEvents {
-  created: BaseEvent<'domain.created', Domain>
-  updated: BaseEvent<'domain.updated', { before: Domain; after: Domain }>
-  deleted: BaseEvent<'domain.deleted', { url: string }>
-  federated: BaseEvent<'domain.federated', { source: string; target: string }>
-  discovered: BaseEvent<'domain.discovered', DomainWithRelations>
+  created: BaseEvent<'domain.created', Domain>;
+  updated: BaseEvent<'domain.updated', { before: Domain; after: Domain }>;
+  deleted: BaseEvent<'domain.deleted', { url: string }>;
+  federated: BaseEvent<'domain.federated', { source: string; target: string }>;
+  discovered: BaseEvent<'domain.discovered', DomainWithRelations>;
 }
 
 // =============================================================================
@@ -658,38 +658,26 @@ export interface DomainEvents {
  * ```
  */
 export interface ThingResource extends ThingActions {
-  on: <K extends keyof ThingEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<ThingEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof ThingEvents, TProxy = unknown>(event: K, handler: EventHandler<ThingEvents[K], TProxy>) => () => void;
 }
 
 /**
  * Complete Noun resource with actions and event subscriptions.
  */
 export interface NounResource extends NounActions {
-  on: <K extends keyof NounEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<NounEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof NounEvents, TProxy = unknown>(event: K, handler: EventHandler<NounEvents[K], TProxy>) => () => void;
 }
 
 /**
  * Complete Verb resource with actions and event subscriptions.
  */
 export interface VerbResource extends VerbActions {
-  on: <K extends keyof VerbEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<VerbEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof VerbEvents, TProxy = unknown>(event: K, handler: EventHandler<VerbEvents[K], TProxy>) => () => void;
 }
 
 /**
  * Complete Domain resource with actions and event subscriptions.
  */
 export interface DomainResource extends DomainActions {
-  on: <K extends keyof DomainEvents, TProxy = unknown>(
-    event: K,
-    handler: EventHandler<DomainEvents[K], TProxy>
-  ) => () => void
+  on: <K extends keyof DomainEvents, TProxy = unknown>(event: K, handler: EventHandler<DomainEvents[K], TProxy>) => () => void;
 }

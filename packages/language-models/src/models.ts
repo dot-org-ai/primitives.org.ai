@@ -2,53 +2,53 @@
  * Model listing and resolution
  */
 
-import { createRequire } from 'module'
-import { ALIASES } from './aliases.js'
+import { createRequire } from 'module';
+import { ALIASES } from './aliases.js';
 
-const require = createRequire(import.meta.url)
+const require = createRequire(import.meta.url);
 
 /**
  * Provider endpoint information for direct API access
  */
 export interface ProviderEndpoint {
   /** Provider's API base URL (e.g., https://api.anthropic.com/v1) */
-  baseUrl: string
+  baseUrl: string;
   /** Provider's model ID (e.g., claude-opus-4-5-20251101) */
-  modelId: string
+  modelId: string;
 }
 
 export interface ModelInfo {
-  id: string
-  name: string
-  description?: string
-  context_length: number
+  id: string;
+  name: string;
+  description?: string;
+  context_length: number;
   pricing: {
-    prompt: string
-    completion: string
-  }
+    prompt: string;
+    completion: string;
+  };
   architecture?: {
-    modality: string
-    input_modalities: string[]
-    output_modalities: string[]
-  }
+    modality: string;
+    input_modalities: string[];
+    output_modalities: string[];
+  };
   /** Provider slug (e.g., 'anthropic', 'openai', 'google') */
-  provider?: string
+  provider?: string;
   /** Provider's native model ID for direct API calls */
-  provider_model_id?: string
+  provider_model_id?: string;
   /** Provider endpoint info for direct routing */
-  endpoint?: ProviderEndpoint
+  endpoint?: ProviderEndpoint;
 }
 
 // Load models from JSON
-let modelsCache: ModelInfo[] | null = null
+let modelsCache: ModelInfo[] | null = null;
 
 function loadModels(): ModelInfo[] {
-  if (modelsCache) return modelsCache
+  if (modelsCache) return modelsCache;
   try {
-    modelsCache = require('../data/models.json')
-    return modelsCache!
+    modelsCache = require('../data/models.json');
+    return modelsCache!;
   } catch {
-    return []
+    return [];
   }
 }
 
@@ -56,14 +56,14 @@ function loadModels(): ModelInfo[] {
  * List all available models
  */
 export function list(): ModelInfo[] {
-  return loadModels()
+  return loadModels();
 }
 
 /**
  * Get a model by exact ID
  */
 export function get(id: string): ModelInfo | undefined {
-  return loadModels().find(m => m.id === id)
+  return loadModels().find((m) => m.id === id);
 }
 
 /**
@@ -71,11 +71,8 @@ export function get(id: string): ModelInfo | undefined {
  * Searches in id and name fields
  */
 export function search(query: string): ModelInfo[] {
-  const q = query.toLowerCase()
-  return loadModels().filter(m =>
-    m.id.toLowerCase().includes(q) ||
-    m.name.toLowerCase().includes(q)
-  )
+  const q = query.toLowerCase();
+  return loadModels().filter((m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q));
 }
 
 /**
@@ -93,52 +90,52 @@ export function search(query: string): ModelInfo[] {
  * resolve('llama-70b')      // 'meta-llama/llama-3.3-70b-instruct'
  */
 export function resolve(input: string): string {
-  const normalized = input.toLowerCase().trim()
+  const normalized = input.toLowerCase().trim();
 
   // Check aliases first
   if (ALIASES[normalized]) {
-    return ALIASES[normalized]
+    return ALIASES[normalized];
   }
 
   // Already a full ID with provider prefix
   if (input.includes('/')) {
     // Verify it exists or return as-is
-    const model = get(input)
-    return model?.id || input
+    const model = get(input);
+    return model?.id || input;
   }
 
   // Search for matching model
-  const matches = search(normalized)
-  const firstMatch = matches[0]
+  const matches = search(normalized);
+  const firstMatch = matches[0];
   if (firstMatch) {
-    return firstMatch.id
+    return firstMatch.id;
   }
 
   // Return as-is if nothing found
-  return input
+  return input;
 }
 
 /**
  * Providers that support direct SDK access (not via OpenRouter)
  * These providers have special capabilities like MCP, extended thinking, etc.
  */
-export const DIRECT_PROVIDERS = ['openai', 'anthropic', 'google'] as const
-export type DirectProvider = typeof DIRECT_PROVIDERS[number]
+export const DIRECT_PROVIDERS = ['openai', 'anthropic', 'google'] as const;
+export type DirectProvider = (typeof DIRECT_PROVIDERS)[number];
 
 /**
  * Result of resolving a model with provider routing info
  */
 export interface ResolvedModel {
   /** OpenRouter-style model ID (e.g., 'anthropic/claude-opus-4.5') */
-  id: string
+  id: string;
   /** Provider slug (e.g., 'anthropic', 'openai', 'google') */
-  provider: string
+  provider: string;
   /** Provider's native model ID (e.g., 'claude-opus-4-5-20251101') */
-  providerModelId?: string
+  providerModelId?: string;
   /** Whether this provider supports direct SDK routing */
-  supportsDirectRouting: boolean
+  supportsDirectRouting: boolean;
   /** Full model info if available */
-  model?: ModelInfo
+  model?: ModelInfo;
 }
 
 /**
@@ -155,20 +152,20 @@ export interface ResolvedModel {
  * // }
  */
 export function resolveWithProvider(input: string): ResolvedModel {
-  const id = resolve(input)
-  const model = get(id)
+  const id = resolve(input);
+  const model = get(id);
 
   // Extract provider from ID (e.g., 'anthropic' from 'anthropic/claude-opus-4.5')
-  const slashIndex = id.indexOf('/')
-  const provider = slashIndex > 0 ? id.substring(0, slashIndex) : 'unknown'
+  const slashIndex = id.indexOf('/');
+  const provider = slashIndex > 0 ? id.substring(0, slashIndex) : 'unknown';
 
-  const supportsDirectRouting = (DIRECT_PROVIDERS as readonly string[]).includes(provider)
+  const supportsDirectRouting = (DIRECT_PROVIDERS as readonly string[]).includes(provider);
 
   return {
     id,
     provider,
     providerModelId: model?.provider_model_id,
     supportsDirectRouting,
-    model
-  }
+    model,
+  };
 }

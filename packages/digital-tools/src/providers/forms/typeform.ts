@@ -17,10 +17,10 @@ import type {
   ResponseListOptions,
   PaginatedResult,
   PaginationOptions,
-} from '../types.js'
-import { defineProvider } from '../registry.js'
+} from '../types.js';
+import { defineProvider } from '../registry.js';
 
-const TYPEFORM_API_URL = 'https://api.typeform.com'
+const TYPEFORM_API_URL = 'https://api.typeform.com';
 
 /**
  * Typeform provider info
@@ -34,49 +34,49 @@ export const typeformInfo: ProviderInfo = {
   docsUrl: 'https://developer.typeform.com',
   requiredConfig: ['accessToken'],
   optionalConfig: ['workspaceId'],
-}
+};
 
 /**
  * Create Typeform forms provider
  */
 export function createTypeformProvider(config: ProviderConfig): FormsProvider {
-  let accessToken: string
-  let workspaceId: string | undefined
+  let accessToken: string;
+  let workspaceId: string | undefined;
 
   return {
     info: typeformInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      accessToken = cfg.accessToken as string
-      workspaceId = cfg.workspaceId as string | undefined
+      accessToken = cfg.accessToken as string;
+      workspaceId = cfg.workspaceId as string | undefined;
 
       if (!accessToken) {
-        throw new Error('Typeform access token is required')
+        throw new Error('Typeform access token is required');
       }
     },
 
     async healthCheck(): Promise<ProviderHealth> {
-      const start = Date.now()
+      const start = Date.now();
       try {
         const response = await fetch(`${TYPEFORM_API_URL}/me`, {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
-        })
+        });
 
         return {
           healthy: response.ok,
           latencyMs: Date.now() - start,
           message: response.ok ? 'Connected' : `HTTP ${response.status}`,
           checkedAt: new Date(),
-        }
+        };
       } catch (error) {
         return {
           healthy: false,
           latencyMs: Date.now() - start,
           message: error instanceof Error ? error.message : 'Unknown error',
           checkedAt: new Date(),
-        }
+        };
       }
     },
 
@@ -88,10 +88,10 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
       const body: Record<string, unknown> = {
         title: form.title,
         type: 'form',
-      }
+      };
 
       if (workspaceId) {
-        body.workspace = { href: `${TYPEFORM_API_URL}/workspaces/${workspaceId}` }
+        body.workspace = { href: `${TYPEFORM_API_URL}/workspaces/${workspaceId}` };
       }
 
       // Map fields to Typeform format
@@ -101,71 +101,71 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
             title: field.title,
             ref: `field_${index}`,
             properties: {},
-          }
+          };
 
           // Map field types
           switch (field.type) {
             case 'text':
-              typeformField.type = 'short_text'
-              break
+              typeformField.type = 'short_text';
+              break;
             case 'textarea':
-              typeformField.type = 'long_text'
-              break
+              typeformField.type = 'long_text';
+              break;
             case 'email':
-              typeformField.type = 'email'
-              break
+              typeformField.type = 'email';
+              break;
             case 'number':
-              typeformField.type = 'number'
-              break
+              typeformField.type = 'number';
+              break;
             case 'date':
-              typeformField.type = 'date'
-              break
+              typeformField.type = 'date';
+              break;
             case 'dropdown':
-              typeformField.type = 'dropdown'
+              typeformField.type = 'dropdown';
               if (field.choices) {
                 typeformField.properties = {
                   choices: field.choices.map((choice) => ({ label: choice })),
-                }
+                };
               }
-              break
+              break;
             case 'radio':
-              typeformField.type = 'multiple_choice'
+              typeformField.type = 'multiple_choice';
               if (field.choices) {
                 typeformField.properties = {
                   choices: field.choices.map((choice) => ({ label: choice })),
                   allow_multiple_selection: false,
-                }
+                };
               }
-              break
+              break;
             case 'checkbox':
-              typeformField.type = 'multiple_choice'
+              typeformField.type = 'multiple_choice';
               if (field.choices) {
                 typeformField.properties = {
                   choices: field.choices.map((choice) => ({ label: choice })),
                   allow_multiple_selection: true,
-                }
+                };
               }
-              break
+              break;
             case 'file':
-              typeformField.type = 'file_upload'
-              break
+              typeformField.type = 'file_upload';
+              break;
             default:
-              typeformField.type = 'short_text'
+              typeformField.type = 'short_text';
           }
 
           if (field.description) {
             typeformField.properties = {
               ...(typeof typeformField.properties === 'object' ? typeformField.properties : {}),
               description: field.description,
-            }
+            };
           }
 
           typeformField.validations = {
             required: field.required || false,
-          }
+          };
 
-          return typeformField
-        })
+          return typeformField;
+        });
       }
 
       // Add settings
@@ -173,7 +173,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
         body.settings = {
           is_public: form.settings.isPublic !== undefined ? form.settings.isPublic : true,
           show_progress_bar: form.settings.showProgressBar || false,
-        }
+        };
 
         if (form.settings.confirmationMessage) {
           body.thankyou_screens = [
@@ -184,7 +184,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
                 share_icons: false,
               },
             },
-          ]
+          ];
         }
 
         if (form.settings.redirectUrl) {
@@ -198,7 +198,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
                 redirect_url: form.settings.redirectUrl,
               },
             },
-          ]
+          ];
         }
       }
 
@@ -210,21 +210,17 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
             Authorization: `Bearer ${accessToken}`,
           },
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to create form: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to create form: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const data = await response.json()
-        return transformTypeformToFormData(data)
+        const data = await response.json();
+        return transformTypeformToFormData(data);
       } catch (error) {
-        throw new Error(
-          `Failed to create form: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to create form: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -234,30 +230,28 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
-        })
+        });
 
         if (response.status === 404) {
-          return null
+          return null;
         }
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = await response.json()
-        return transformTypeformToFormData(data)
+        const data = await response.json();
+        return transformTypeformToFormData(data);
       } catch (error) {
-        throw new Error(
-          `Failed to get form: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to get form: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
     async updateForm(formId: string, updates: Partial<CreateFormOptions>): Promise<FormData> {
-      const body: Record<string, unknown> = {}
+      const body: Record<string, unknown> = {};
 
       if (updates.title) {
-        body.title = updates.title
+        body.title = updates.title;
       }
 
       if (updates.fields) {
@@ -266,71 +260,71 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
             title: field.title,
             ref: `field_${index}`,
             properties: {},
-          }
+          };
 
           // Map field types (same as createForm)
           switch (field.type) {
             case 'text':
-              typeformField.type = 'short_text'
-              break
+              typeformField.type = 'short_text';
+              break;
             case 'textarea':
-              typeformField.type = 'long_text'
-              break
+              typeformField.type = 'long_text';
+              break;
             case 'email':
-              typeformField.type = 'email'
-              break
+              typeformField.type = 'email';
+              break;
             case 'number':
-              typeformField.type = 'number'
-              break
+              typeformField.type = 'number';
+              break;
             case 'date':
-              typeformField.type = 'date'
-              break
+              typeformField.type = 'date';
+              break;
             case 'dropdown':
-              typeformField.type = 'dropdown'
+              typeformField.type = 'dropdown';
               if (field.choices) {
                 typeformField.properties = {
                   choices: field.choices.map((choice) => ({ label: choice })),
-                }
+                };
               }
-              break
+              break;
             case 'radio':
-              typeformField.type = 'multiple_choice'
+              typeformField.type = 'multiple_choice';
               if (field.choices) {
                 typeformField.properties = {
                   choices: field.choices.map((choice) => ({ label: choice })),
                   allow_multiple_selection: false,
-                }
+                };
               }
-              break
+              break;
             case 'checkbox':
-              typeformField.type = 'multiple_choice'
+              typeformField.type = 'multiple_choice';
               if (field.choices) {
                 typeformField.properties = {
                   choices: field.choices.map((choice) => ({ label: choice })),
                   allow_multiple_selection: true,
-                }
+                };
               }
-              break
+              break;
             case 'file':
-              typeformField.type = 'file_upload'
-              break
+              typeformField.type = 'file_upload';
+              break;
             default:
-              typeformField.type = 'short_text'
+              typeformField.type = 'short_text';
           }
 
           if (field.description) {
             typeformField.properties = {
               ...(typeof typeformField.properties === 'object' ? typeformField.properties : {}),
               description: field.description,
-            }
+            };
           }
 
           typeformField.validations = {
             required: field.required || false,
-          }
+          };
 
-          return typeformField
-        })
+          return typeformField;
+        });
       }
 
       if (updates.settings) {
@@ -341,7 +335,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           ...(updates.settings.showProgressBar !== undefined && {
             show_progress_bar: updates.settings.showProgressBar,
           }),
-        }
+        };
       }
 
       try {
@@ -352,21 +346,17 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
             Authorization: `Bearer ${accessToken}`,
           },
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const errorData = await response.json().catch(() => ({}))
-          throw new Error(
-            `Failed to update form: ${(errorData as any)?.message || response.statusText}`
-          )
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(`Failed to update form: ${(errorData as any)?.message || response.statusText}`);
         }
 
-        const data = await response.json()
-        return transformTypeformToFormData(data)
+        const data = await response.json();
+        return transformTypeformToFormData(data);
       } catch (error) {
-        throw new Error(
-          `Failed to update form: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to update form: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -377,26 +367,24 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
-        })
+        });
 
-        return response.ok || response.status === 204
+        return response.ok || response.status === 204;
       } catch (error) {
-        throw new Error(
-          `Failed to delete form: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to delete form: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
     async listForms(options?: PaginationOptions): Promise<PaginatedResult<FormData>> {
-      const params = new URLSearchParams()
-      const pageSize = options?.limit || 10
-      const page = options?.offset ? Math.floor(options.offset / pageSize) + 1 : 1
+      const params = new URLSearchParams();
+      const pageSize = options?.limit || 10;
+      const page = options?.offset ? Math.floor(options.offset / pageSize) + 1 : 1;
 
-      params.set('page_size', pageSize.toString())
-      params.set('page', page.toString())
+      params.set('page_size', pageSize.toString());
+      params.set('page', page.toString());
 
       if (workspaceId) {
-        params.set('workspace_id', workspaceId)
+        params.set('workspace_id', workspaceId);
       }
 
       try {
@@ -404,51 +392,46 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
-        })
+        });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        const items = (data.items || []).map(transformTypeformToFormData)
+        const data = (await response.json()) as any;
+        const items = (data.items || []).map(transformTypeformToFormData);
 
         return {
           items,
           total: data.total_items,
           hasMore: data.page_count > page,
           nextCursor: data.page_count > page ? ((page + 1) * pageSize).toString() : undefined,
-        }
+        };
       } catch (error) {
-        throw new Error(
-          `Failed to list forms: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to list forms: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
-    async getResponses(
-      formId: string,
-      options?: ResponseListOptions
-    ): Promise<PaginatedResult<FormResponseData>> {
-      const params = new URLSearchParams()
-      const pageSize = options?.limit || 25
+    async getResponses(formId: string, options?: ResponseListOptions): Promise<PaginatedResult<FormResponseData>> {
+      const params = new URLSearchParams();
+      const pageSize = options?.limit || 25;
 
-      params.set('page_size', pageSize.toString())
+      params.set('page_size', pageSize.toString());
 
       if (options?.since) {
-        params.set('since', options.since.toISOString())
+        params.set('since', options.since.toISOString());
       }
 
       if (options?.until) {
-        params.set('until', options.until.toISOString())
+        params.set('until', options.until.toISOString());
       }
 
       if (options?.completed !== undefined) {
-        params.set('completed', options.completed.toString())
+        params.set('completed', options.completed.toString());
       }
 
       if (options?.cursor) {
-        params.set('before', options.cursor)
+        params.set('before', options.cursor);
       }
 
       try {
@@ -456,27 +439,23 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
-        })
+        });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        const items = (data.items || []).map((item: any) =>
-          transformTypeformResponseToFormResponseData(formId, item)
-        )
+        const data = (await response.json()) as any;
+        const items = (data.items || []).map((item: any) => transformTypeformResponseToFormResponseData(formId, item));
 
         return {
           items,
           total: data.total_items,
           hasMore: !!data.next_cursor,
           nextCursor: data.next_cursor,
-        }
+        };
       } catch (error) {
-        throw new Error(
-          `Failed to get responses: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to get responses: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -486,27 +465,25 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           headers: {
             Authorization: `Bearer ${accessToken}`,
           },
-        })
+        });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        const item = data.items?.find((r: any) => r.response_id === responseId)
+        const data = (await response.json()) as any;
+        const item = data.items?.find((r: any) => r.response_id === responseId);
 
         if (!item) {
-          return null
+          return null;
         }
 
-        return transformTypeformResponseToFormResponseData(formId, item)
+        return transformTypeformResponseToFormResponseData(formId, item);
       } catch (error) {
-        throw new Error(
-          `Failed to get response: ${error instanceof Error ? error.message : 'Unknown error'}`
-        )
+        throw new Error(`Failed to get response: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
-  }
+  };
 }
 
 /**
@@ -515,34 +492,34 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
 function transformTypeformToFormData(data: any): FormData {
   // Map Typeform fields back to our format
   const fields = (data.fields || []).map((field: any) => {
-    let type: any = 'text'
+    let type: any = 'text';
 
     // Map Typeform types back to our types
     switch (field.type) {
       case 'short_text':
-        type = 'text'
-        break
+        type = 'text';
+        break;
       case 'long_text':
-        type = 'textarea'
-        break
+        type = 'textarea';
+        break;
       case 'email':
-        type = 'email'
-        break
+        type = 'email';
+        break;
       case 'number':
-        type = 'number'
-        break
+        type = 'number';
+        break;
       case 'date':
-        type = 'date'
-        break
+        type = 'date';
+        break;
       case 'dropdown':
-        type = 'dropdown'
-        break
+        type = 'dropdown';
+        break;
       case 'multiple_choice':
-        type = field.properties?.allow_multiple_selection ? 'checkbox' : 'radio'
-        break
+        type = field.properties?.allow_multiple_selection ? 'checkbox' : 'radio';
+        break;
       case 'file_upload':
-        type = 'file'
-        break
+        type = 'file';
+        break;
     }
 
     return {
@@ -551,8 +528,8 @@ function transformTypeformToFormData(data: any): FormData {
       description: field.properties?.description,
       required: field.validations?.required || false,
       choices: field.properties?.choices?.map((c: any) => c.label),
-    }
-  })
+    };
+  });
 
   return {
     id: data.id,
@@ -563,7 +540,7 @@ function transformTypeformToFormData(data: any): FormData {
     url: data._links?.display || `https://form.typeform.com/to/${data.id}`,
     createdAt: new Date(data.created_at),
     updatedAt: new Date(data.last_updated_at || data.created_at),
-  }
+  };
 }
 
 /**
@@ -573,7 +550,7 @@ function transformTypeformResponseToFormResponseData(formId: string, data: any):
   const answers = (data.answers || []).map((answer: any) => ({
     fieldId: answer.field.ref || answer.field.id,
     value: answer[answer.type] || answer.text || answer.choice || answer.choices,
-  }))
+  }));
 
   return {
     id: data.response_id || data.token,
@@ -587,12 +564,10 @@ function transformTypeformResponseToFormResponseData(formId: string, data: any):
           referer: data.metadata.referer,
         }
       : undefined,
-  }
+  };
 }
 
 /**
  * Typeform provider definition
  */
-export const typeformProvider = defineProvider(typeformInfo, async (config) =>
-  createTypeformProvider(config)
-)
+export const typeformProvider = defineProvider(typeformInfo, async (config) => createTypeformProvider(config));

@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Customer
@@ -258,7 +258,7 @@ export const Customer: Noun = {
     'merged',
     'archived',
   ],
-}
+};
 
 // =============================================================================
 // Account
@@ -423,28 +423,10 @@ export const Account: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'merge',
-    'assignOwner',
-    'updateTier',
-    'addContact',
-    'removeContact',
-    'archive',
-  ],
+  actions: ['create', 'update', 'merge', 'assignOwner', 'updateTier', 'addContact', 'removeContact', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'merged',
-    'ownerAssigned',
-    'tierUpdated',
-    'contactAdded',
-    'contactRemoved',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'merged', 'ownerAssigned', 'tierUpdated', 'contactAdded', 'contactRemoved', 'archived'],
+};
 
 // =============================================================================
 // Contact
@@ -595,28 +577,10 @@ export const Contact: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'merge',
-    'assignOwner',
-    'optIn',
-    'optOut',
-    'markBounced',
-    'archive',
-  ],
+  actions: ['create', 'update', 'merge', 'assignOwner', 'optIn', 'optOut', 'markBounced', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'merged',
-    'ownerAssigned',
-    'optedIn',
-    'optedOut',
-    'bounced',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'merged', 'ownerAssigned', 'optedIn', 'optedOut', 'bounced', 'archived'],
+};
 
 // =============================================================================
 // Segment
@@ -736,24 +700,10 @@ export const Segment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'refresh',
-    'addCustomer',
-    'removeCustomer',
-    'archive',
-  ],
+  actions: ['create', 'update', 'refresh', 'addCustomer', 'removeCustomer', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'refreshed',
-    'customerAdded',
-    'customerRemoved',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'refreshed', 'customerAdded', 'customerRemoved', 'archived'],
+};
 
 // =============================================================================
 // Persona
@@ -911,20 +861,10 @@ export const Persona: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'validate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'validate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'validated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'validated', 'archived'],
+};
 
 // =============================================================================
 // Interaction
@@ -1039,18 +979,10 @@ export const Interaction: Noun = {
     },
   },
 
-  actions: [
-    'log',
-    'update',
-    'delete',
-  ],
+  actions: ['log', 'update', 'delete'],
 
-  events: [
-    'logged',
-    'updated',
-    'deleted',
-  ],
-}
+  events: ['logged', 'updated', 'deleted'],
+};
 
 // =============================================================================
 // Exports
@@ -1063,10 +995,10 @@ export const CustomerEntities = {
   Segment,
   Persona,
   Interaction,
-}
+};
 
 export const CustomerCategories = {
   customers: ['Customer', 'Account', 'Contact'],
   segmentation: ['Segment', 'Persona'],
   engagement: ['Interaction'],
-} as const
+} as const;

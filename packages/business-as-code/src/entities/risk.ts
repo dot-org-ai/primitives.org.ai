@@ -1,4 +1,4 @@
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 /**
  * Risk Management Entities
@@ -12,9 +12,21 @@ export const Risk: Noun = {
   properties: {
     name: { type: 'string', description: 'Risk name' },
     description: { type: 'string', description: 'Risk description' },
-    type: { type: 'string', description: 'Type of risk', examples: ['strategic', 'operational', 'financial', 'compliance', 'reputational', 'security', 'technology', 'market', 'legal', 'environmental'] },
-    category: { type: 'string', description: 'Risk category', examples: ['cyber', 'data', 'vendor', 'regulatory', 'fraud', 'business-continuity', 'project', 'HR', 'supply-chain'] },
-    status: { type: 'string', description: 'Risk status', examples: ['identified', 'assessed', 'mitigating', 'accepted', 'transferred', 'avoided', 'closed', 'realized'] },
+    type: {
+      type: 'string',
+      description: 'Type of risk',
+      examples: ['strategic', 'operational', 'financial', 'compliance', 'reputational', 'security', 'technology', 'market', 'legal', 'environmental'],
+    },
+    category: {
+      type: 'string',
+      description: 'Risk category',
+      examples: ['cyber', 'data', 'vendor', 'regulatory', 'fraud', 'business-continuity', 'project', 'HR', 'supply-chain'],
+    },
+    status: {
+      type: 'string',
+      description: 'Risk status',
+      examples: ['identified', 'assessed', 'mitigating', 'accepted', 'transferred', 'avoided', 'closed', 'realized'],
+    },
     source: { type: 'string', description: 'Risk source', examples: ['internal', 'external', 'third-party', 'regulatory', 'market', 'technology'] },
     likelihood: { type: 'string', description: 'Probability of occurrence', examples: ['rare', 'unlikely', 'possible', 'likely', 'almost-certain'] },
     likelihoodScore: { type: 'number', description: 'Likelihood score (1-5)' },
@@ -27,7 +39,11 @@ export const Risk: Noun = {
     riskAppetite: { type: 'string', description: 'Risk appetite threshold', examples: ['averse', 'minimal', 'cautious', 'open', 'hungry'] },
     treatment: { type: 'string', description: 'Risk treatment strategy', examples: ['accept', 'mitigate', 'transfer', 'avoid', 'escalate'] },
     financialImpact: { type: 'number', description: 'Estimated financial impact' },
-    impactAreas: { type: 'string[]', description: 'Areas of impact', examples: ['revenue', 'reputation', 'operations', 'compliance', 'safety', 'legal'] },
+    impactAreas: {
+      type: 'string[]',
+      description: 'Areas of impact',
+      examples: ['revenue', 'reputation', 'operations', 'compliance', 'safety', 'legal'],
+    },
     affectedAssets: { type: 'string[]', description: 'Affected assets or systems' },
     affectedProcesses: { type: 'string[]', description: 'Affected business processes' },
     triggers: { type: 'string[]', description: 'Risk triggers or indicators' },
@@ -54,8 +70,21 @@ export const Risk: Noun = {
     relatedRisks: { type: 'risk[]', description: 'Related risks', backref: 'relatedRisks' },
   },
   actions: ['create', 'update', 'assess', 'escalate', 'accept', 'mitigate', 'transfer', 'avoid', 'review', 'close', 'reopen', 'monitor'],
-  events: ['created', 'updated', 'assessed', 'escalated', 'accepted', 'mitigated', 'transferred', 'avoided', 'reviewed', 'closed', 'reopened', 'monitored'],
-}
+  events: [
+    'created',
+    'updated',
+    'assessed',
+    'escalated',
+    'accepted',
+    'mitigated',
+    'transferred',
+    'avoided',
+    'reviewed',
+    'closed',
+    'reopened',
+    'monitored',
+  ],
+};
 
 export const Mitigation: Noun = {
   singular: 'mitigation',
@@ -65,7 +94,11 @@ export const Mitigation: Noun = {
     name: { type: 'string', description: 'Mitigation name' },
     description: { type: 'string', description: 'Mitigation description' },
     type: { type: 'string', description: 'Type of mitigation', examples: ['preventive', 'detective', 'corrective', 'compensating', 'deterrent'] },
-    status: { type: 'string', description: 'Mitigation status', examples: ['planned', 'in-progress', 'implemented', 'verified', 'failed', 'deferred', 'cancelled'] },
+    status: {
+      type: 'string',
+      description: 'Mitigation status',
+      examples: ['planned', 'in-progress', 'implemented', 'verified', 'failed', 'deferred', 'cancelled'],
+    },
     priority: { type: 'string', description: 'Mitigation priority', examples: ['critical', 'high', 'medium', 'low'] },
     strategy: { type: 'string', description: 'Mitigation strategy', examples: ['reduce-likelihood', 'reduce-impact', 'both', 'transfer', 'avoid'] },
     actions: { type: 'string[]', description: 'Specific actions required' },
@@ -81,7 +114,11 @@ export const Mitigation: Noun = {
     actualEndDate: { type: 'date', description: 'Actual end date', optional: true },
     verificationDate: { type: 'date', description: 'Verification date', optional: true },
     verificationMethod: { type: 'string', description: 'How effectiveness will be verified' },
-    effectiveness: { type: 'string', description: 'Effectiveness rating', examples: ['highly-effective', 'effective', 'partially-effective', 'ineffective'] },
+    effectiveness: {
+      type: 'string',
+      description: 'Effectiveness rating',
+      examples: ['highly-effective', 'effective', 'partially-effective', 'ineffective'],
+    },
     resources: { type: 'string[]', description: 'Required resources' },
     dependencies: { type: 'string[]', description: 'Dependencies' },
     blockers: { type: 'string[]', description: 'Current blockers' },
@@ -97,7 +134,7 @@ export const Mitigation: Noun = {
   },
   actions: ['create', 'update', 'plan', 'start', 'implement', 'verify', 'complete', 'fail', 'defer', 'cancel'],
   events: ['created', 'updated', 'planned', 'started', 'implemented', 'verified', 'completed', 'failed', 'deferred', 'cancelled'],
-}
+};
 
 export const Incident: Noun = {
   singular: 'incident',
@@ -106,9 +143,21 @@ export const Incident: Noun = {
   properties: {
     name: { type: 'string', description: 'Incident name or title' },
     description: { type: 'string', description: 'Incident description' },
-    type: { type: 'string', description: 'Type of incident', examples: ['security', 'data-breach', 'system-outage', 'operational', 'compliance', 'safety', 'fraud', 'natural-disaster', 'vendor'] },
-    category: { type: 'string', description: 'Incident category', examples: ['cyber-attack', 'data-loss', 'service-disruption', 'physical', 'human-error', 'third-party', 'regulatory'] },
-    status: { type: 'string', description: 'Incident status', examples: ['detected', 'confirmed', 'investigating', 'contained', 'eradicating', 'recovering', 'resolved', 'closed', 'post-mortem'] },
+    type: {
+      type: 'string',
+      description: 'Type of incident',
+      examples: ['security', 'data-breach', 'system-outage', 'operational', 'compliance', 'safety', 'fraud', 'natural-disaster', 'vendor'],
+    },
+    category: {
+      type: 'string',
+      description: 'Incident category',
+      examples: ['cyber-attack', 'data-loss', 'service-disruption', 'physical', 'human-error', 'third-party', 'regulatory'],
+    },
+    status: {
+      type: 'string',
+      description: 'Incident status',
+      examples: ['detected', 'confirmed', 'investigating', 'contained', 'eradicating', 'recovering', 'resolved', 'closed', 'post-mortem'],
+    },
     severity: { type: 'string', description: 'Incident severity', examples: ['critical', 'high', 'medium', 'low', 'informational'] },
     priority: { type: 'string', description: 'Response priority', examples: ['P1', 'P2', 'P3', 'P4'] },
     impact: { type: 'string', description: 'Impact assessment', examples: ['critical', 'significant', 'moderate', 'minor', 'none'] },
@@ -123,7 +172,11 @@ export const Incident: Noun = {
     recordsAffected: { type: 'number', description: 'Number of records affected', optional: true },
     financialImpact: { type: 'number', description: 'Financial impact' },
     reputationalImpact: { type: 'string', description: 'Reputational impact assessment', optional: true },
-    detectionMethod: { type: 'string', description: 'How incident was detected', examples: ['monitoring', 'alert', 'user-report', 'audit', 'third-party', 'automated'] },
+    detectionMethod: {
+      type: 'string',
+      description: 'How incident was detected',
+      examples: ['monitoring', 'alert', 'user-report', 'audit', 'third-party', 'automated'],
+    },
     detectedAt: { type: 'date', description: 'When incident was detected' },
     reportedAt: { type: 'date', description: 'When incident was reported' },
     confirmedAt: { type: 'date', description: 'When incident was confirmed' },
@@ -153,9 +206,39 @@ export const Incident: Noun = {
     tasks: { type: 'task[]', description: 'Response tasks', backref: 'incident' },
     relatedIncidents: { type: 'incident[]', description: 'Related incidents', backref: 'relatedIncidents' },
   },
-  actions: ['create', 'update', 'detect', 'confirm', 'escalate', 'investigate', 'contain', 'eradicate', 'recover', 'resolve', 'close', 'reopen', 'notify', 'postMortem'],
-  events: ['created', 'updated', 'detected', 'confirmed', 'escalated', 'investigated', 'contained', 'eradicated', 'recovered', 'resolved', 'closed', 'reopened', 'notified', 'postMortemCompleted'],
-}
+  actions: [
+    'create',
+    'update',
+    'detect',
+    'confirm',
+    'escalate',
+    'investigate',
+    'contain',
+    'eradicate',
+    'recover',
+    'resolve',
+    'close',
+    'reopen',
+    'notify',
+    'postMortem',
+  ],
+  events: [
+    'created',
+    'updated',
+    'detected',
+    'confirmed',
+    'escalated',
+    'investigated',
+    'contained',
+    'eradicated',
+    'recovered',
+    'resolved',
+    'closed',
+    'reopened',
+    'notified',
+    'postMortemCompleted',
+  ],
+};
 
 export const Control: Noun = {
   singular: 'control',
@@ -164,16 +247,28 @@ export const Control: Noun = {
   properties: {
     name: { type: 'string', description: 'Control name' },
     description: { type: 'string', description: 'Control description' },
-    type: { type: 'string', description: 'Type of control', examples: ['preventive', 'detective', 'corrective', 'compensating', 'deterrent', 'directive'] },
+    type: {
+      type: 'string',
+      description: 'Type of control',
+      examples: ['preventive', 'detective', 'corrective', 'compensating', 'deterrent', 'directive'],
+    },
     category: { type: 'string', description: 'Control category', examples: ['technical', 'administrative', 'physical', 'operational', 'managerial'] },
     status: { type: 'string', description: 'Control status', examples: ['planned', 'implementing', 'operational', 'ineffective', 'deprecated'] },
     controlId: { type: 'string', description: 'Control identifier (e.g., AC-1, ISO-A.5.1)' },
     framework: { type: 'string', description: 'Control framework', examples: ['NIST', 'ISO27001', 'SOC2', 'CIS', 'COBIT', 'custom'] },
     objective: { type: 'string', description: 'Control objective' },
     implementation: { type: 'string', description: 'Implementation details' },
-    frequency: { type: 'string', description: 'Control frequency', examples: ['continuous', 'daily', 'weekly', 'monthly', 'quarterly', 'annual', 'on-demand'] },
+    frequency: {
+      type: 'string',
+      description: 'Control frequency',
+      examples: ['continuous', 'daily', 'weekly', 'monthly', 'quarterly', 'annual', 'on-demand'],
+    },
     automationLevel: { type: 'string', description: 'Automation level', examples: ['manual', 'semi-automated', 'automated'] },
-    effectiveness: { type: 'string', description: 'Effectiveness rating', examples: ['highly-effective', 'effective', 'partially-effective', 'ineffective', 'not-tested'] },
+    effectiveness: {
+      type: 'string',
+      description: 'Effectiveness rating',
+      examples: ['highly-effective', 'effective', 'partially-effective', 'ineffective', 'not-tested'],
+    },
     maturity: { type: 'string', description: 'Maturity level', examples: ['initial', 'developing', 'defined', 'managed', 'optimized'] },
     testingMethod: { type: 'string', description: 'Testing method' },
     lastTestDate: { type: 'date', description: 'Last test date' },
@@ -198,7 +293,7 @@ export const Control: Noun = {
   },
   actions: ['create', 'update', 'implement', 'test', 'review', 'deprecate', 'remediate', 'evidence'],
   events: ['created', 'updated', 'implemented', 'tested', 'reviewed', 'deprecated', 'remediated', 'evidenced'],
-}
+};
 
 export const Assessment: Noun = {
   singular: 'assessment',
@@ -206,7 +301,11 @@ export const Assessment: Noun = {
   description: 'A risk or compliance assessment',
   properties: {
     name: { type: 'string', description: 'Assessment name' },
-    type: { type: 'string', description: 'Type of assessment', examples: ['risk', 'security', 'compliance', 'vendor', 'impact', 'vulnerability', 'audit', 'privacy'] },
+    type: {
+      type: 'string',
+      description: 'Type of assessment',
+      examples: ['risk', 'security', 'compliance', 'vendor', 'impact', 'vulnerability', 'audit', 'privacy'],
+    },
     status: { type: 'string', description: 'Assessment status', examples: ['planned', 'in-progress', 'review', 'completed', 'cancelled'] },
     scope: { type: 'string', description: 'Assessment scope' },
     methodology: { type: 'string', description: 'Assessment methodology' },
@@ -245,7 +344,7 @@ export const Assessment: Noun = {
   },
   actions: ['create', 'update', 'schedule', 'start', 'conduct', 'review', 'complete', 'cancel', 'report', 'followUp'],
   events: ['created', 'updated', 'scheduled', 'started', 'conducted', 'reviewed', 'completed', 'cancelled', 'reported', 'followedUp'],
-}
+};
 
 export const Issue: Noun = {
   singular: 'issue',
@@ -254,8 +353,16 @@ export const Issue: Noun = {
   properties: {
     name: { type: 'string', description: 'Issue name' },
     description: { type: 'string', description: 'Issue description' },
-    type: { type: 'string', description: 'Type of issue', examples: ['operational', 'technical', 'process', 'compliance', 'vendor', 'customer', 'quality', 'resource'] },
-    status: { type: 'string', description: 'Issue status', examples: ['open', 'investigating', 'in-progress', 'blocked', 'resolved', 'closed', 'reopened'] },
+    type: {
+      type: 'string',
+      description: 'Type of issue',
+      examples: ['operational', 'technical', 'process', 'compliance', 'vendor', 'customer', 'quality', 'resource'],
+    },
+    status: {
+      type: 'string',
+      description: 'Issue status',
+      examples: ['open', 'investigating', 'in-progress', 'blocked', 'resolved', 'closed', 'reopened'],
+    },
     severity: { type: 'string', description: 'Issue severity', examples: ['critical', 'high', 'medium', 'low'] },
     priority: { type: 'string', description: 'Issue priority', examples: ['urgent', 'high', 'medium', 'low'] },
     impact: { type: 'string', description: 'Business impact' },
@@ -287,7 +394,7 @@ export const Issue: Noun = {
   },
   actions: ['create', 'update', 'investigate', 'escalate', 'assign', 'resolve', 'close', 'reopen', 'workaround'],
   events: ['created', 'updated', 'investigated', 'escalated', 'assigned', 'resolved', 'closed', 'reopened', 'workaroundApplied'],
-}
+};
 
 // Export all risk entities
 export const RiskEntities = {
@@ -297,6 +404,6 @@ export const RiskEntities = {
   Control,
   Assessment,
   Issue,
-}
+};
 
-export default RiskEntities
+export default RiskEntities;

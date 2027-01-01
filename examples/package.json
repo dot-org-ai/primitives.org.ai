@@ -45,6 +45,14 @@
   },
   "dependencies": {},
   "devDependencies": {},
-  "keywords": ["examples", "saas", "api", "marketplace", "directory", "startup", "vc"],
+  "keywords": [
+    "examples",
+    "saas",
+    "api",
+    "marketplace",
+    "directory",
+    "startup",
+    "vc"
+  ],
   "license": "MIT"
 }

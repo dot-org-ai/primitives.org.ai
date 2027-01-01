@@ -11,16 +11,7 @@
  * @module equity
  */
 
-import type {
-  Input,
-  Output,
-  Action,
-  BaseEvent,
-  EventHandler,
-  CRUDResource,
-  ListParams,
-  PaginatedResult,
-} from '@/core/rpc'
+import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc';
 
 // =============================================================================
 // Investor - Venture Capital, Angel, and Individual Investors
@@ -29,40 +20,17 @@ import type {
 /**
  * Investor type classification.
  */
-export type InvestorType =
-  | 'individual'
-  | 'angel'
-  | 'vc'
-  | 'corporate_vc'
-  | 'family_office'
-  | 'fund'
-  | 'accelerator'
-  | 'institutional'
-  | 'strategic'
+export type InvestorType = 'individual' | 'angel' | 'vc' | 'corporate_vc' | 'family_office' | 'fund' | 'accelerator' | 'institutional' | 'strategic';
 
 /**
  * Investor relationship status.
  */
-export type InvestorRelationship =
-  | 'cold'
-  | 'warm_intro'
-  | 'in_conversations'
-  | 'term_sheet'
-  | 'committed'
-  | 'invested'
-  | 'passed'
+export type InvestorRelationship = 'cold' | 'warm_intro' | 'in_conversations' | 'term_sheet' | 'committed' | 'invested' | 'passed';
 
 /**
  * Investor stage focus.
  */
-export type InvestorStage =
-  | 'pre_seed'
-  | 'seed'
-  | 'series_a'
-  | 'series_b'
-  | 'series_c'
-  | 'growth'
-  | 'late_stage'
+export type InvestorStage = 'pre_seed' | 'seed' | 'series_a' | 'series_b' | 'series_c' | 'growth' | 'late_stage';
 
 /**
  * Investor representing a potential or actual investor in the company.
@@ -92,87 +60,87 @@ export type InvestorStage =
  */
 export interface Investor {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Investor or firm name */
-  name: string
+  name: string;
 
   /** Investor type */
-  type: InvestorType
+  type: InvestorType;
 
   /** Firm name (if applicable) */
-  firmName?: string
+  firmName?: string;
 
   /** Primary contact name */
-  contactName?: string
+  contactName?: string;
 
   /** Contact title */
-  contactTitle?: string
+  contactTitle?: string;
 
   /** Contact email */
-  email?: string
+  email?: string;
 
   /** Contact phone */
-  phone?: string
+  phone?: string;
 
   /** Website */
-  website?: string
+  website?: string;
 
   /** LinkedIn profile */
-  linkedIn?: string
+  linkedIn?: string;
 
   /** Investment focus areas/sectors */
-  focus: string[]
+  focus: string[];
 
   /** Check size range */
   checkSize?: {
-    min: number
-    max: number
-    currency: string
-  }
+    min: number;
+    max: number;
+    currency: string;
+  };
 
   /** Investment stages */
-  stages: InvestorStage[]
+  stages: InvestorStage[];
 
   /** Geographic focus */
-  geography?: string[]
+  geography?: string[];
 
   /** Portfolio companies (references) */
-  portfolio?: string[]
+  portfolio?: string[];
 
   /** Relationship status */
-  relationship: InvestorRelationship
+  relationship: InvestorRelationship;
 
   /** Source of introduction */
-  introSource?: string
+  introSource?: string;
 
   /** Last contact date */
-  lastContactDate?: Date
+  lastContactDate?: Date;
 
   /** Next follow-up date */
-  nextFollowUpDate?: Date
+  nextFollowUpDate?: Date;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Tags for categorization */
-  tags?: string[]
+  tags?: string[];
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type InvestorInput = Input<Investor>
-export type InvestorOutput = Output<Investor>
+export type InvestorInput = Input<Investor>;
+export type InvestorOutput = Output<Investor>;
 
 // =============================================================================
 // Shareholder - Equity Ownership Record
@@ -181,20 +149,12 @@ export type InvestorOutput = Output<Investor>
 /**
  * Shareholder type classification.
  */
-export type ShareholderType =
-  | 'founder'
-  | 'co_founder'
-  | 'employee'
-  | 'advisor'
-  | 'investor'
-  | 'board_member'
-  | 'consultant'
-  | 'other'
+export type ShareholderType = 'founder' | 'co_founder' | 'employee' | 'advisor' | 'investor' | 'board_member' | 'consultant' | 'other';
 
 /**
  * Shareholder status.
  */
-export type ShareholderStatus = 'active' | 'departed' | 'inactive'
+export type ShareholderStatus = 'active' | 'departed' | 'inactive';
 
 /**
  * Shareholder representing an equity holder in the company.
@@ -222,86 +182,86 @@ export type ShareholderStatus = 'active' | 'departed' | 'inactive'
  */
 export interface Shareholder {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Shareholder name */
-  name: string
+  name: string;
 
   /** Shareholder type */
-  type: ShareholderType
+  type: ShareholderType;
 
   /** Email address */
-  email?: string
+  email?: string;
 
   /** Phone number */
-  phone?: string
+  phone?: string;
 
   /** Address */
   address?: {
-    street: string
-    city: string
-    state?: string
-    postalCode: string
-    country: string
-  }
+    street: string;
+    city: string;
+    state?: string;
+    postalCode: string;
+    country: string;
+  };
 
   /** Tax ID (EIN, SSN, etc.) */
-  taxId?: string
+  taxId?: string;
 
   /** Status */
-  status: ShareholderStatus
+  status: ShareholderStatus;
 
   /** Date joined */
-  joinedDate: Date
+  joinedDate: Date;
 
   /** Departure date (if applicable) */
-  departedDate?: Date
+  departedDate?: Date;
 
   /** Whether shareholder has signatory rights */
-  signatoryRights: boolean
+  signatoryRights: boolean;
 
   /** Whether shareholder has information rights */
-  informationRights: boolean
+  informationRights: boolean;
 
   /** Whether shareholder has pro-rata rights */
-  proRataRights: boolean
+  proRataRights: boolean;
 
   /** Whether shareholder has drag-along rights */
-  dragAlongRights?: boolean
+  dragAlongRights?: boolean;
 
   /** Whether shareholder has tag-along rights */
-  tagAlongRights?: boolean
+  tagAlongRights?: boolean;
 
   /** Board seat (if applicable) */
-  boardSeat?: boolean
+  boardSeat?: boolean;
 
   /** Related investor ID */
-  investorId?: string
+  investorId?: string;
 
   /** Related employee ID */
-  employeeId?: string
+  employeeId?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ShareholderInput = Input<Shareholder>
-export type ShareholderOutput = Output<Shareholder>
+export type ShareholderInput = Input<Shareholder>;
+export type ShareholderOutput = Output<Shareholder>;
 
 // =============================================================================
 // ShareClass - Types of Equity
@@ -310,20 +270,17 @@ export type ShareholderOutput = Output<Shareholder>
 /**
  * Share class type.
  */
-export type ShareClassType = 'common' | 'preferred'
+export type ShareClassType = 'common' | 'preferred';
 
 /**
  * Anti-dilution protection type.
  */
-export type AntiDilutionType = 'none' | 'weighted_average' | 'full_ratchet'
+export type AntiDilutionType = 'none' | 'weighted_average' | 'full_ratchet';
 
 /**
  * Liquidation preference type.
  */
-export type LiquidationPreferenceType =
-  | 'non_participating'
-  | 'participating'
-  | 'capped_participating'
+export type LiquidationPreferenceType = 'non_participating' | 'participating' | 'capped_participating';
 
 /**
  * ShareClass defining a type of stock in the company.
@@ -359,99 +316,99 @@ export type LiquidationPreferenceType =
  */
 export interface ShareClass {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Class name (e.g., 'Common', 'Series A Preferred') */
-  name: string
+  name: string;
 
   /** Class type */
-  type: ShareClassType
+  type: ShareClassType;
 
   /** Series designation (for preferred stock) */
-  series?: string
+  series?: string;
 
   /** Total authorized shares */
-  authorizedShares: number
+  authorizedShares: number;
 
   /** Currently issued shares */
-  issuedShares: number
+  issuedShares: number;
 
   /** Par value per share */
-  parValue?: number
+  parValue?: number;
 
   /** Original issue price per share */
-  pricePerShare?: number
+  pricePerShare?: number;
 
   /** Votes per share */
-  votesPerShare: number
+  votesPerShare: number;
 
   /** Liquidation preference */
   liquidationPreference?: {
-    type: LiquidationPreferenceType
-    multiple: number
-    cumulative: boolean
-    carveOut?: number
-  }
+    type: LiquidationPreferenceType;
+    multiple: number;
+    cumulative: boolean;
+    carveOut?: number;
+  };
 
   /** Anti-dilution protection */
-  antiDilution: AntiDilutionType
+  antiDilution: AntiDilutionType;
 
   /** Has conversion rights */
-  conversionRights: boolean
+  conversionRights: boolean;
 
   /** Conversion ratio to common */
-  conversionRatio?: number
+  conversionRatio?: number;
 
   /** Automatic conversion triggers */
   conversionTriggers?: {
-    qualifiedIPO?: { minimumValuation: number; minimumProceeds: number }
-    majorityShareholder?: boolean
-    maturityDate?: Date
-  }
+    qualifiedIPO?: { minimumValuation: number; minimumProceeds: number };
+    majorityShareholder?: boolean;
+    maturityDate?: Date;
+  };
 
   /** Dividend rights */
   dividendRights?: {
-    rate?: number
-    type: 'cumulative' | 'non_cumulative'
-    participating: boolean
-  }
+    rate?: number;
+    type: 'cumulative' | 'non_cumulative';
+    participating: boolean;
+  };
 
   /** Preemptive/pro-rata rights */
-  preemptiveRights: boolean
+  preemptiveRights: boolean;
 
   /** Registration rights */
-  registrationRights?: 'demand' | 'piggyback' | 's3' | 'none'
+  registrationRights?: 'demand' | 'piggyback' | 's3' | 'none';
 
   /** Board seats allocated to this class */
-  boardSeats?: number
+  boardSeats?: number;
 
   /** Protective provisions */
-  protectiveProvisions?: string[]
+  protectiveProvisions?: string[];
 
   /** Seniority rank (1 = highest) */
-  seniority: number
+  seniority: number;
 
   /** Is this the option pool? */
-  isOptionPool?: boolean
+  isOptionPool?: boolean;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ShareClassInput = Input<ShareClass>
-export type ShareClassOutput = Output<ShareClass>
+export type ShareClassInput = Input<ShareClass>;
+export type ShareClassOutput = Output<ShareClass>;
 
 // =============================================================================
 // Share - Actual Equity Ownership
@@ -460,16 +417,7 @@ export type ShareClassOutput = Output<ShareClass>
 /**
  * Share status.
  */
-export type ShareStatus =
-  | 'authorized'
-  | 'issued'
-  | 'outstanding'
-  | 'unvested'
-  | 'vested'
-  | 'exercised'
-  | 'cancelled'
-  | 'forfeited'
-  | 'repurchased'
+export type ShareStatus = 'authorized' | 'issued' | 'outstanding' | 'unvested' | 'vested' | 'exercised' | 'cancelled' | 'forfeited' | 'repurchased';
 
 /**
  * Share representing actual equity ownership.
@@ -497,100 +445,93 @@ export type ShareStatus =
  */
 export interface Share {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Shareholder ID */
-  shareholderId: string
+  shareholderId: string;
 
   /** Share class ID */
-  shareClassId: string
+  shareClassId: string;
 
   /** Stock certificate number */
-  certificateNumber?: string
+  certificateNumber?: string;
 
   /** Number of shares */
-  quantity: number
+  quantity: number;
 
   /** Current ownership percentage */
-  ownershipPercentage?: number
+  ownershipPercentage?: number;
 
   /** Share status */
-  status: ShareStatus
+  status: ShareStatus;
 
   /** Acquisition date */
-  acquisitionDate: Date
+  acquisitionDate: Date;
 
   /** Price paid per share */
-  acquisitionPrice: number
+  acquisitionPrice: number;
 
   /** Total cost basis */
-  costBasis: number
+  costBasis: number;
 
   /** Acquisition method */
-  acquisitionMethod?:
-    | 'founder_issuance'
-    | 'option_exercise'
-    | 'rsu_vesting'
-    | 'purchase'
-    | 'gift'
-    | 'conversion'
-    | 'stock_split'
+  acquisitionMethod?: 'founder_issuance' | 'option_exercise' | 'rsu_vesting' | 'purchase' | 'gift' | 'conversion' | 'stock_split';
 
   /** Vesting schedule ID (if applicable) */
-  vestingScheduleId?: string
+  vestingScheduleId?: string;
 
   /** Vested shares (if subject to vesting) */
-  vestedShares?: number
+  vestedShares?: number;
 
   /** Unvested shares */
-  unvestedShares?: number
+  unvestedShares?: number;
 
   /** Next vesting date */
-  nextVestingDate?: Date
+  nextVestingDate?: Date;
 
   /** Subject to repurchase */
-  subjectToRepurchase: boolean
+  subjectToRepurchase: boolean;
 
   /** Repurchase price (if applicable) */
-  repurchasePrice?: number
+  repurchasePrice?: number;
 
   /** Legend/restrictions */
-  restrictions?: string[]
+  restrictions?: string[];
 
   /** 83(b) election filed */
   election83b?: {
-    filed: boolean
-    filedDate?: Date
-    valuationAtGrant?: number
-  }
+    filed: boolean;
+    filedDate?: Date;
+    valuationAtGrant?: number;
+  };
 
   /** Related grant ID (if from option exercise) */
-  grantId?: string
+  grantId?: string;
 
   /** Related funding round ID (if from investment) */
-  fundingRoundId?: string
+  fundingRoundId?: string;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type ShareInput = Input<Share>
-export type ShareOutput = Output<Share>
+export type ShareInput = Input<Share>;
+export type ShareOutput = Output<Share>;
 
 // =============================================================================
 // VestingSchedule - Equity Vesting Terms
@@ -599,12 +540,12 @@ export type ShareOutput = Output<Share>
 /**
  * Vesting type.
  */
-export type VestingType = 'time_based' | 'milestone_based' | 'hybrid'
+export type VestingType = 'time_based' | 'milestone_based' | 'hybrid';
 
 /**
  * Vesting frequency.
  */
-export type VestingFrequency = 'monthly' | 'quarterly' | 'annually' | 'cliff_only'
+export type VestingFrequency = 'monthly' | 'quarterly' | 'annually' | 'cliff_only';
 
 /**
  * VestingSchedule defining how equity vests over time.
@@ -630,75 +571,75 @@ export type VestingFrequency = 'monthly' | 'quarterly' | 'annually' | 'cliff_onl
  */
 export interface VestingSchedule {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Schedule name */
-  name: string
+  name: string;
 
   /** Vesting type */
-  type: VestingType
+  type: VestingType;
 
   /** Total vesting period in months */
-  vestingMonths: number
+  vestingMonths: number;
 
   /** Cliff period in months */
-  cliffMonths: number
+  cliffMonths: number;
 
   /** Vesting frequency after cliff */
-  frequency: VestingFrequency
+  frequency: VestingFrequency;
 
   /** Percentage vested at cliff */
-  cliffPercentage?: number
+  cliffPercentage?: number;
 
   /** Single-trigger acceleration on change of control */
-  accelerationOnExit: boolean
+  accelerationOnExit: boolean;
 
   /** Single-trigger acceleration percentage */
-  accelerationPercentage?: number
+  accelerationPercentage?: number;
 
   /** Double-trigger acceleration (CIC + termination) */
-  doubleAcceleration: boolean
+  doubleAcceleration: boolean;
 
   /** Double-trigger acceleration percentage */
-  doubleAccelerationPercentage?: number
+  doubleAccelerationPercentage?: number;
 
   /** Good leaver provisions */
   goodLeaverProvisions?: {
-    vestingContinuation: boolean
-    exercisePeriod?: number // months
-  }
+    vestingContinuation: boolean;
+    exercisePeriod?: number; // months
+  };
 
   /** Bad leaver provisions */
   badLeaverProvisions?: {
-    forfeitUnvested: boolean
-    repurchaseVested: boolean
-    repurchasePrice?: 'cost_basis' | 'fair_market_value' | 'lower_of'
-  }
+    forfeitUnvested: boolean;
+    repurchaseVested: boolean;
+    repurchasePrice?: 'cost_basis' | 'fair_market_value' | 'lower_of';
+  };
 
   /** Milestones (for milestone-based vesting) */
   milestones?: Array<{
-    name: string
-    percentage: number
-    criteria: string
-    targetDate?: Date
-    achievedDate?: Date
-  }>
+    name: string;
+    percentage: number;
+    criteria: string;
+    targetDate?: Date;
+    achievedDate?: Date;
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type VestingScheduleInput = Input<VestingSchedule>
-export type VestingScheduleOutput = Output<VestingSchedule>
+export type VestingScheduleInput = Input<VestingSchedule>;
+export type VestingScheduleOutput = Output<VestingSchedule>;
 
 // =============================================================================
 // OptionGrant - Stock Option Grants
@@ -707,7 +648,7 @@ export type VestingScheduleOutput = Output<VestingSchedule>
 /**
  * Option grant type.
  */
-export type OptionGrantType = 'iso' | 'nso' | 'rsu' | 'sar' | 'phantom'
+export type OptionGrantType = 'iso' | 'nso' | 'rsu' | 'sar' | 'phantom';
 
 /**
  * Option grant status.
@@ -720,7 +661,7 @@ export type OptionGrantStatus =
   | 'fully_exercised'
   | 'expired'
   | 'cancelled'
-  | 'forfeited'
+  | 'forfeited';
 
 /**
  * OptionGrant representing a stock option or equity grant to an employee.
@@ -754,120 +695,120 @@ export type OptionGrantStatus =
  */
 export interface OptionGrant {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Recipient ID (employee, advisor, etc.) */
-  recipientId: string
+  recipientId: string;
 
   /** Recipient type */
-  recipientType: 'employee' | 'advisor' | 'consultant' | 'board_member'
+  recipientType: 'employee' | 'advisor' | 'consultant' | 'board_member';
 
   /** Grant type */
-  type: OptionGrantType
+  type: OptionGrantType;
 
   /** Grant status */
-  status: OptionGrantStatus
+  status: OptionGrantStatus;
 
   /** Share class ID */
-  shareClassId: string
+  shareClassId: string;
 
   /** Grant date */
-  grantDate: Date
+  grantDate: Date;
 
   /** Board approval date */
-  boardApprovalDate?: Date
+  boardApprovalDate?: Date;
 
   /** Total shares granted */
-  numberOfShares: number
+  numberOfShares: number;
 
   /** Exercise price per share */
-  exercisePrice: number
+  exercisePrice: number;
 
   /** Fair market value at grant */
-  fairMarketValueAtGrant: number
+  fairMarketValueAtGrant: number;
 
   /** 409A valuation ID */
-  valuationId?: string
+  valuationId?: string;
 
   /** Vesting schedule ID */
-  vestingScheduleId: string
+  vestingScheduleId: string;
 
   /** Vesting start date */
-  vestingStartDate: Date
+  vestingStartDate: Date;
 
   /** Cliff date */
-  cliffDate?: Date
+  cliffDate?: Date;
 
   /** Vesting end date */
-  vestingEndDate?: Date
+  vestingEndDate?: Date;
 
   /** Expiration date */
-  expirationDate: Date
+  expirationDate: Date;
 
   /** Currently vested shares */
-  vestedShares: number
+  vestedShares: number;
 
   /** Unvested shares */
-  unvestedShares: number
+  unvestedShares: number;
 
   /** Exercised shares */
-  exercisedShares: number
+  exercisedShares: number;
 
   /** Shares remaining to exercise */
-  exercisableShares: number
+  exercisableShares: number;
 
   /** Cancelled shares */
-  cancelledShares: number
+  cancelledShares: number;
 
   /** Exercise history */
   exercises?: Array<{
-    date: Date
-    shares: number
-    pricePerShare: number
-    totalCost: number
-    paymentMethod: 'cash' | 'cashless' | 'net_exercise'
-  }>
+    date: Date;
+    shares: number;
+    pricePerShare: number;
+    totalCost: number;
+    paymentMethod: 'cash' | 'cashless' | 'net_exercise';
+  }>;
 
   /** Early exercise allowed */
-  earlyExerciseAllowed: boolean
+  earlyExerciseAllowed: boolean;
 
   /** Post-termination exercise period (months) */
-  postTerminationExercisePeriod: number
+  postTerminationExercisePeriod: number;
 
   /** Extended exercise upon termination */
   extendedExercise?: {
-    eligible: boolean
-    yearsOfService?: number
-    extensionMonths?: number
-  }
+    eligible: boolean;
+    yearsOfService?: number;
+    extensionMonths?: number;
+  };
 
   /** Grant agreement document URL */
-  grantAgreementUrl?: string
+  grantAgreementUrl?: string;
 
   /** Signed date */
-  signedDate?: Date
+  signedDate?: Date;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type OptionGrantInput = Input<OptionGrant>
-export type OptionGrantOutput = Output<OptionGrant>
+export type OptionGrantInput = Input<OptionGrant>;
+export type OptionGrantOutput = Output<OptionGrant>;
 
 // =============================================================================
 // FundingRound - Investment Rounds
@@ -888,19 +829,12 @@ export type FundingRoundType =
   | 'convertible_note'
   | 'safe'
   | 'debt'
-  | 'grant'
+  | 'grant';
 
 /**
  * Funding round status.
  */
-export type FundingRoundStatus =
-  | 'planning'
-  | 'fundraising'
-  | 'term_sheet'
-  | 'due_diligence'
-  | 'closing'
-  | 'closed'
-  | 'cancelled'
+export type FundingRoundStatus = 'planning' | 'fundraising' | 'term_sheet' | 'due_diligence' | 'closing' | 'closed' | 'cancelled';
 
 /**
  * FundingRound representing an investment round.
@@ -932,138 +866,138 @@ export type FundingRoundStatus =
  */
 export interface FundingRound {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Round name */
-  name: string
+  name: string;
 
   /** Round type */
-  type: FundingRoundType
+  type: FundingRoundType;
 
   /** Round status */
-  status: FundingRoundStatus
+  status: FundingRoundStatus;
 
   /** Target raise amount */
-  targetAmount: number
+  targetAmount: number;
 
   /** Minimum raise amount */
-  minimumAmount?: number
+  minimumAmount?: number;
 
   /** Maximum raise amount */
-  maximumAmount?: number
+  maximumAmount?: number;
 
   /** Actually raised amount */
-  raisedAmount: number
+  raisedAmount: number;
 
   /** Currency */
-  currency: string
+  currency: string;
 
   /** Pre-money valuation */
-  preMoneyValuation?: number
+  preMoneyValuation?: number;
 
   /** Post-money valuation */
-  postMoneyValuation?: number
+  postMoneyValuation?: number;
 
   /** Price per share */
-  pricePerShare?: number
+  pricePerShare?: number;
 
   /** Share class created for this round */
-  shareClassId?: string
+  shareClassId?: string;
 
   /** Lead investor ID */
-  leadInvestorId?: string
+  leadInvestorId?: string;
 
   /** Co-lead investor IDs */
-  coLeadInvestorIds?: string[]
+  coLeadInvestorIds?: string[];
 
   /** All participating investors */
   investments: Array<{
-    investorId: string
-    amount: number
-    shares?: number
-    isLead: boolean
-    isProRata: boolean
-    commitmentDate?: Date
-    fundedDate?: Date
-  }>
+    investorId: string;
+    amount: number;
+    shares?: number;
+    isLead: boolean;
+    isProRata: boolean;
+    commitmentDate?: Date;
+    fundedDate?: Date;
+  }>;
 
   /** Option pool expansion */
   optionPoolExpansion?: {
-    preRoundPercentage: number
-    postRoundPercentage: number
-    newSharesCreated: number
-  }
+    preRoundPercentage: number;
+    postRoundPercentage: number;
+    newSharesCreated: number;
+  };
 
   /** Dilution impact */
   dilution?: {
-    founderDilution: number
-    employeeDilution: number
-    existingInvestorDilution: number
-  }
+    founderDilution: number;
+    employeeDilution: number;
+    existingInvestorDilution: number;
+  };
 
   /** Key terms */
   terms?: {
-    liquidationPreference?: string
-    antiDilution?: string
-    boardSeats?: number
-    protectiveProvisions?: string[]
-    dragAlong?: boolean
-    tagAlong?: boolean
-    informationRights?: boolean
-    proRataRights?: boolean
-  }
+    liquidationPreference?: string;
+    antiDilution?: string;
+    boardSeats?: number;
+    protectiveProvisions?: string[];
+    dragAlong?: boolean;
+    tagAlong?: boolean;
+    informationRights?: boolean;
+    proRataRights?: boolean;
+  };
 
   /** SAFE/Convertible specific terms */
   convertibleTerms?: {
-    valuationCap?: number
-    discountRate?: number
-    interestRate?: number
-    maturityDate?: Date
-    conversionTrigger?: string
-  }
+    valuationCap?: number;
+    discountRate?: number;
+    interestRate?: number;
+    maturityDate?: Date;
+    conversionTrigger?: string;
+  };
 
   /** Round dates */
-  openedDate?: Date
-  termSheetDate?: Date
-  closedDate?: Date
+  openedDate?: Date;
+  termSheetDate?: Date;
+  closedDate?: Date;
 
   /** Documents */
   documents?: Array<{
-    type: 'term_sheet' | 'spa' | 'ira' | 'rofr' | 'voting_agreement' | 'other'
-    name: string
-    url: string
-    uploadedAt: Date
-  }>
+    type: 'term_sheet' | 'spa' | 'ira' | 'rofr' | 'voting_agreement' | 'other';
+    name: string;
+    url: string;
+    uploadedAt: Date;
+  }>;
 
   /** Milestones for this raise */
   milestones?: Array<{
-    name: string
-    targetDate: Date
-    achieved: boolean
-    achievedDate?: Date
-  }>
+    name: string;
+    targetDate: Date;
+    achieved: boolean;
+    achievedDate?: Date;
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type FundingRoundInput = Input<FundingRound>
-export type FundingRoundOutput = Output<FundingRound>
+export type FundingRoundInput = Input<FundingRound>;
+export type FundingRoundOutput = Output<FundingRound>;
 
 // =============================================================================
 // CapTable - Capitalization Table Snapshot
@@ -1095,103 +1029,103 @@ export type FundingRoundOutput = Output<FundingRound>
  */
 export interface CapTable {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** As-of date for this snapshot */
-  asOfDate: Date
+  asOfDate: Date;
 
   /** Version number */
-  version: number
+  version: number;
 
   /** Description of changes in this version */
-  versionDescription?: string
+  versionDescription?: string;
 
   /** Related funding round (if version triggered by round) */
-  fundingRoundId?: string
+  fundingRoundId?: string;
 
   /** Total authorized shares */
-  totalAuthorizedShares: number
+  totalAuthorizedShares: number;
 
   /** Total issued shares */
-  totalIssuedShares: number
+  totalIssuedShares: number;
 
   /** Total outstanding shares */
-  totalOutstandingShares: number
+  totalOutstandingShares: number;
 
   /** Fully diluted share count */
-  fullyDilutedShares: number
+  fullyDilutedShares: number;
 
   /** Option pool remaining shares */
-  optionPoolRemaining: number
+  optionPoolRemaining: number;
 
   /** Option pool percentage */
-  optionPoolPercentage: number
+  optionPoolPercentage: number;
 
   /** Ownership by share class */
   ownershipByClass: Array<{
-    shareClassId: string
-    shareClassName: string
-    authorizedShares: number
-    issuedShares: number
-    outstandingShares: number
-    ownershipPercentage: number
-    fullyDilutedPercentage: number
-  }>
+    shareClassId: string;
+    shareClassName: string;
+    authorizedShares: number;
+    issuedShares: number;
+    outstandingShares: number;
+    ownershipPercentage: number;
+    fullyDilutedPercentage: number;
+  }>;
 
   /** Ownership by shareholder type */
   ownershipByType: Array<{
-    type: ShareholderType
-    shares: number
-    percentage: number
-    fullyDilutedPercentage: number
-  }>
+    type: ShareholderType;
+    shares: number;
+    percentage: number;
+    fullyDilutedPercentage: number;
+  }>;
 
   /** Top shareholders */
   topShareholders: Array<{
-    shareholderId: string
-    shareholderName: string
-    type: ShareholderType
-    shares: number
-    percentage: number
-    fullyDilutedPercentage: number
-  }>
+    shareholderId: string;
+    shareholderName: string;
+    type: ShareholderType;
+    shares: number;
+    percentage: number;
+    fullyDilutedPercentage: number;
+  }>;
 
   /** Dilution since last round */
-  dilutionSinceLastRound?: number
+  dilutionSinceLastRound?: number;
 
   /** Waterfall analysis */
   waterfallAnalysis?: Array<{
-    exitValuation: number
+    exitValuation: number;
     distributions: Array<{
-      shareholderId: string
-      shareholderName: string
-      shareClassId: string
-      proceeds: number
-      multiple?: number
-    }>
-  }>
+      shareholderId: string;
+      shareholderName: string;
+      shareClassId: string;
+      proceeds: number;
+      multiple?: number;
+    }>;
+  }>;
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type CapTableInput = Input<CapTable>
-export type CapTableOutput = Output<CapTable>
+export type CapTableInput = Input<CapTable>;
+export type CapTableOutput = Output<CapTable>;
 
 // =============================================================================
 // StartupMetrics - Key Startup KPIs
@@ -1240,179 +1174,179 @@ export type CapTableOutput = Output<CapTable>
  */
 export interface StartupMetrics {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Period start date */
-  periodStart: Date
+  periodStart: Date;
 
   /** Period end date */
-  periodEnd: Date
+  periodEnd: Date;
 
   /** Period type */
-  periodType: 'weekly' | 'monthly' | 'quarterly' | 'annual'
+  periodType: 'weekly' | 'monthly' | 'quarterly' | 'annual';
 
   /** Financial metrics */
   financial: {
     /** Monthly Recurring Revenue */
-    mrr: number
+    mrr: number;
     /** Annual Recurring Revenue */
-    arr: number
+    arr: number;
     /** MRR growth rate (percentage) */
-    mrrGrowthRate: number
+    mrrGrowthRate: number;
     /** Monthly burn rate */
-    monthlyBurnRate: number
+    monthlyBurnRate: number;
     /** Runway in months */
-    runway: number
+    runway: number;
     /** Current cash position */
-    cashPosition: number
+    cashPosition: number;
     /** Gross margin percentage */
-    grossMargin: number
+    grossMargin: number;
     /** Net margin percentage */
-    netMargin?: number
+    netMargin?: number;
     /** Total revenue (including non-recurring) */
-    totalRevenue?: number
+    totalRevenue?: number;
     /** Gross profit */
-    grossProfit?: number
+    grossProfit?: number;
     /** Operating expenses */
-    operatingExpenses?: number
+    operatingExpenses?: number;
     /** EBITDA */
-    ebitda?: number
-  }
+    ebitda?: number;
+  };
 
   /** Customer metrics */
   customers: {
     /** Total active customers */
-    totalCustomers: number
+    totalCustomers: number;
     /** New customers this period */
-    newCustomers: number
+    newCustomers: number;
     /** Churned customers this period */
-    churnedCustomers: number
+    churnedCustomers: number;
     /** Monthly churn rate (percentage) */
-    monthlyChurnRate: number
+    monthlyChurnRate: number;
     /** Annual churn rate (percentage) */
-    annualChurnRate?: number
+    annualChurnRate?: number;
     /** Net Revenue Retention (percentage) */
-    netRevenueRetention: number
+    netRevenueRetention: number;
     /** Gross Revenue Retention (percentage) */
-    grossRevenueRetention?: number
+    grossRevenueRetention?: number;
     /** Logo retention rate */
-    logoRetentionRate?: number
+    logoRetentionRate?: number;
     /** Average contract value */
-    averageContractValue?: number
+    averageContractValue?: number;
     /** Average revenue per user/account */
-    arpu?: number
-  }
+    arpu?: number;
+  };
 
   /** Unit economics */
   unitEconomics: {
     /** Customer Acquisition Cost */
-    cac: number
+    cac: number;
     /** Lifetime Value */
-    ltv: number
+    ltv: number;
     /** LTV to CAC ratio */
-    ltvToCacRatio: number
+    ltvToCacRatio: number;
     /** CAC payback period in months */
-    paybackPeriodMonths: number
+    paybackPeriodMonths: number;
     /** Blended CAC (including all marketing spend) */
-    blendedCac?: number
+    blendedCac?: number;
     /** Organic CAC */
-    organicCac?: number
+    organicCac?: number;
     /** Paid CAC */
-    paidCac?: number
-  }
+    paidCac?: number;
+  };
 
   /** Growth metrics */
   growth?: {
     /** Year-over-year growth */
-    yoyGrowth: number
+    yoyGrowth: number;
     /** Month-over-month growth */
-    momGrowth: number
+    momGrowth: number;
     /** Quarter-over-quarter growth */
-    qoqGrowth?: number
+    qoqGrowth?: number;
     /** Customer growth rate */
-    customerGrowthRate: number
+    customerGrowthRate: number;
     /** Revenue per employee */
-    revenuePerEmployee?: number
+    revenuePerEmployee?: number;
     /** Burn multiple (net burn / net new ARR) */
-    burnMultiple?: number
+    burnMultiple?: number;
     /** Magic number (net new ARR / S&M spend) */
-    magicNumber?: number
+    magicNumber?: number;
     /** Rule of 40 score (growth rate + profit margin) */
-    ruleOf40?: number
-  }
+    ruleOf40?: number;
+  };
 
   /** Sales efficiency */
   salesEfficiency?: {
     /** Sales cycle length (days) */
-    salesCycleLength: number
+    salesCycleLength: number;
     /** Win rate */
-    winRate: number
+    winRate: number;
     /** Average deal size */
-    averageDealSize: number
+    averageDealSize: number;
     /** Pipeline coverage */
-    pipelineCoverage?: number
+    pipelineCoverage?: number;
     /** Quota attainment */
-    quotaAttainment?: number
-  }
+    quotaAttainment?: number;
+  };
 
   /** Product metrics */
   product?: {
     /** Daily active users */
-    dau?: number
+    dau?: number;
     /** Monthly active users */
-    mau?: number
+    mau?: number;
     /** DAU/MAU ratio */
-    dauMauRatio?: number
+    dauMauRatio?: number;
     /** Activation rate */
-    activationRate?: number
+    activationRate?: number;
     /** Feature adoption rate */
-    featureAdoptionRate?: number
+    featureAdoptionRate?: number;
     /** NPS score */
-    nps?: number
+    nps?: number;
     /** Time to value (days) */
-    timeToValue?: number
-  }
+    timeToValue?: number;
+  };
 
   /** Health flags */
   healthFlags: {
     /** Is runway concerning (<6 months) */
-    runwayAtRisk: boolean
+    runwayAtRisk: boolean;
     /** Churn trend */
-    churnTrend: 'improving' | 'stable' | 'declining'
+    churnTrend: 'improving' | 'stable' | 'declining';
     /** Unit economics health */
-    unitEconomicsPositive: boolean
+    unitEconomicsPositive: boolean;
     /** Growth trajectory */
-    growthTrajectory: 'accelerating' | 'stable' | 'decelerating'
+    growthTrajectory: 'accelerating' | 'stable' | 'decelerating';
     /** Cash efficiency */
-    cashEfficient: boolean
-  }
+    cashEfficient: boolean;
+  };
 
   /** Comparisons/benchmarks */
   benchmarks?: {
     /** Industry benchmark comparisons */
-    industry?: Record<string, { metric: string; value: number; percentile: number }>
+    industry?: Record<string, { metric: string; value: number; percentile: number }>;
     /** Period-over-period comparisons */
-    periodComparison?: Record<string, { current: number; previous: number; change: number }>
-  }
+    periodComparison?: Record<string, { current: number; previous: number; change: number }>;
+  };
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type StartupMetricsInput = Input<StartupMetrics>
-export type StartupMetricsOutput = Output<StartupMetrics>
+export type StartupMetricsInput = Input<StartupMetrics>;
+export type StartupMetricsOutput = Output<StartupMetrics>;
 
 // =============================================================================
 // Valuation409A - Fair Market Value Determination
@@ -1421,12 +1355,7 @@ export type StartupMetricsOutput = Output<StartupMetrics>
 /**
  * Valuation method.
  */
-export type ValuationMethod =
-  | 'market_approach'
-  | 'income_approach'
-  | 'asset_approach'
-  | 'option_pricing'
-  | 'backsolve'
+export type ValuationMethod = 'market_approach' | 'income_approach' | 'asset_approach' | 'option_pricing' | 'backsolve';
 
 /**
  * Valuation409A representing an independent valuation for stock options.
@@ -1454,77 +1383,77 @@ export type ValuationMethod =
  */
 export interface Valuation409A {
   /** Unique identifier */
-  id: string
+  id: string;
 
   /** Business/company ID */
-  businessId: string
+  businessId: string;
 
   /** Valuation date */
-  valuationDate: Date
+  valuationDate: Date;
 
   /** Effective date (when FMV becomes valid) */
-  effectiveDate: Date
+  effectiveDate: Date;
 
   /** Expiration date (typically 12 months) */
-  expirationDate: Date
+  expirationDate: Date;
 
   /** Fair market value per common share */
-  fairMarketValue: number
+  fairMarketValue: number;
 
   /** Enterprise value */
-  enterpriseValue: number
+  enterpriseValue: number;
 
   /** Equity value */
-  equityValue: number
+  equityValue: number;
 
   /** Valuation method used */
-  method: ValuationMethod
+  method: ValuationMethod;
 
   /** Methods used if multiple */
   methods?: Array<{
-    method: ValuationMethod
-    weight: number
-    value: number
-  }>
+    method: ValuationMethod;
+    weight: number;
+    value: number;
+  }>;
 
   /** Valuation provider */
-  provider: string
+  provider: string;
 
   /** Provider report URL */
-  reportUrl?: string
+  reportUrl?: string;
 
   /** Status */
-  status: 'draft' | 'pending_review' | 'approved' | 'superseded'
+  status: 'draft' | 'pending_review' | 'approved' | 'superseded';
 
   /** Board approval date */
-  boardApprovalDate?: Date
+  boardApprovalDate?: Date;
 
   /** Key assumptions */
   assumptions?: {
-    discountForLackOfMarketability?: number
-    timeToLiquidity?: number
-    volatility?: number
-    riskFreeRate?: number
-  }
+    discountForLackOfMarketability?: number;
+    timeToLiquidity?: number;
+    volatility?: number;
+    riskFreeRate?: number;
+  };
 
   /** Notes */
-  notes?: string
+  notes?: string;
 
   /** Custom metadata */
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>;
 
   /** External system IDs */
-  externalIds?: Record<string, string>
+  externalIds?: Record<string, string>;
 
   /** Creation timestamp */
-  createdAt: Date
+  createdAt: Date;
 
   /** Last update timestamp */
-  updatedAt: Date
+  updatedAt: Date;
 }
 
-export type Valuation409AInput = Input<Valuation409A>
-export type Valuation409AOutput = Output<Valuation409A>
+export type Valuation409AInput = Input<Valuation409A>;
+export type Valuation409AOutput = Output<Valuation409A>;
 
 // =============================================================================
 // Actions
@@ -1535,20 +1464,11 @@ export type Valuation409AOutput = Output<Valuation409A>
  */
 export interface InvestorActions extends CRUDResource<Investor, InvestorInput> {
   /** Record an interaction with the investor */
-  logInteraction: Action<
-    { id: string; type: string; notes: string; date: Date },
-    Investor
-  >
+  logInteraction: Action<{ id: string; type: string; notes: string; date: Date }, Investor>;
   /** Update relationship status */
-  updateRelationship: Action<
-    { id: string; relationship: InvestorRelationship },
-    Investor
-  >
+  updateRelationship: Action<{ id: string; relationship: InvestorRelationship }, Investor>;
   /** Find investors by stage/focus */
-  search: Action<
-    { stages?: InvestorStage[]; focus?: string[]; type?: InvestorType },
-    PaginatedResult<Investor>
-  >
+  search: Action<{ stages?: InvestorStage[]; focus?: string[]; type?: InvestorType }, PaginatedResult<Investor>>;
 }
 
 /**
@@ -1556,9 +1476,9 @@ export interface InvestorActions extends CRUDResource<Investor, InvestorInput> {
  */
 export interface ShareholderActions extends CRUDResource<Shareholder, ShareholderInput> {
   /** Get all shareholders for a business */
-  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Shareholder>>
+  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<Shareholder>>;
   /** Get ownership summary */
-  getOwnership: Action<{ id: string }, { shares: Share[]; totalOwnership: number }>
+  getOwnership: Action<{ id: string }, { shares: Share[]; totalOwnership: number }>;
 }
 
 /**
@@ -1566,11 +1486,11 @@ export interface ShareholderActions extends CRUDResource<Shareholder, Shareholde
  */
 export interface ShareClassActions extends CRUDResource<ShareClass, ShareClassInput> {
   /** Get all share classes for a business */
-  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<ShareClass>>
+  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<ShareClass>>;
   /** Issue new shares */
-  issueShares: Action<{ id: string; quantity: number }, ShareClass>
+  issueShares: Action<{ id: string; quantity: number }, ShareClass>;
   /** Cancel shares */
-  cancelShares: Action<{ id: string; quantity: number }, ShareClass>
+  cancelShares: Action<{ id: string; quantity: number }, ShareClass>;
 }
 
 /**
@@ -1578,14 +1498,11 @@ export interface ShareClassActions extends CRUDResource<ShareClass, ShareClassIn
  */
 export interface ShareActions extends CRUDResource<Share, ShareInput> {
   /** Get shares by shareholder */
-  listByShareholder: Action<{ shareholderId: string } & ListParams, PaginatedResult<Share>>
+  listByShareholder: Action<{ shareholderId: string } & ListParams, PaginatedResult<Share>>;
   /** Transfer shares between shareholders */
-  transfer: Action<
-    { shareId: string; toShareholderId: string; quantity: number; price?: number },
-    { from: Share; to: Share }
-  >
+  transfer: Action<{ shareId: string; toShareholderId: string; quantity: number; price?: number }, { from: Share; to: Share }>;
   /** Calculate vested shares as of date */
-  calculateVested: Action<{ id: string; asOfDate: Date }, { vested: number; unvested: number }>
+  calculateVested: Action<{ id: string; asOfDate: Date }, { vested: number; unvested: number }>;
 }
 
 /**
@@ -1596,7 +1513,7 @@ export interface VestingScheduleActions extends CRUDResource<VestingSchedule, Ve
   calculateVesting: Action<
     { id: string; startDate: Date; shares: number; asOfDate: Date },
     { vestedShares: number; unvestedShares: number; nextVestingDate?: Date }
-  >
+  >;
 }
 
 /**
@@ -1604,21 +1521,15 @@ export interface VestingScheduleActions extends CRUDResource<VestingSchedule, Ve
  */
 export interface OptionGrantActions extends CRUDResource<OptionGrant, OptionGrantInput> {
   /** List grants by recipient */
-  listByRecipient: Action<{ recipientId: string } & ListParams, PaginatedResult<OptionGrant>>
+  listByRecipient: Action<{ recipientId: string } & ListParams, PaginatedResult<OptionGrant>>;
   /** Exercise options */
-  exercise: Action<
-    { id: string; shares: number; paymentMethod: 'cash' | 'cashless' | 'net_exercise' },
-    { grant: OptionGrant; share: Share }
-  >
+  exercise: Action<{ id: string; shares: number; paymentMethod: 'cash' | 'cashless' | 'net_exercise' }, { grant: OptionGrant; share: Share }>;
   /** Cancel grant */
-  cancel: Action<{ id: string; reason: string }, OptionGrant>
+  cancel: Action<{ id: string; reason: string }, OptionGrant>;
   /** Approve grant */
-  approve: Action<{ id: string; boardApprovalDate: Date }, OptionGrant>
+  approve: Action<{ id: string; boardApprovalDate: Date }, OptionGrant>;
   /** Calculate current value */
-  calculateValue: Action<
-    { id: string; currentFmv: number },
-    { intrinsicValue: number; vestedValue: number; unvestedValue: number }
-  >
+  calculateValue: Action<{ id: string; currentFmv: number }, { intrinsicValue: number; vestedValue: number; unvestedValue: number }>;
 }
 
 /**
@@ -1626,16 +1537,13 @@ export interface OptionGrantActions extends CRUDResource<OptionGrant, OptionGran
  */
 export interface FundingRoundActions extends CRUDResource<FundingRound, FundingRoundInput> {
   /** List rounds by business */
-  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<FundingRound>>
+  listByBusiness: Action<{ businessId: string } & ListParams, PaginatedResult<FundingRound>>;
   /** Add investor to round */
-  addInvestor: Action<
-    { id: string; investorId: string; amount: number; isLead?: boolean },
-    FundingRound
-  >
+  addInvestor: Action<{ id: string; investorId: string; amount: number; isLead?: boolean }, FundingRound>;
   /** Close round */
-  close: Action<{ id: string; closedDate: Date }, FundingRound>
+  close: Action<{ id: string; closedDate: Date }, FundingRound>;
   /** Calculate dilution */
-  calculateDilution: Action<{ id: string }, FundingRound['dilution']>
+  calculateDilution: Action<{ id: string }, FundingRound['dilution']>;
 }
 
 /**
@@ -1643,31 +1551,22 @@ export interface FundingRoundActions extends CRUDResource<FundingRound, FundingR
  */
 export interface CapTableActions extends CRUDResource<CapTable, CapTableInput> {
   /** Get latest cap table for a business */
-  getLatest: Action<{ businessId: string }, CapTable>
+  getLatest: Action<{ businessId: string }, CapTable>;
   /** Create new snapshot */
-  createSnapshot: Action<
-    { businessId: string; description?: string; fundingRoundId?: string },
-    CapTable
-  >
+  createSnapshot: Action<{ businessId: string; description?: string; fundingRoundId?: string }, CapTable>;
   /** Calculate waterfall at exit valuation */
-  calculateWaterfall: Action<
-    { id: string; exitValuation: number },
-    CapTable['waterfallAnalysis']
-  >
+  calculateWaterfall: Action<{ id: string; exitValuation: number }, CapTable['waterfallAnalysis']>;
   /** Get ownership for a shareholder */
-  getOwnership: Action<
-    { id: string; shareholderId: string },
-    { shares: number; percentage: number; fullyDilutedPercentage: number }
-  >
+  getOwnership: Action<{ id: string; shareholderId: string }, { shares: number; percentage: number; fullyDilutedPercentage: number }>;
   /** Model dilution from new round */
   modelDilution: Action<
     { id: string; newRoundAmount: number; preMoneyValuation: number; optionPoolIncrease?: number },
     {
-      preRound: CapTable
-      postRound: CapTable
-      dilution: Record<string, number>
+      preRound: CapTable;
+      postRound: CapTable;
+      dilution: Record<string, number>;
     }
-  >
+  >;
 }
 
 /**
@@ -1675,27 +1574,15 @@ export interface CapTableActions extends CRUDResource<CapTable, CapTableInput> {
  */
 export interface StartupMetricsActions extends CRUDResource<StartupMetrics, StartupMetricsInput> {
   /** Get latest metrics for a business */
-  getLatest: Action<{ businessId: string }, StartupMetrics>
+  getLatest: Action<{ businessId: string }, StartupMetrics>;
   /** Get metrics for a period */
-  getByPeriod: Action<
-    { businessId: string; periodStart: Date; periodEnd: Date },
-    StartupMetrics[]
-  >
+  getByPeriod: Action<{ businessId: string; periodStart: Date; periodEnd: Date }, StartupMetrics[]>;
   /** Calculate runway */
-  calculateRunway: Action<
-    { businessId: string; burnRate: number; cashPosition: number },
-    { runway: number; runwayEndDate: Date }
-  >
+  calculateRunway: Action<{ businessId: string; burnRate: number; cashPosition: number }, { runway: number; runwayEndDate: Date }>;
   /** Calculate unit economics */
-  calculateUnitEconomics: Action<
-    { businessId: string; cac: number; ltv: number },
-    StartupMetrics['unitEconomics']
-  >
+  calculateUnitEconomics: Action<{ businessId: string; cac: number; ltv: number }, StartupMetrics['unitEconomics']>;
   /** Compare to benchmarks */
-  compareToBenchmarks: Action<
-    { id: string; industry?: string },
-    StartupMetrics['benchmarks']
-  >
+  compareToBenchmarks: Action<{ id: string; industry?: string }, StartupMetrics['benchmarks']>;
 }
 
 /**
@@ -1703,11 +1590,11 @@ export interface StartupMetricsActions extends CRUDResource<StartupMetrics, Star
  */
 export interface Valuation409AActions extends CRUDResource<Valuation409A, Valuation409AInput> {
   /** Get active valuation */
-  getActive: Action<{ businessId: string }, Valuation409A>
+  getActive: Action<{ businessId: string }, Valuation409A>;
   /** Approve valuation */
-  approve: Action<{ id: string; boardApprovalDate: Date }, Valuation409A>
+  approve: Action<{ id: string; boardApprovalDate: Date }, Valuation409A>;
   /** Check if new valuation needed */
-  checkExpiration: Action<{ businessId: string }, { needsNew: boolean; expiresIn?: number }>
+  checkExpiration: Action<{ businessId: string }, { needsNew: boolean; expiresIn?: number }>;
 }
 
 // =============================================================================
@@ -1715,67 +1602,64 @@ export interface Valuation409AActions extends CRUDResource<Valuation409A, Valuat
 // =============================================================================
 
 export interface InvestorEvents {
-  created: BaseEvent<'investor.created', Investor>
-  updated: BaseEvent<'investor.updated', { before: Investor; after: Investor }>
-  deleted: BaseEvent<'investor.deleted', { id: string }>
-  relationship_changed: BaseEvent<
-    'investor.relationship_changed',
-    { investor: Investor; from: InvestorRelationship; to: InvestorRelationship }
-  >
+  created: BaseEvent<'investor.created', Investor>;
+  updated: BaseEvent<'investor.updated', { before: Investor; after: Investor }>;
+  deleted: BaseEvent<'investor.deleted', { id: string }>;
+  relationship_changed: BaseEvent<'investor.relationship_changed', { investor: Investor; from: InvestorRelationship; to: InvestorRelationship }>;
 }
 
 export interface ShareholderEvents {
-  created: BaseEvent<'shareholder.created', Shareholder>
-  updated: BaseEvent<'shareholder.updated', { before: Shareholder; after: Shareholder }>
-  departed: BaseEvent<'shareholder.departed', Shareholder>
+  created: BaseEvent<'shareholder.created', Shareholder>;
+  updated: BaseEvent<'shareholder.updated', { before: Shareholder; after: Shareholder }>;
+  departed: BaseEvent<'shareholder.departed', Shareholder>;
 }
 
 export interface ShareClassEvents {
-  created: BaseEvent<'share_class.created', ShareClass>
-  updated: BaseEvent<'share_class.updated', { before: ShareClass; after: ShareClass }>
-  shares_issued: BaseEvent<'share_class.shares_issued', { shareClass: ShareClass; quantity: number }>
+  created: BaseEvent<'share_class.created', ShareClass>;
+  updated: BaseEvent<'share_class.updated', { before: ShareClass; after: ShareClass }>;
+  shares_issued: BaseEvent<'share_class.shares_issued', { shareClass: ShareClass; quantity: number }>;
 }
 
 export interface ShareEvents {
-  issued: BaseEvent<'share.issued', Share>
-  transferred: BaseEvent<'share.transferred', { from: Share; to: Share; quantity: number }>
-  vested: BaseEvent<'share.vested', { share: Share; vestedShares: number }>
-  cancelled: BaseEvent<'share.cancelled', Share>
+  issued: BaseEvent<'share.issued', Share>;
+  transferred: BaseEvent<'share.transferred', { from: Share; to: Share; quantity: number }>;
+  vested: BaseEvent<'share.vested', { share: Share; vestedShares: number }>;
+  cancelled: BaseEvent<'share.cancelled', Share>;
 }
 
 export interface OptionGrantEvents {
-  created: BaseEvent<'option_grant.created', OptionGrant>
-  approved: BaseEvent<'option_grant.approved', OptionGrant>
-  vested: BaseEvent<'option_grant.vested', { grant: OptionGrant; vestedShares: number }>
-  exercised: BaseEvent<'option_grant.exercised', { grant: OptionGrant; exercisedShares: number }>
-  cancelled: BaseEvent<'option_grant.cancelled', OptionGrant>
-  expiring: BaseEvent<'option_grant.expiring', { grant: OptionGrant; daysUntilExpiration: number }>
+  created: BaseEvent<'option_grant.created', OptionGrant>;
+  approved: BaseEvent<'option_grant.approved', OptionGrant>;
+  vested: BaseEvent<'option_grant.vested', { grant: OptionGrant; vestedShares: number }>;
+  exercised: BaseEvent<'option_grant.exercised', { grant: OptionGrant; exercisedShares: number }>;
+  cancelled: BaseEvent<'option_grant.cancelled', OptionGrant>;
+  expiring: BaseEvent<'option_grant.expiring', { grant: OptionGrant; daysUntilExpiration: number }>;
 }
 
 export interface FundingRoundEvents {
-  created: BaseEvent<'funding_round.created', FundingRound>
-  opened: BaseEvent<'funding_round.opened', FundingRound>
-  term_sheet_signed: BaseEvent<'funding_round.term_sheet_signed', FundingRound>
-  investor_added: BaseEvent<'funding_round.investor_added', { round: FundingRound; investorId: string; amount: number }>
-  closed: BaseEvent<'funding_round.closed', FundingRound>
-  cancelled: BaseEvent<'funding_round.cancelled', FundingRound>
+  created: BaseEvent<'funding_round.created', FundingRound>;
+  opened: BaseEvent<'funding_round.opened', FundingRound>;
+  term_sheet_signed: BaseEvent<'funding_round.term_sheet_signed', FundingRound>;
+  investor_added: BaseEvent<'funding_round.investor_added', { round: FundingRound; investorId: string; amount: number }>;
+  closed: BaseEvent<'funding_round.closed', FundingRound>;
+  cancelled: BaseEvent<'funding_round.cancelled', FundingRound>;
 }
 
 export interface CapTableEvents {
-  snapshot_created: BaseEvent<'cap_table.snapshot_created', CapTable>
-  updated: BaseEvent<'cap_table.updated', { before: CapTable; after: CapTable }>
+  snapshot_created: BaseEvent<'cap_table.snapshot_created', CapTable>;
+  updated: BaseEvent<'cap_table.updated', { before: CapTable; after: CapTable }>;
 }
 
 export interface StartupMetricsEvents {
-  recorded: BaseEvent<'startup_metrics.recorded', StartupMetrics>
-  runway_alert: BaseEvent<'startup_metrics.runway_alert', { metrics: StartupMetrics; runway: number }>
-  churn_alert: BaseEvent<'startup_metrics.churn_alert', { metrics: StartupMetrics; churnRate: number }>
+  recorded: BaseEvent<'startup_metrics.recorded', StartupMetrics>;
+  runway_alert: BaseEvent<'startup_metrics.runway_alert', { metrics: StartupMetrics; runway: number }>;
+  churn_alert: BaseEvent<'startup_metrics.churn_alert', { metrics: StartupMetrics; churnRate: number }>;
 }
 
 export interface Valuation409AEvents {
-  created: BaseEvent<'valuation_409a.created', Valuation409A>
-  approved: BaseEvent<'valuation_409a.approved', Valuation409A>
-  expiring: BaseEvent<'valuation_409a.expiring', { valuation: Valuation409A; daysUntilExpiration: number }>
+  created: BaseEvent<'valuation_409a.created', Valuation409A>;
+  approved: BaseEvent<'valuation_409a.approved', Valuation409A>;
+  expiring: BaseEvent<'valuation_409a.expiring', { valuation: Valuation409A; daysUntilExpiration: number }>;
 }
 
 // =============================================================================
@@ -1786,40 +1670,28 @@ export interface Valuation409AEvents {
  * Investor resource.
  */
 export interface InvestorResource extends InvestorActions {
-  on: <E extends keyof InvestorEvents>(
-    event: E,
-    handler: EventHandler<InvestorEvents[E]>
-  ) => () => void
+  on: <E extends keyof InvestorEvents>(event: E, handler: EventHandler<InvestorEvents[E]>) => () => void;
 }
 
 /**
  * Shareholder resource.
  */
 export interface ShareholderResource extends ShareholderActions {
-  on: <E extends keyof ShareholderEvents>(
-    event: E,
-    handler: EventHandler<ShareholderEvents[E]>
-  ) => () => void
+  on: <E extends keyof ShareholderEvents>(event: E, handler: EventHandler<ShareholderEvents[E]>) => () => void;
 }
 
 /**
  * ShareClass resource.
  */
 export interface ShareClassResource extends ShareClassActions {
-  on: <E extends keyof ShareClassEvents>(
-    event: E,
-    handler: EventHandler<ShareClassEvents[E]>
-  ) => () => void
+  on: <E extends keyof ShareClassEvents>(event: E, handler: EventHandler<ShareClassEvents[E]>) => () => void;
 }
 
 /**
  * Share resource.
  */
 export interface ShareResource extends ShareActions {
-  on: <E extends keyof ShareEvents>(
-    event: E,
-    handler: EventHandler<ShareEvents[E]>
-  ) => () => void
+  on: <E extends keyof ShareEvents>(event: E, handler: EventHandler<ShareEvents[E]>) => () => void;
 }
 
 /**
@@ -1831,50 +1703,35 @@ export interface VestingScheduleResource extends VestingScheduleActions {}
  * OptionGrant resource.
  */
 export interface OptionGrantResource extends OptionGrantActions {
-  on: <E extends keyof OptionGrantEvents>(
-    event: E,
-    handler: EventHandler<OptionGrantEvents[E]>
-  ) => () => void
+  on: <E extends keyof OptionGrantEvents>(event: E, handler: EventHandler<OptionGrantEvents[E]>) => () => void;
 }
 
 /**
  * FundingRound resource.
  */
 export interface FundingRoundResource extends FundingRoundActions {
-  on: <E extends keyof FundingRoundEvents>(
-    event: E,
-    handler: EventHandler<FundingRoundEvents[E]>
-  ) => () => void
+  on: <E extends keyof FundingRoundEvents>(event: E, handler: EventHandler<FundingRoundEvents[E]>) => () => void;
 }
 
 /**
  * CapTable resource.
  */
 export interface CapTableResource extends CapTableActions {
-  on: <E extends keyof CapTableEvents>(
-    event: E,
-    handler: EventHandler<CapTableEvents[E]>
-  ) => () => void
+  on: <E extends keyof CapTableEvents>(event: E, handler: EventHandler<CapTableEvents[E]>) => () => void;
 }
 
 /**
  * StartupMetrics resource.
  */
 export interface StartupMetricsResource extends StartupMetricsActions {
-  on: <E extends keyof StartupMetricsEvents>(
-    event: E,
-    handler: EventHandler<StartupMetricsEvents[E]>
-  ) => () => void
+  on: <E extends keyof StartupMetricsEvents>(event: E, handler: EventHandler<StartupMetricsEvents[E]>) => () => void;
 }
 
 /**
  * Valuation409A resource.
  */
 export interface Valuation409AResource extends Valuation409AActions {
-  on: <E extends keyof Valuation409AEvents>(
-    event: E,
-    handler: EventHandler<Valuation409AEvents[E]>
-  ) => () => void
+  on: <E extends keyof Valuation409AEvents>(event: E, handler: EventHandler<Valuation409AEvents[E]>) => () => void;
 }
 
 // =============================================================================
@@ -1885,14 +1742,14 @@ export interface Valuation409AResource extends Valuation409AActions {
  * Equity module proxy for RPC access.
  */
 export interface EquityProxy {
-  investors: InvestorResource
-  shareholders: ShareholderResource
-  shareClasses: ShareClassResource
-  shares: ShareResource
-  vestingSchedules: VestingScheduleResource
-  optionGrants: OptionGrantResource
-  fundingRounds: FundingRoundResource
-  capTables: CapTableResource
-  startupMetrics: StartupMetricsResource
-  valuations409A: Valuation409AResource
+  investors: InvestorResource;
+  shareholders: ShareholderResource;
+  shareClasses: ShareClassResource;
+  shares: ShareResource;
+  vestingSchedules: VestingScheduleResource;
+  optionGrants: OptionGrantResource;
+  fundingRounds: FundingRoundResource;
+  capTables: CapTableResource;
+  startupMetrics: StartupMetricsResource;
+  valuations409A: Valuation409AResource;
 }

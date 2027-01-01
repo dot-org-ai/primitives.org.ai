@@ -17,8 +17,8 @@ import type {
   PaginatedResult,
   TicketCommentData,
   SupportUserData,
-} from '../types.js'
-import { defineProvider } from '../registry.js'
+} from '../types.js';
+import { defineProvider } from '../registry.js';
 
 /**
  * Zendesk provider info
@@ -32,55 +32,55 @@ export const zendeskInfo: ProviderInfo = {
   docsUrl: 'https://developer.zendesk.com/api-reference/',
   requiredConfig: ['subdomain', 'apiKey', 'email'],
   optionalConfig: ['apiVersion'],
-}
+};
 
 /**
  * Create Zendesk support provider
  */
 export function createZendeskProvider(config: ProviderConfig): SupportProvider {
-  let subdomain: string
-  let apiKey: string
-  let email: string
-  let baseUrl: string
+  let subdomain: string;
+  let apiKey: string;
+  let email: string;
+  let baseUrl: string;
 
   return {
     info: zendeskInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      subdomain = cfg.subdomain as string
-      apiKey = cfg.apiKey as string
-      email = cfg.email as string
+      subdomain = cfg.subdomain as string;
+      apiKey = cfg.apiKey as string;
+      email = cfg.email as string;
 
       if (!subdomain || !apiKey || !email) {
-        throw new Error('Zendesk subdomain, API key, and email are required')
+        throw new Error('Zendesk subdomain, API key, and email are required');
       }
 
-      baseUrl = `https://${subdomain}.zendesk.com/api/v2`
+      baseUrl = `https://${subdomain}.zendesk.com/api/v2`;
     },
 
     async healthCheck(): Promise<ProviderHealth> {
-      const start = Date.now()
+      const start = Date.now();
       try {
         const response = await fetch(`${baseUrl}/users/me.json`, {
           headers: {
             Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
             'Content-Type': 'application/json',
           },
-        })
+        });
 
         return {
           healthy: response.ok,
           latencyMs: Date.now() - start,
           message: response.ok ? 'Connected' : `HTTP ${response.status}`,
           checkedAt: new Date(),
-        }
+        };
       } catch (error) {
         return {
           healthy: false,
           latencyMs: Date.now() - start,
           message: error instanceof Error ? error.message : 'Unknown error',
           checkedAt: new Date(),
-        }
+        };
       }
     },
 
@@ -100,7 +100,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           ...(ticket.tags && { tags: ticket.tags }),
           ...(ticket.customFields && { custom_fields: ticket.customFields }),
         },
-      }
+      };
 
       try {
         const response = await fetch(`${baseUrl}/tickets.json`, {
@@ -110,17 +110,17 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const error = await response.json().catch(() => ({}))
-          throw new Error((error as any)?.error || `HTTP ${response.status}`)
+          const error = await response.json().catch(() => ({}));
+          throw new Error((error as any)?.error || `HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        return mapZendeskTicket(data.ticket)
+        const data = (await response.json()) as any;
+        return mapZendeskTicket(data.ticket);
       } catch (error) {
-        throw new Error(`Failed to create ticket: ${error instanceof Error ? error.message : 'Unknown error'}`)
+        throw new Error(`Failed to create ticket: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -131,17 +131,17 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
             Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
             'Content-Type': 'application/json',
           },
-        })
+        });
 
         if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
+          if (response.status === 404) return null;
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        return mapZendeskTicket(data.ticket)
+        const data = (await response.json()) as any;
+        return mapZendeskTicket(data.ticket);
       } catch {
-        return null
+        return null;
       }
     },
 
@@ -155,11 +155,11 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           ...(updates.tags && { tags: updates.tags }),
           ...(updates.customFields && { custom_fields: updates.customFields }),
         },
-      }
+      };
 
       // Add comment if description is provided
       if (updates.description) {
-        (body.ticket as any).comment = { body: updates.description }
+        (body.ticket as any).comment = { body: updates.description };
       }
 
       try {
@@ -170,31 +170,31 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
-        })
+        });
 
         if (!response.ok) {
-          const error = await response.json().catch(() => ({}))
-          throw new Error((error as any)?.error || `HTTP ${response.status}`)
+          const error = await response.json().catch(() => ({}));
+          throw new Error((error as any)?.error || `HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        return mapZendeskTicket(data.ticket)
+        const data = (await response.json()) as any;
+        return mapZendeskTicket(data.ticket);
       } catch (error) {
-        throw new Error(`Failed to update ticket: ${error instanceof Error ? error.message : 'Unknown error'}`)
+        throw new Error(`Failed to update ticket: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
     async listTickets(options?: TicketListOptions): Promise<PaginatedResult<TicketData>> {
-      const params = new URLSearchParams()
+      const params = new URLSearchParams();
 
-      if (options?.limit) params.append('per_page', options.limit.toString())
-      if (options?.cursor) params.append('page[after]', options.cursor)
-      if (options?.status) params.append('status', options.status)
-      if (options?.priority) params.append('priority', options.priority)
-      if (options?.assigneeId) params.append('assignee_id', options.assigneeId)
-      if (options?.requesterId) params.append('requester_id', options.requesterId)
+      if (options?.limit) params.append('per_page', options.limit.toString());
+      if (options?.cursor) params.append('page[after]', options.cursor);
+      if (options?.status) params.append('status', options.status);
+      if (options?.priority) params.append('priority', options.priority);
+      if (options?.assigneeId) params.append('assignee_id', options.assigneeId);
+      if (options?.requesterId) params.append('requester_id', options.requesterId);
 
-      const url = `${baseUrl}/tickets.json${params.toString() ? `?${params.toString()}` : ''}`
+      const url = `${baseUrl}/tickets.json${params.toString() ? `?${params.toString()}` : ''}`;
 
       try {
         const response = await fetch(url, {
@@ -202,23 +202,23 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
             Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
             'Content-Type': 'application/json',
           },
-        })
+        });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        const tickets = (data.tickets || []).map(mapZendeskTicket)
+        const data = (await response.json()) as any;
+        const tickets = (data.tickets || []).map(mapZendeskTicket);
 
         return {
           items: tickets,
           total: data.count,
           hasMore: data.next_page !== null,
           nextCursor: data.after_cursor,
-        }
+        };
       } catch (error) {
-        throw new Error(`Failed to list tickets: ${error instanceof Error ? error.message : 'Unknown error'}`)
+        throw new Error(`Failed to list tickets: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -235,11 +235,11 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
               status: 'closed',
             },
           }),
-        })
+        });
 
-        return response.ok
+        return response.ok;
       } catch {
-        return false
+        return false;
       }
     },
 
@@ -259,16 +259,16 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
               },
             },
           }),
-        })
+        });
 
         if (!response.ok) {
-          const error = await response.json().catch(() => ({}))
-          throw new Error((error as any)?.error || `HTTP ${response.status}`)
+          const error = await response.json().catch(() => ({}));
+          throw new Error((error as any)?.error || `HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        const audit = data.audit || {}
-        const comment = audit.events?.find((e: any) => e.type === 'Comment')
+        const data = (await response.json()) as any;
+        const audit = data.audit || {};
+        const comment = audit.events?.find((e: any) => e.type === 'Comment');
 
         return {
           id: audit.id?.toString() || '',
@@ -277,9 +277,9 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           authorId: audit.author_id?.toString() || '',
           isPublic,
           createdAt: new Date(audit.created_at || Date.now()),
-        }
+        };
       } catch (error) {
-        throw new Error(`Failed to add comment: ${error instanceof Error ? error.message : 'Unknown error'}`)
+        throw new Error(`Failed to add comment: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -290,13 +290,13 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
             Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
             'Content-Type': 'application/json',
           },
-        })
+        });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
+        const data = (await response.json()) as any;
         return (data.comments || []).map((comment: any) => ({
           id: comment.id.toString(),
           ticketId,
@@ -304,9 +304,9 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           authorId: comment.author_id?.toString() || '',
           isPublic: comment.public !== false,
           createdAt: new Date(comment.created_at),
-        }))
+        }));
       } catch (error) {
-        throw new Error(`Failed to list comments: ${error instanceof Error ? error.message : 'Unknown error'}`)
+        throw new Error(`Failed to list comments: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
 
@@ -317,41 +317,41 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
             Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
             'Content-Type': 'application/json',
           },
-        })
+        });
 
         if (!response.ok) {
-          if (response.status === 404) return null
-          throw new Error(`HTTP ${response.status}`)
+          if (response.status === 404) return null;
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        return mapZendeskUser(data.user)
+        const data = (await response.json()) as any;
+        return mapZendeskUser(data.user);
       } catch {
-        return null
+        return null;
       }
     },
 
     async searchUsers(query: string): Promise<SupportUserData[]> {
       try {
-        const params = new URLSearchParams({ query })
+        const params = new URLSearchParams({ query });
         const response = await fetch(`${baseUrl}/users/search.json?${params.toString()}`, {
           headers: {
             Authorization: `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`,
             'Content-Type': 'application/json',
           },
-        })
+        });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
+          throw new Error(`HTTP ${response.status}`);
         }
 
-        const data = (await response.json()) as any
-        return (data.users || []).map(mapZendeskUser)
+        const data = (await response.json()) as any;
+        return (data.users || []).map(mapZendeskUser);
       } catch (error) {
-        throw new Error(`Failed to search users: ${error instanceof Error ? error.message : 'Unknown error'}`)
+        throw new Error(`Failed to search users: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     },
-  }
+  };
 }
 
 /**
@@ -371,7 +371,7 @@ function mapZendeskTicket(ticket: any): TicketData {
     createdAt: new Date(ticket.created_at),
     updatedAt: new Date(ticket.updated_at),
     solvedAt: ticket.solved_at ? new Date(ticket.solved_at) : undefined,
-  }
+  };
 }
 
 /**
@@ -380,19 +380,19 @@ function mapZendeskTicket(ticket: any): TicketData {
 function mapZendeskStatus(status: string): TicketData['status'] {
   switch (status) {
     case 'new':
-      return 'new'
+      return 'new';
     case 'open':
-      return 'open'
+      return 'open';
     case 'pending':
-      return 'pending'
+      return 'pending';
     case 'hold':
-      return 'hold'
+      return 'hold';
     case 'solved':
-      return 'solved'
+      return 'solved';
     case 'closed':
-      return 'closed'
+      return 'closed';
     default:
-      return 'open'
+      return 'open';
   }
 }
 
@@ -406,12 +406,10 @@ function mapZendeskUser(user: any): SupportUserData {
     email: user.email || '',
     role: user.role || 'end-user',
     createdAt: new Date(user.created_at),
-  }
+  };
 }
 
 /**
  * Zendesk provider definition
  */
-export const zendeskProvider = defineProvider(zendeskInfo, async (config) =>
-  createZendeskProvider(config)
-)
+export const zendeskProvider = defineProvider(zendeskInfo, async (config) => createZendeskProvider(config));

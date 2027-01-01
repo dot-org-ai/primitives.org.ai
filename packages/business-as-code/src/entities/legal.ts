@@ -1,4 +1,4 @@
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 /**
  * Legal Entities
@@ -11,8 +11,16 @@ export const Agreement: Noun = {
   description: 'A legal agreement or contract between parties',
   properties: {
     name: { type: 'string', description: 'Agreement name or title' },
-    type: { type: 'string', description: 'Type of agreement', examples: ['NDA', 'MSA', 'SOW', 'SLA', 'DPA', 'employment', 'partnership', 'licensing', 'distribution', 'consulting', 'subscription'] },
-    status: { type: 'string', description: 'Agreement status', examples: ['draft', 'review', 'negotiation', 'pending-signature', 'active', 'expired', 'terminated', 'renewed'] },
+    type: {
+      type: 'string',
+      description: 'Type of agreement',
+      examples: ['NDA', 'MSA', 'SOW', 'SLA', 'DPA', 'employment', 'partnership', 'licensing', 'distribution', 'consulting', 'subscription'],
+    },
+    status: {
+      type: 'string',
+      description: 'Agreement status',
+      examples: ['draft', 'review', 'negotiation', 'pending-signature', 'active', 'expired', 'terminated', 'renewed'],
+    },
     description: { type: 'string', description: 'Agreement description' },
     parties: { type: 'string[]', description: 'Parties to the agreement' },
     counterparty: { type: 'string', description: 'Primary counterparty' },
@@ -56,9 +64,39 @@ export const Agreement: Noun = {
     amendments: { type: 'agreement[]', description: 'Amendment documents', backref: 'parentAgreement' },
     relatedDeals: { type: 'deal[]', description: 'Related deals', backref: 'agreement' },
   },
-  actions: ['create', 'update', 'draft', 'review', 'negotiate', 'approve', 'reject', 'sign', 'execute', 'amend', 'renew', 'terminate', 'expire', 'archive'],
-  events: ['created', 'updated', 'drafted', 'reviewed', 'negotiated', 'approved', 'rejected', 'signed', 'executed', 'amended', 'renewed', 'terminated', 'expired', 'archived'],
-}
+  actions: [
+    'create',
+    'update',
+    'draft',
+    'review',
+    'negotiate',
+    'approve',
+    'reject',
+    'sign',
+    'execute',
+    'amend',
+    'renew',
+    'terminate',
+    'expire',
+    'archive',
+  ],
+  events: [
+    'created',
+    'updated',
+    'drafted',
+    'reviewed',
+    'negotiated',
+    'approved',
+    'rejected',
+    'signed',
+    'executed',
+    'amended',
+    'renewed',
+    'terminated',
+    'expired',
+    'archived',
+  ],
+};
 
 export const License: Noun = {
   singular: 'license',
@@ -66,8 +104,16 @@ export const License: Noun = {
   description: 'A license granted for software, content, or intellectual property',
   properties: {
     name: { type: 'string', description: 'License name' },
-    type: { type: 'string', description: 'Type of license', examples: ['software', 'content', 'patent', 'trademark', 'copyright', 'API', 'SDK', 'data'] },
-    model: { type: 'string', description: 'License model', examples: ['perpetual', 'subscription', 'usage-based', 'seat-based', 'site', 'enterprise', 'OEM'] },
+    type: {
+      type: 'string',
+      description: 'Type of license',
+      examples: ['software', 'content', 'patent', 'trademark', 'copyright', 'API', 'SDK', 'data'],
+    },
+    model: {
+      type: 'string',
+      description: 'License model',
+      examples: ['perpetual', 'subscription', 'usage-based', 'seat-based', 'site', 'enterprise', 'OEM'],
+    },
     status: { type: 'string', description: 'License status', examples: ['draft', 'active', 'suspended', 'expired', 'revoked', 'transferred'] },
     licenseKey: { type: 'string', description: 'License key or identifier' },
     version: { type: 'string', description: 'Licensed version' },
@@ -109,7 +155,7 @@ export const License: Noun = {
   },
   actions: ['create', 'update', 'issue', 'activate', 'suspend', 'renew', 'upgrade', 'downgrade', 'transfer', 'revoke', 'expire'],
   events: ['created', 'updated', 'issued', 'activated', 'suspended', 'renewed', 'upgraded', 'downgraded', 'transferred', 'revoked', 'expired'],
-}
+};
 
 export const IntellectualProperty: Noun = {
   singular: 'intellectualProperty',
@@ -117,8 +163,16 @@ export const IntellectualProperty: Noun = {
   description: 'Intellectual property assets owned or licensed by the organization',
   properties: {
     name: { type: 'string', description: 'IP name or title' },
-    type: { type: 'string', description: 'Type of IP', examples: ['patent', 'trademark', 'copyright', 'trade-secret', 'design', 'domain', 'software'] },
-    status: { type: 'string', description: 'IP status', examples: ['idea', 'pending', 'filed', 'published', 'registered', 'granted', 'expired', 'abandoned', 'opposed'] },
+    type: {
+      type: 'string',
+      description: 'Type of IP',
+      examples: ['patent', 'trademark', 'copyright', 'trade-secret', 'design', 'domain', 'software'],
+    },
+    status: {
+      type: 'string',
+      description: 'IP status',
+      examples: ['idea', 'pending', 'filed', 'published', 'registered', 'granted', 'expired', 'abandoned', 'opposed'],
+    },
     description: { type: 'string', description: 'IP description' },
     registrationNumber: { type: 'string', description: 'Registration or application number' },
     serialNumber: { type: 'string', description: 'Serial number' },
@@ -157,8 +211,21 @@ export const IntellectualProperty: Noun = {
     relatedIP: { type: 'intellectualProperty[]', description: 'Related IP assets', backref: 'relatedIP' },
   },
   actions: ['create', 'update', 'file', 'register', 'publish', 'grant', 'maintain', 'renew', 'license', 'assign', 'abandon', 'enforce'],
-  events: ['created', 'updated', 'filed', 'registered', 'published', 'granted', 'maintained', 'renewed', 'licensed', 'assigned', 'abandoned', 'enforced'],
-}
+  events: [
+    'created',
+    'updated',
+    'filed',
+    'registered',
+    'published',
+    'granted',
+    'maintained',
+    'renewed',
+    'licensed',
+    'assigned',
+    'abandoned',
+    'enforced',
+  ],
+};
 
 export const Compliance: Noun = {
   singular: 'compliance',
@@ -166,9 +233,21 @@ export const Compliance: Noun = {
   description: 'A compliance requirement, certification, or regulatory obligation',
   properties: {
     name: { type: 'string', description: 'Compliance name' },
-    type: { type: 'string', description: 'Type of compliance', examples: ['regulation', 'certification', 'standard', 'policy', 'audit', 'attestation'] },
-    framework: { type: 'string', description: 'Compliance framework', examples: ['SOC2', 'ISO27001', 'GDPR', 'HIPAA', 'PCI-DSS', 'SOX', 'CCPA', 'FedRAMP', 'NIST'] },
-    status: { type: 'string', description: 'Compliance status', examples: ['not-started', 'in-progress', 'compliant', 'non-compliant', 'remediation', 'expired', 'exempt'] },
+    type: {
+      type: 'string',
+      description: 'Type of compliance',
+      examples: ['regulation', 'certification', 'standard', 'policy', 'audit', 'attestation'],
+    },
+    framework: {
+      type: 'string',
+      description: 'Compliance framework',
+      examples: ['SOC2', 'ISO27001', 'GDPR', 'HIPAA', 'PCI-DSS', 'SOX', 'CCPA', 'FedRAMP', 'NIST'],
+    },
+    status: {
+      type: 'string',
+      description: 'Compliance status',
+      examples: ['not-started', 'in-progress', 'compliant', 'non-compliant', 'remediation', 'expired', 'exempt'],
+    },
     scope: { type: 'string', description: 'Compliance scope' },
     description: { type: 'string', description: 'Compliance description' },
     requirements: { type: 'string[]', description: 'List of requirements' },
@@ -206,7 +285,7 @@ export const Compliance: Noun = {
   },
   actions: ['create', 'update', 'assess', 'audit', 'certify', 'remediate', 'renew', 'expire', 'exempt', 'report'],
   events: ['created', 'updated', 'assessed', 'audited', 'certified', 'remediated', 'renewed', 'expired', 'exempted', 'reported'],
-}
+};
 
 export const LegalPolicy: Noun = {
   singular: 'legalPolicy',
@@ -214,13 +293,21 @@ export const LegalPolicy: Noun = {
   description: 'A legal or corporate policy document',
   properties: {
     name: { type: 'string', description: 'Policy name' },
-    type: { type: 'string', description: 'Type of policy', examples: ['privacy', 'security', 'HR', 'ethics', 'acceptable-use', 'data-retention', 'BYOD', 'travel', 'expense', 'procurement'] },
+    type: {
+      type: 'string',
+      description: 'Type of policy',
+      examples: ['privacy', 'security', 'HR', 'ethics', 'acceptable-use', 'data-retention', 'BYOD', 'travel', 'expense', 'procurement'],
+    },
     status: { type: 'string', description: 'Policy status', examples: ['draft', 'review', 'approved', 'published', 'deprecated', 'archived'] },
     version: { type: 'string', description: 'Policy version' },
     description: { type: 'string', description: 'Policy description' },
     purpose: { type: 'string', description: 'Policy purpose' },
     scope: { type: 'string', description: 'Policy scope' },
-    applicableTo: { type: 'string[]', description: 'Applicable to', examples: ['all-employees', 'contractors', 'vendors', 'customers', 'executives'] },
+    applicableTo: {
+      type: 'string[]',
+      description: 'Applicable to',
+      examples: ['all-employees', 'contractors', 'vendors', 'customers', 'executives'],
+    },
     effectiveDate: { type: 'date', description: 'Effective date' },
     reviewDate: { type: 'date', description: 'Next review date' },
     lastReviewDate: { type: 'date', description: 'Last review date' },
@@ -254,7 +341,7 @@ export const LegalPolicy: Noun = {
   },
   actions: ['create', 'update', 'draft', 'review', 'approve', 'publish', 'deprecate', 'archive', 'acknowledge', 'enforce'],
   events: ['created', 'updated', 'drafted', 'reviewed', 'approved', 'published', 'deprecated', 'archived', 'acknowledged', 'enforced'],
-}
+};
 
 export const Trademark: Noun = {
   singular: 'trademark',
@@ -264,7 +351,11 @@ export const Trademark: Noun = {
     name: { type: 'string', description: 'Trademark name' },
     mark: { type: 'string', description: 'The trademark text or symbol' },
     type: { type: 'string', description: 'Type of mark', examples: ['word', 'design', 'combined', 'sound', 'color', 'motion', '3D'] },
-    status: { type: 'string', description: 'Trademark status', examples: ['concept', 'search', 'filed', 'published', 'opposed', 'registered', 'renewed', 'expired', 'abandoned', 'cancelled'] },
+    status: {
+      type: 'string',
+      description: 'Trademark status',
+      examples: ['concept', 'search', 'filed', 'published', 'opposed', 'registered', 'renewed', 'expired', 'abandoned', 'cancelled'],
+    },
     registrationNumber: { type: 'string', description: 'Registration number' },
     applicationNumber: { type: 'string', description: 'Application number' },
     filingDate: { type: 'date', description: 'Filing date' },
@@ -294,8 +385,21 @@ export const Trademark: Noun = {
     products: { type: 'product[]', description: 'Associated products', backref: 'trademarks' },
   },
   actions: ['create', 'update', 'search', 'file', 'register', 'renew', 'maintain', 'license', 'abandon', 'cancel', 'enforce', 'monitor'],
-  events: ['created', 'updated', 'searched', 'filed', 'registered', 'renewed', 'maintained', 'licensed', 'abandoned', 'cancelled', 'enforced', 'monitored'],
-}
+  events: [
+    'created',
+    'updated',
+    'searched',
+    'filed',
+    'registered',
+    'renewed',
+    'maintained',
+    'licensed',
+    'abandoned',
+    'cancelled',
+    'enforced',
+    'monitored',
+  ],
+};
 
 // Export all legal entities
 export const LegalEntities = {
@@ -305,6 +409,6 @@ export const LegalEntities = {
   Compliance,
   LegalPolicy,
   Trademark,
-}
+};
 
-export default LegalEntities
+export default LegalEntities;

@@ -2,9 +2,9 @@
  * Type validation and checking functionality for digital workers
  */
 
-import { generateObject } from 'ai-functions'
-import { schema as convertSchema, type SimpleSchema } from 'ai-functions'
-import type { TypeCheckResult, IsOptions } from './types.js'
+import { generateObject } from 'ai-functions';
+import { schema as convertSchema, type SimpleSchema } from 'ai-functions';
+import type { TypeCheckResult, IsOptions } from './types.js';
 
 /**
  * Check if a value matches an expected type or schema
@@ -47,31 +47,23 @@ import type { TypeCheckResult, IsOptions } from './types.js'
  * console.log(result.value) // 123 (as number)
  * ```
  */
-export async function is(
-  value: unknown,
-  type: string | SimpleSchema,
-  options: IsOptions = {}
-): Promise<TypeCheckResult> {
-  const { coerce = false, strict = false } = options
+export async function is(value: unknown, type: string | SimpleSchema, options: IsOptions = {}): Promise<TypeCheckResult> {
+  const { coerce = false, strict = false } = options;
 
   // Handle simple type strings
   if (typeof type === 'string') {
-    return validateSimpleType(value, type, { coerce, strict })
+    return validateSimpleType(value, type, { coerce, strict });
   }
 
   // Handle schema validation
-  return validateSchema(value, type, { coerce, strict })
+  return validateSchema(value, type, { coerce, strict });
 }
 
 /**
  * Validate against a simple type name
  */
-async function validateSimpleType(
-  value: unknown,
-  type: string,
-  options: IsOptions
-): Promise<TypeCheckResult> {
-  const { coerce, strict } = options
+async function validateSimpleType(value: unknown, type: string, options: IsOptions): Promise<TypeCheckResult> {
+  const { coerce, strict } = options;
 
   // Built-in JavaScript types
   const builtInTypes: Record<string, (v: unknown) => boolean> = {
@@ -83,20 +75,20 @@ async function validateSimpleType(
     null: (v) => v === null,
     undefined: (v) => v === undefined,
     function: (v) => typeof v === 'function',
-  }
+  };
 
   // Check built-in types first
   if (type in builtInTypes) {
-    const isValid = builtInTypes[type]!(value)
+    const isValid = builtInTypes[type]!(value);
 
     if (!isValid && coerce) {
       // Try to coerce the value
-      const coerced = coerceValue(value, type)
+      const coerced = coerceValue(value, type);
       if (coerced.success) {
         return {
           valid: true,
           value: coerced.value,
-        }
+        };
       }
     }
 
@@ -104,7 +96,7 @@ async function validateSimpleType(
       valid: isValid,
       value: isValid ? value : undefined,
       errors: isValid ? undefined : [`Value is not a valid ${type}`],
-    }
+    };
   }
 
   // Use AI for complex type validation
@@ -125,48 +117,44 @@ Value: ${JSON.stringify(value)}
 Type: ${type}
 
 Determine if the value is valid for this type.`,
-  })
+  });
 
   const validation = result.object as unknown as {
-    valid: boolean
-    errors: string[]
-    coercedValue?: unknown
-  }
+    valid: boolean;
+    errors: string[];
+    coercedValue?: unknown;
+  };
 
   return {
     valid: validation.valid,
     value: coerce && validation.coercedValue !== undefined ? validation.coercedValue : value,
     errors: validation.valid ? undefined : validation.errors,
-  }
+  };
 }
 
 /**
  * Validate against a schema
  */
-async function validateSchema(
-  value: unknown,
-  schema: SimpleSchema,
-  options: IsOptions
-): Promise<TypeCheckResult> {
-  const { coerce, strict } = options
+async function validateSchema(value: unknown, schema: SimpleSchema, options: IsOptions): Promise<TypeCheckResult> {
+  const { coerce, strict } = options;
 
   try {
     // Convert SimpleSchema to Zod schema
-    const zodSchema = convertSchema(schema)
+    const zodSchema = convertSchema(schema);
 
     // Parse the value
-    const parsed = zodSchema.parse(value)
+    const parsed = zodSchema.parse(value);
 
     return {
       valid: true,
       value: parsed,
-    }
+    };
   } catch (error) {
     if (strict) {
       return {
         valid: false,
         errors: [(error as Error).message],
-      }
+      };
     }
 
     // Use AI for more flexible validation
@@ -190,61 +178,58 @@ Schema:
 ${JSON.stringify(schema, null, 2)}
 
 Check if the value matches the schema structure and types.`,
-    })
+    });
 
     const validation = result.object as unknown as {
-      valid: boolean
-      errors: string[]
-      coercedValue?: unknown
-    }
+      valid: boolean;
+      errors: string[];
+      coercedValue?: unknown;
+    };
 
     return {
       valid: validation.valid,
       value: coerce && validation.coercedValue !== undefined ? validation.coercedValue : value,
       errors: validation.valid ? undefined : validation.errors,
-    }
+    };
   }
 }
 
 /**
  * Try to coerce a value to a specific type
  */
-function coerceValue(
-  value: unknown,
-  type: string
-): { success: boolean; value?: unknown } {
+function coerceValue(value: unknown, type: string): { success: boolean; value?: unknown } {
   try {
     switch (type) {
       case 'string':
-        return { success: true, value: String(value) }
+        return { success: true, value: String(value) };
 
       case 'number':
-        const num = Number(value)
-        return { success: !isNaN(num), value: num }
+        const num = Number(value);
+        return { success: !isNaN(num), value: num };
 
       case 'boolean':
         if (typeof value === 'string') {
-          const lower = value.toLowerCase()
+          const lower = value.toLowerCase();
           if (lower === 'true' || lower === '1') {
-            return { success: true, value: true }
+            return { success: true, value: true };
           }
           if (lower === 'false' || lower === '0') {
-            return { success: true, value: false }
+            return { success: true, value: false };
           }
         }
-        return { success: true, value: Boolean(value) }
+        return { success: true, value: Boolean(value) };
 
       case 'array':
         if (Array.isArray(value)) {
-          return { success: true, value }
+          return { success: true, value };
         }
-        return { success: true, value: [value] }
+        return { success: true, value: [value] };
 
       default:
-        return { success: false }
+        return { success: false };
     }
   } catch {
-    return { success: false }
+    return { success: false };
   }
 }
 
@@ -261,15 +246,15 @@ function coerceValue(
  * ```
  */
 is.email = async (value: unknown): Promise<TypeCheckResult> => {
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-  const valid = typeof value === 'string' && emailRegex.test(value)
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const valid = typeof value === 'string' && emailRegex.test(value);
 
   return {
     valid,
     value: valid ? value : undefined,
     errors: valid ? undefined : ['Invalid email format'],
-  }
-}
+  };
+};
 
 /**
  * Check if a value is a valid URL
@@ -283,21 +268,21 @@ is.url = async (value: unknown): Promise<TypeCheckResult> => {
       return {
         valid: false,
         errors: ['Value must be a string'],
-      }
+      };
     }
 
-    new URL(value)
+    new URL(value);
     return {
       valid: true,
       value,
-    }
+    };
   } catch {
     return {
       valid: false,
       errors: ['Invalid URL format'],
-    }
+    };
   }
-}
+};
 
 /**
  * Check if a value is a valid date
@@ -307,24 +292,24 @@ is.url = async (value: unknown): Promise<TypeCheckResult> => {
  * @returns Promise resolving to validation result
  */
 is.date = async (value: unknown, options: IsOptions = {}): Promise<TypeCheckResult> => {
-  const { coerce } = options
+  const { coerce } = options;
 
   if (value instanceof Date) {
     return {
       valid: !isNaN(value.getTime()),
       value,
       errors: isNaN(value.getTime()) ? ['Invalid date'] : undefined,
-    }
+    };
   }
 
   if (coerce) {
     try {
-      const date = new Date(value as string | number)
+      const date = new Date(value as string | number);
       if (!isNaN(date.getTime())) {
         return {
           valid: true,
           value: date,
-        }
+        };
       }
     } catch {
       // Fall through to invalid
@@ -334,8 +319,8 @@ is.date = async (value: unknown, options: IsOptions = {}): Promise<TypeCheckResu
   return {
     valid: false,
     errors: ['Invalid date'],
-  }
-}
+  };
+};
 
 /**
  * Check if a value matches a custom validation function
@@ -352,21 +337,18 @@ is.date = async (value: unknown, options: IsOptions = {}): Promise<TypeCheckResu
  * )
  * ```
  */
-is.custom = async (
-  value: unknown,
-  validator: (v: unknown) => boolean | Promise<boolean>
-): Promise<TypeCheckResult> => {
+is.custom = async (value: unknown, validator: (v: unknown) => boolean | Promise<boolean>): Promise<TypeCheckResult> => {
   try {
-    const valid = await validator(value)
+    const valid = await validator(value);
     return {
       valid,
       value: valid ? value : undefined,
       errors: valid ? undefined : ['Custom validation failed'],
-    }
+    };
   } catch (error) {
     return {
       valid: false,
       errors: [(error as Error).message],
-    }
+    };
   }
-}
+};

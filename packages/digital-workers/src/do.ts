@@ -2,8 +2,8 @@
  * Task execution functionality for digital workers
  */
 
-import { define } from 'ai-functions'
-import type { TaskResult, DoOptions } from './types.js'
+import { define } from 'ai-functions';
+import type { TaskResult, DoOptions } from './types.js';
 
 /**
  * Execute a task
@@ -56,19 +56,11 @@ import type { TaskResult, DoOptions } from './types.js'
  * })
  * ```
  */
-export async function doTask<T = unknown>(
-  task: string,
-  options: DoOptions = {}
-): Promise<TaskResult<T>> {
-  const {
-    maxRetries = 0,
-    timeout,
-    background = false,
-    context,
-  } = options
+export async function doTask<T = unknown>(task: string, options: DoOptions = {}): Promise<TaskResult<T>> {
+  const { maxRetries = 0, timeout, background = false, context } = options;
 
-  const startTime = Date.now()
-  const steps: TaskResult<T>['steps'] = []
+  const startTime = Date.now();
+  const steps: TaskResult<T>['steps'] = [];
 
   // Use agentic function for complex tasks
   const taskFn = define.agentic({
@@ -92,23 +84,19 @@ Work step-by-step to complete the task. Use available tools as needed.
 Document each step you take for transparency.`,
     maxIterations: 10,
     tools: [], // Tools would be provided by the execution environment
-  })
+  });
 
-  let retries = 0
-  let lastError: Error | undefined
+  let retries = 0;
+  let lastError: Error | undefined;
 
   while (retries <= maxRetries) {
     try {
-      const response = await Promise.race([
+      const response = (await Promise.race([
         taskFn.call({ task, contextInfo: context ? JSON.stringify(context) : '' }),
-        timeout
-          ? new Promise((_, reject) =>
-              setTimeout(() => reject(new Error('Task timeout')), timeout)
-            )
-          : new Promise(() => {}), // Never resolves if no timeout
-      ]) as unknown
+        timeout ? new Promise((_, reject) => setTimeout(() => reject(new Error('Task timeout')), timeout)) : new Promise(() => {}), // Never resolves if no timeout
+      ])) as unknown;
 
-      const typedResponse = response as { result: T; steps?: Array<{ action: string; result: unknown }> }
+      const typedResponse = response as { result: T; steps?: Array<{ action: string; result: unknown }> };
 
       // Track steps if provided
       if (typedResponse.steps) {
@@ -117,37 +105,35 @@ Document each step you take for transparency.`,
             ...step,
             timestamp: new Date(),
           }))
-        )
+        );
       }
 
-      const duration = Date.now() - startTime
+      const duration = Date.now() - startTime;
 
       return {
         result: typedResponse.result,
         success: true,
         duration,
         steps,
-      }
+      };
     } catch (error) {
-      lastError = error as Error
-      retries++
+      lastError = error as Error;
+      retries++;
 
       if (retries <= maxRetries) {
         steps.push({
           action: `Retry attempt ${retries}`,
           result: { error: lastError.message },
           timestamp: new Date(),
-        })
+        });
 
         // Exponential backoff
-        await new Promise((resolve) =>
-          setTimeout(resolve, Math.pow(2, retries) * 1000)
-        )
+        await new Promise((resolve) => setTimeout(resolve, Math.pow(2, retries) * 1000));
       }
     }
   }
 
-  const duration = Date.now() - startTime
+  const duration = Date.now() - startTime;
 
   return {
     result: undefined as T,
@@ -155,11 +141,11 @@ Document each step you take for transparency.`,
     error: lastError?.message || 'Task failed',
     duration,
     steps,
-  }
+  };
 }
 
 // Export as 'do' with proper typing
-export { doTask as do }
+export { doTask as do };
 
 /**
  * Execute multiple tasks in parallel
@@ -182,12 +168,9 @@ export { doTask as do }
  * console.log(`Completed ${successful.length} of ${results.length} tasks`)
  * ```
  */
-doTask.parallel = async <T = unknown>(
-  tasks: string[],
-  options: DoOptions = {}
-): Promise<Array<TaskResult<T>>> => {
-  return Promise.all(tasks.map((task) => doTask<T>(task, options)))
-}
+doTask.parallel = async <T = unknown>(tasks: string[], options: DoOptions = {}): Promise<Array<TaskResult<T>>> => {
+  return Promise.all(tasks.map((task) => doTask<T>(task, options)));
+};
 
 /**
  * Execute tasks in sequence
@@ -207,24 +190,21 @@ doTask.parallel = async <T = unknown>(
  * })
  * ```
  */
-doTask.sequence = async <T = unknown>(
-  tasks: string[],
-  options: DoOptions = {}
-): Promise<Array<TaskResult<T>>> => {
-  const results: Array<TaskResult<T>> = []
+doTask.sequence = async <T = unknown>(tasks: string[], options: DoOptions = {}): Promise<Array<TaskResult<T>>> => {
+  const results: Array<TaskResult<T>> = [];
 
   for (const task of tasks) {
-    const result = await doTask<T>(task, options)
-    results.push(result)
+    const result = await doTask<T>(task, options);
+    results.push(result);
 
     // Stop if a task fails (unless we're continuing on error)
     if (!result.success && !options.context?.continueOnError) {
-      break
+      break;
     }
   }
 
-  return results
-}
+  return results;
+};
 
 /**
  * Execute a task with specific dependencies
@@ -243,25 +223,21 @@ doTask.sequence = async <T = unknown>(
  * )
  * ```
  */
-doTask.withDependencies = async <T = unknown>(
-  task: string,
-  dependencies: string[],
-  options: DoOptions = {}
-): Promise<TaskResult<T>> => {
+doTask.withDependencies = async <T = unknown>(task: string, dependencies: string[], options: DoOptions = {}): Promise<TaskResult<T>> => {
   // Execute dependencies in sequence
-  const depResults = await doTask.sequence(dependencies, options)
+  const depResults = await doTask.sequence(dependencies, options);
 
   // Check if all dependencies succeeded
-  const allSuccessful = depResults.every((r) => r.success)
+  const allSuccessful = depResults.every((r) => r.success);
 
   if (!allSuccessful) {
-    const failed = depResults.filter((r) => !r.success)
+    const failed = depResults.filter((r) => !r.success);
     return {
       result: undefined as T,
       success: false,
       error: `Dependencies failed: ${failed.map((r) => r.error).join(', ')}`,
       duration: 0,
-    }
+    };
   }
 
   // Execute main task with dependency results as context
@@ -271,5 +247,5 @@ doTask.withDependencies = async <T = unknown>(
       ...options.context,
       dependencies: depResults.map((r) => r.result),
     },
-  })
-}
+  });
+};

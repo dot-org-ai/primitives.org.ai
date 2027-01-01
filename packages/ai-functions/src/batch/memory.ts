@@ -15,64 +15,64 @@ import {
   type BatchQueueOptions,
   type BatchResult,
   type BatchSubmitResult,
-} from '../batch-queue.js'
-import { generateObject, generateText } from '../generate.js'
+} from '../batch-queue.js';
+import { generateObject, generateText } from '../generate.js';
 
 // ============================================================================
 // Types
 // ============================================================================
 
 interface MemoryBatch {
-  id: string
-  items: BatchItem[]
-  options: BatchQueueOptions
-  status: 'pending' | 'in_progress' | 'completed' | 'failed'
-  results: BatchResult[]
-  createdAt: Date
-  completedAt?: Date
+  id: string;
+  items: BatchItem[];
+  options: BatchQueueOptions;
+  status: 'pending' | 'in_progress' | 'completed' | 'failed';
+  results: BatchResult[];
+  createdAt: Date;
+  completedAt?: Date;
 }
 
 // ============================================================================
 // Storage
 // ============================================================================
 
-const batches = new Map<string, MemoryBatch>()
-let batchCounter = 0
+const batches = new Map<string, MemoryBatch>();
+let batchCounter = 0;
 
 /**
  * Options for the memory adapter
  */
 export interface MemoryAdapterOptions {
   /** Simulate processing delay in ms */
-  delay?: number
+  delay?: number;
   /** Mock handler for custom processing */
-  handler?: (item: BatchItem) => Promise<unknown>
+  handler?: (item: BatchItem) => Promise<unknown>;
   /** Simulate failure rate (0-1) */
-  failureRate?: number
+  failureRate?: number;
 }
 
-let memoryOptions: MemoryAdapterOptions = {}
+let memoryOptions: MemoryAdapterOptions = {};
 
 /**
  * Configure the memory adapter
  */
 export function configureMemoryAdapter(options: MemoryAdapterOptions): void {
-  memoryOptions = options
+  memoryOptions = options;
 }
 
 /**
  * Clear all stored batches (for testing)
  */
 export function clearBatches(): void {
-  batches.clear()
-  batchCounter = 0
+  batches.clear();
+  batchCounter = 0;
 }
 
 /**
  * Get all stored batches (for testing)
  */
 export function getBatches(): Map<string, MemoryBatch> {
-  return batches
+  return batches;
 }
 
 // ============================================================================
@@ -81,7 +81,7 @@ export function getBatches(): Map<string, MemoryBatch> {
 
 const memoryAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const batchId = `batch_memory_${++batchCounter}`
+    const batchId = `batch_memory_${++batchCounter}`;
 
     const batch: MemoryBatch = {
       id: batchId,
@@ -90,12 +90,12 @@ const memoryAdapter: BatchAdapter = {
       status: 'pending',
       results: [],
       createdAt: new Date(),
-    }
+    };
 
-    batches.set(batchId, batch)
+    batches.set(batchId, batch);
 
     // Start processing asynchronously
-    const completion = processMemoryBatch(batch)
+    const completion = processMemoryBatch(batch);
 
     const job: BatchJob = {
       id: batchId,
@@ -106,19 +106,19 @@ const memoryAdapter: BatchAdapter = {
       failedItems: 0,
       createdAt: batch.createdAt,
       webhookUrl: options.webhookUrl,
-    }
+    };
 
-    return { job, completion }
+    return { job, completion };
   },
 
   async getStatus(batchId: string): Promise<BatchJob> {
-    const batch = batches.get(batchId)
+    const batch = batches.get(batchId);
     if (!batch) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
 
-    const completedItems = batch.results.filter((r) => r.status === 'completed').length
-    const failedItems = batch.results.filter((r) => r.status === 'failed').length
+    const completedItems = batch.results.filter((r) => r.status === 'completed').length;
+    const failedItems = batch.results.filter((r) => r.status === 'failed').length;
 
     return {
       id: batch.id,
@@ -129,66 +129,66 @@ const memoryAdapter: BatchAdapter = {
       failedItems,
       createdAt: batch.createdAt,
       completedAt: batch.completedAt,
-    }
+    };
   },
 
   async cancel(batchId: string): Promise<void> {
-    const batch = batches.get(batchId)
+    const batch = batches.get(batchId);
     if (!batch) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
-    batch.status = 'failed'
+    batch.status = 'failed';
   },
 
   async getResults(batchId: string): Promise<BatchResult[]> {
-    const batch = batches.get(batchId)
+    const batch = batches.get(batchId);
     if (!batch) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
-    return batch.results
+    return batch.results;
   },
 
   async waitForCompletion(batchId: string): Promise<BatchResult[]> {
-    const batch = batches.get(batchId)
+    const batch = batches.get(batchId);
     if (!batch) {
-      throw new Error(`Batch not found: ${batchId}`)
+      throw new Error(`Batch not found: ${batchId}`);
     }
 
     // Wait for completion
     while (batch.status !== 'completed' && batch.status !== 'failed') {
-      await new Promise((resolve) => setTimeout(resolve, 100))
+      await new Promise((resolve) => setTimeout(resolve, 100));
     }
 
-    return batch.results
+    return batch.results;
   },
-}
+};
 
 // ============================================================================
 // Processing
 // ============================================================================
 
 async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
-  batch.status = 'in_progress'
+  batch.status = 'in_progress';
 
   // Optional delay
   if (memoryOptions.delay) {
-    await new Promise((resolve) => setTimeout(resolve, memoryOptions.delay))
+    await new Promise((resolve) => setTimeout(resolve, memoryOptions.delay));
   }
 
-  const results: BatchResult[] = []
+  const results: BatchResult[] = [];
 
   for (const item of batch.items) {
     try {
       // Simulate failure
       if (memoryOptions.failureRate && Math.random() < memoryOptions.failureRate) {
-        throw new Error('Simulated failure')
+        throw new Error('Simulated failure');
       }
 
-      let result: unknown
+      let result: unknown;
 
       if (memoryOptions.handler) {
         // Use custom handler
-        result = await memoryOptions.handler(item)
+        result = await memoryOptions.handler(item);
       } else if (item.schema) {
         // Generate structured output
         const response = await generateObject({
@@ -198,8 +198,8 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
           system: item.options?.system,
           temperature: item.options?.temperature,
           maxTokens: item.options?.maxTokens,
-        })
-        result = response.object
+        });
+        result = response.object;
       } else {
         // Generate text
         const response = await generateText({
@@ -208,8 +208,8 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
           system: item.options?.system,
           temperature: item.options?.temperature,
           maxTokens: item.options?.maxTokens,
-        })
-        result = response.text
+        });
+        result = response.text;
       }
 
       results.push({
@@ -222,32 +222,32 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
           completionTokens: 200,
           totalTokens: 300,
         },
-      })
+      });
     } catch (error) {
       results.push({
         id: item.id,
         customId: item.id,
         status: 'failed',
         error: error instanceof Error ? error.message : 'Unknown error',
-      })
+      });
     }
   }
 
-  batch.results = results
-  batch.status = results.every((r) => r.status === 'completed') ? 'completed' : 'failed'
-  batch.completedAt = new Date()
+  batch.results = results;
+  batch.status = results.every((r) => r.status === 'completed') ? 'completed' : 'failed';
+  batch.completedAt = new Date();
 
-  return results
+  return results;
 }
 
 // ============================================================================
 // Register Adapter
 // ============================================================================
 
-registerBatchAdapter('openai', memoryAdapter)
-registerBatchAdapter('anthropic', memoryAdapter)
-registerBatchAdapter('google', memoryAdapter)
-registerBatchAdapter('bedrock', memoryAdapter)
-registerBatchAdapter('cloudflare', memoryAdapter)
+registerBatchAdapter('openai', memoryAdapter);
+registerBatchAdapter('anthropic', memoryAdapter);
+registerBatchAdapter('google', memoryAdapter);
+registerBatchAdapter('bedrock', memoryAdapter);
+registerBatchAdapter('cloudflare', memoryAdapter);
 
-export { memoryAdapter }
+export { memoryAdapter };

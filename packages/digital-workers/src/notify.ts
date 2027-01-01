@@ -2,16 +2,7 @@
  * Notification functionality for digital workers
  */
 
-import type {
-  Worker,
-  Team,
-  WorkerRef,
-  ActionTarget,
-  ContactChannel,
-  NotifyResult,
-  NotifyOptions,
-  Contacts,
-} from './types.js'
+import type { Worker, Team, WorkerRef, ActionTarget, ContactChannel, NotifyResult, NotifyOptions, Contacts } from './types.js';
 
 /**
  * Send a notification to a worker or team
@@ -39,18 +30,14 @@ import type {
  * await notify(engineering, 'Sprint planning tomorrow', { via: 'slack' })
  * ```
  */
-export async function notify(
-  target: ActionTarget,
-  message: string,
-  options: NotifyOptions = {}
-): Promise<NotifyResult> {
-  const { via, priority = 'normal', fallback = false, timeout, context, metadata } = options
+export async function notify(target: ActionTarget, message: string, options: NotifyOptions = {}): Promise<NotifyResult> {
+  const { via, priority = 'normal', fallback = false, timeout, context, metadata } = options;
 
   // Resolve target to get contacts
-  const { contacts, recipients } = resolveTarget(target)
+  const { contacts, recipients } = resolveTarget(target);
 
   // Determine which channels to use
-  const channels = resolveChannels(via, contacts, priority)
+  const channels = resolveChannels(via, contacts, priority);
 
   if (channels.length === 0) {
     return {
@@ -59,26 +46,26 @@ export async function notify(
       sentAt: new Date(),
       messageId: generateMessageId(),
       delivery: [],
-    }
+    };
   }
 
   // Send to each channel
   const delivery = await Promise.all(
     channels.map(async (channel) => {
       try {
-        await sendToChannel(channel, message, contacts, { priority, metadata })
-        return { channel, status: 'sent' as const }
+        await sendToChannel(channel, message, contacts, { priority, metadata });
+        return { channel, status: 'sent' as const };
       } catch (error) {
         return {
           channel,
           status: 'failed' as const,
           error: error instanceof Error ? error.message : 'Unknown error',
-        }
+        };
       }
     })
-  )
+  );
 
-  const sent = delivery.some((d) => d.status === 'sent')
+  const sent = delivery.some((d) => d.status === 'sent');
 
   return {
     sent,
@@ -87,7 +74,7 @@ export async function notify(
     sentAt: new Date(),
     messageId: generateMessageId(),
     delivery,
-  }
+  };
 }
 
 /**
@@ -98,13 +85,9 @@ export async function notify(
  * await notify.alert(oncallEngineer, 'Production is down!')
  * ```
  */
-notify.alert = async (
-  target: ActionTarget,
-  message: string,
-  options: NotifyOptions = {}
-): Promise<NotifyResult> => {
-  return notify(target, message, { ...options, priority: 'urgent' })
-}
+notify.alert = async (target: ActionTarget, message: string, options: NotifyOptions = {}): Promise<NotifyResult> => {
+  return notify(target, message, { ...options, priority: 'urgent' });
+};
 
 /**
  * Send a low-priority info notification
@@ -114,13 +97,9 @@ notify.alert = async (
  * await notify.info(team, 'Weekly sync notes posted')
  * ```
  */
-notify.info = async (
-  target: ActionTarget,
-  message: string,
-  options: NotifyOptions = {}
-): Promise<NotifyResult> => {
-  return notify(target, message, { ...options, priority: 'low' })
-}
+notify.info = async (target: ActionTarget, message: string, options: NotifyOptions = {}): Promise<NotifyResult> => {
+  return notify(target, message, { ...options, priority: 'low' });
+};
 
 /**
  * Send a rich notification with title and body
@@ -133,15 +112,10 @@ notify.info = async (
  * })
  * ```
  */
-notify.rich = async (
-  target: ActionTarget,
-  title: string,
-  body: string,
-  options: NotifyOptions = {}
-): Promise<NotifyResult> => {
-  const message = `**${title}**\n\n${body}`
-  return notify(target, message, options)
-}
+notify.rich = async (target: ActionTarget, title: string, body: string, options: NotifyOptions = {}): Promise<NotifyResult> => {
+  const message = `**${title}**\n\n${body}`;
+  return notify(target, message, options);
+};
 
 /**
  * Send notifications in batch
@@ -157,15 +131,13 @@ notify.rich = async (
  */
 notify.batch = async (
   notifications: Array<{
-    target: ActionTarget
-    message: string
-    options?: NotifyOptions
+    target: ActionTarget;
+    message: string;
+    options?: NotifyOptions;
   }>
 ): Promise<NotifyResult[]> => {
-  return Promise.all(
-    notifications.map(({ target, message, options }) => notify(target, message, options))
-  )
-}
+  return Promise.all(notifications.map(({ target, message, options }) => notify(target, message, options)));
+};
 
 /**
  * Schedule a notification for later
@@ -185,15 +157,15 @@ notify.schedule = async (
   when: Date | number,
   options: NotifyOptions = {}
 ): Promise<{ scheduled: true; scheduledFor: Date; messageId: string }> => {
-  const scheduledFor = when instanceof Date ? when : new Date(Date.now() + when)
+  const scheduledFor = when instanceof Date ? when : new Date(Date.now() + when);
 
   // In a real implementation, this would store the scheduled notification
   return {
     scheduled: true,
     scheduledFor,
     messageId: generateMessageId('scheduled'),
-  }
-}
+  };
+};
 
 // ============================================================================
 // Internal Helpers
@@ -203,15 +175,15 @@ notify.schedule = async (
  * Resolve an action target to contacts and recipients
  */
 function resolveTarget(target: ActionTarget): {
-  contacts: Contacts
-  recipients: WorkerRef[]
+  contacts: Contacts;
+  recipients: WorkerRef[];
 } {
   if (typeof target === 'string') {
     // Just an ID - return empty contacts, would need to look up
     return {
       contacts: {},
       recipients: [{ id: target }],
-    }
+    };
   }
 
   if ('contacts' in target) {
@@ -219,56 +191,52 @@ function resolveTarget(target: ActionTarget): {
     const recipients: WorkerRef[] =
       'members' in target
         ? target.members // Team
-        : [{ id: target.id, type: target.type, name: target.name }] // Worker
+        : [{ id: target.id, type: target.type, name: target.name }]; // Worker
 
     return {
       contacts: target.contacts,
       recipients,
-    }
+    };
   }
 
   // WorkerRef - no contacts available
   return {
     contacts: {},
     recipients: [target],
-  }
+  };
 }
 
 /**
  * Determine which channels to use based on options and contacts
  */
-function resolveChannels(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts,
-  priority: string
-): ContactChannel[] {
+function resolveChannels(via: ContactChannel | ContactChannel[] | undefined, contacts: Contacts, priority: string): ContactChannel[] {
   // If specific channels requested, use those
   if (via) {
-    const requested = Array.isArray(via) ? via : [via]
+    const requested = Array.isArray(via) ? via : [via];
     // Filter to only channels that exist in contacts
-    return requested.filter((channel) => contacts[channel] !== undefined)
+    return requested.filter((channel) => contacts[channel] !== undefined);
   }
 
   // Otherwise, use available channels based on priority
-  const available = Object.keys(contacts) as ContactChannel[]
+  const available = Object.keys(contacts) as ContactChannel[];
 
   if (available.length === 0) {
-    return []
+    return [];
   }
 
-  const firstChannel = available[0]
+  const firstChannel = available[0];
   if (!firstChannel) {
-    return []
+    return [];
   }
 
   // For urgent, try multiple channels
   if (priority === 'urgent') {
-    const urgentChannels: ContactChannel[] = ['slack', 'sms', 'phone']
-    return available.filter((c) => urgentChannels.includes(c))
+    const urgentChannels: ContactChannel[] = ['slack', 'sms', 'phone'];
+    return available.filter((c) => urgentChannels.includes(c));
   }
 
   // Default to first available
-  return [firstChannel]
+  return [firstChannel];
 }
 
 /**
@@ -280,10 +248,10 @@ async function sendToChannel(
   contacts: Contacts,
   options: { priority?: string; metadata?: Record<string, unknown> }
 ): Promise<void> {
-  const contact = contacts[channel]
+  const contact = contacts[channel];
 
   if (!contact) {
-    throw new Error(`No ${channel} contact configured`)
+    throw new Error(`No ${channel} contact configured`);
   }
 
   // In a real implementation, this would:
@@ -292,12 +260,12 @@ async function sendToChannel(
   // 3. Handle delivery confirmation
 
   // For now, simulate success
-  await new Promise((resolve) => setTimeout(resolve, 10))
+  await new Promise((resolve) => setTimeout(resolve, 10));
 }
 
 /**
  * Generate a unique message ID
  */
 function generateMessageId(prefix = 'msg'): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 }

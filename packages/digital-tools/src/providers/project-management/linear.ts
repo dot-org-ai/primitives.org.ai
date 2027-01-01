@@ -18,10 +18,10 @@ import type {
   IssueCommentData,
   PaginatedResult,
   PaginationOptions,
-} from '../types.js'
-import { defineProvider } from '../registry.js'
+} from '../types.js';
+import { defineProvider } from '../registry.js';
 
-const LINEAR_API_URL = 'https://api.linear.app/graphql'
+const LINEAR_API_URL = 'https://api.linear.app/graphql';
 
 /**
  * Linear provider info
@@ -35,16 +35,12 @@ export const linearInfo: ProviderInfo = {
   docsUrl: 'https://developers.linear.app',
   requiredConfig: ['apiKey'],
   optionalConfig: [],
-}
+};
 
 /**
  * GraphQL query helper
  */
-async function graphqlRequest<T = any>(
-  apiKey: string,
-  query: string,
-  variables?: Record<string, any>
-): Promise<T> {
+async function graphqlRequest<T = any>(apiKey: string, query: string, variables?: Record<string, any>): Promise<T> {
   const response = await fetch(LINEAR_API_URL, {
     method: 'POST',
     headers: {
@@ -52,55 +48,52 @@ async function graphqlRequest<T = any>(
       Authorization: apiKey,
     },
     body: JSON.stringify({ query, variables }),
-  })
+  });
 
-  const result = (await response.json()) as any
+  const result = (await response.json()) as any;
 
   if (result.errors) {
-    throw new Error(result.errors[0]?.message || 'GraphQL query failed')
+    throw new Error(result.errors[0]?.message || 'GraphQL query failed');
   }
 
-  return result.data as T
+  return result.data as T;
 }
 
 /**
  * Create Linear project management provider
  */
 export function createLinearProvider(config: ProviderConfig): ProjectManagementProvider {
-  let apiKey: string
+  let apiKey: string;
 
   return {
     info: linearInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      apiKey = cfg.apiKey as string
+      apiKey = cfg.apiKey as string;
 
       if (!apiKey) {
-        throw new Error('Linear API key is required')
+        throw new Error('Linear API key is required');
       }
     },
 
     async healthCheck(): Promise<ProviderHealth> {
-      const start = Date.now()
+      const start = Date.now();
       try {
-        await graphqlRequest(
-          apiKey,
-          `query { viewer { id name } }`
-        )
+        await graphqlRequest(apiKey, `query { viewer { id name } }`);
 
         return {
           healthy: true,
           latencyMs: Date.now() - start,
           message: 'Connected',
           checkedAt: new Date(),
-        }
+        };
       } catch (error) {
         return {
           healthy: false,
           latencyMs: Date.now() - start,
           message: error instanceof Error ? error.message : 'Unknown error',
           checkedAt: new Date(),
-        }
+        };
       }
     },
 
@@ -109,8 +102,8 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
     },
 
     async listProjects(options?: PaginationOptions): Promise<PaginatedResult<PMProjectData>> {
-      const first = options?.limit || 50
-      const after = options?.cursor
+      const first = options?.limit || 50;
+      const after = options?.cursor;
 
       const query = `
         query($first: Int!, $after: String) {
@@ -131,14 +124,14 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             }
           }
         }
-      `
+      `;
 
       const data = await graphqlRequest<{
         projects: {
-          nodes: any[]
-          pageInfo: { hasNextPage: boolean; endCursor: string }
-        }
-      }>(apiKey, query, { first, after })
+          nodes: any[];
+          pageInfo: { hasNextPage: boolean; endCursor: string };
+        };
+      }>(apiKey, query, { first, after });
 
       return {
         items: data.projects.nodes.map((p: any) => ({
@@ -151,7 +144,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         })),
         hasMore: data.projects.pageInfo.hasNextPage,
         nextCursor: data.projects.pageInfo.endCursor,
-      }
+      };
     },
 
     async getProject(projectId: string): Promise<PMProjectData | null> {
@@ -168,13 +161,13 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             url
           }
         }
-      `
+      `;
 
       try {
-        const data = await graphqlRequest<{ project: any }>(apiKey, query, { id: projectId })
+        const data = await graphqlRequest<{ project: any }>(apiKey, query, { id: projectId });
 
         if (!data.project) {
-          return null
+          return null;
         }
 
         return {
@@ -184,9 +177,9 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
           description: data.project.description,
           lead: data.project.lead?.id,
           url: data.project.url,
-        }
+        };
       } catch {
-        return null
+        return null;
       }
     },
 
@@ -222,7 +215,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             }
           }
         }
-      `
+      `;
 
       const input: any = {
         projectId,
@@ -233,21 +226,21 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         ...(issue.assigneeId && { assigneeId: issue.assigneeId }),
         ...(issue.parentId && { parentId: issue.parentId }),
         ...(issue.estimate && { estimate: issue.estimate }),
-      }
+      };
 
       if (issue.labels?.length) {
-        input.labelIds = issue.labels
+        input.labelIds = issue.labels;
       }
 
       const data = await graphqlRequest<{
-        issueCreate: { success: boolean; issue: any }
-      }>(apiKey, query, { input })
+        issueCreate: { success: boolean; issue: any };
+      }>(apiKey, query, { input });
 
       if (!data.issueCreate.success) {
-        throw new Error('Failed to create issue')
+        throw new Error('Failed to create issue');
       }
 
-      const created = data.issueCreate.issue
+      const created = data.issueCreate.issue;
 
       return {
         id: created.id,
@@ -263,7 +256,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         createdAt: new Date(created.createdAt),
         updatedAt: new Date(created.updatedAt),
         url: created.url,
-      }
+      };
     },
 
     async getIssue(issueId: string): Promise<IssueData | null> {
@@ -295,16 +288,16 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             url
           }
         }
-      `
+      `;
 
       try {
-        const data = await graphqlRequest<{ issue: any }>(apiKey, query, { id: issueId })
+        const data = await graphqlRequest<{ issue: any }>(apiKey, query, { id: issueId });
 
         if (!data.issue) {
-          return null
+          return null;
         }
 
-        const issue = data.issue
+        const issue = data.issue;
 
         return {
           id: issue.id,
@@ -320,9 +313,9 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
           createdAt: new Date(issue.createdAt),
           updatedAt: new Date(issue.updatedAt),
           url: issue.url,
-        }
+        };
       } catch {
-        return null
+        return null;
       }
     },
 
@@ -358,25 +351,25 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             }
           }
         }
-      `
+      `;
 
-      const input: any = {}
+      const input: any = {};
 
-      if (updates.title) input.title = updates.title
-      if (updates.description !== undefined) input.description = updates.description
-      if (updates.priority) input.priority = parsePriority(updates.priority)
-      if (updates.assigneeId) input.assigneeId = updates.assigneeId
-      if (updates.estimate !== undefined) input.estimate = updates.estimate
+      if (updates.title) input.title = updates.title;
+      if (updates.description !== undefined) input.description = updates.description;
+      if (updates.priority) input.priority = parsePriority(updates.priority);
+      if (updates.assigneeId) input.assigneeId = updates.assigneeId;
+      if (updates.estimate !== undefined) input.estimate = updates.estimate;
 
       const data = await graphqlRequest<{
-        issueUpdate: { success: boolean; issue: any }
-      }>(apiKey, query, { id: issueId, input })
+        issueUpdate: { success: boolean; issue: any };
+      }>(apiKey, query, { id: issueId, input });
 
       if (!data.issueUpdate.success) {
-        throw new Error('Failed to update issue')
+        throw new Error('Failed to update issue');
       }
 
-      const updated = data.issueUpdate.issue
+      const updated = data.issueUpdate.issue;
 
       return {
         id: updated.id,
@@ -392,7 +385,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         createdAt: new Date(updated.createdAt),
         updatedAt: new Date(updated.updatedAt),
         url: updated.url,
-      }
+      };
     },
 
     async deleteIssue(issueId: string): Promise<boolean> {
@@ -402,39 +395,36 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             success
           }
         }
-      `
+      `;
 
       try {
         const data = await graphqlRequest<{
-          issueDelete: { success: boolean }
-        }>(apiKey, query, { id: issueId })
+          issueDelete: { success: boolean };
+        }>(apiKey, query, { id: issueId });
 
-        return data.issueDelete.success
+        return data.issueDelete.success;
       } catch {
-        return false
+        return false;
       }
     },
 
-    async listIssues(
-      projectId: string,
-      options?: IssueListOptions
-    ): Promise<PaginatedResult<IssueData>> {
-      const first = options?.limit || 50
-      const after = options?.cursor
+    async listIssues(projectId: string, options?: IssueListOptions): Promise<PaginatedResult<IssueData>> {
+      const first = options?.limit || 50;
+      const after = options?.cursor;
 
       // Build filter
-      const filter: any = { project: { id: { eq: projectId } } }
+      const filter: any = { project: { id: { eq: projectId } } };
 
       if (options?.status?.length) {
-        filter.state = { name: { in: options.status } }
+        filter.state = { name: { in: options.status } };
       }
 
       if (options?.assignee) {
-        filter.assignee = { id: { eq: options.assignee } }
+        filter.assignee = { id: { eq: options.assignee } };
       }
 
       if (options?.labels?.length) {
-        filter.labels = { name: { in: options.labels } }
+        filter.labels = { name: { in: options.labels } };
       }
 
       const query = `
@@ -471,14 +461,14 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             }
           }
         }
-      `
+      `;
 
       const data = await graphqlRequest<{
         issues: {
-          nodes: any[]
-          pageInfo: { hasNextPage: boolean; endCursor: string }
-        }
-      }>(apiKey, query, { first, after, filter })
+          nodes: any[];
+          pageInfo: { hasNextPage: boolean; endCursor: string };
+        };
+      }>(apiKey, query, { first, after, filter });
 
       return {
         items: data.issues.nodes.map((issue: any) => ({
@@ -498,15 +488,12 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         })),
         hasMore: data.issues.pageInfo.hasNextPage,
         nextCursor: data.issues.pageInfo.endCursor,
-      }
+      };
     },
 
-    async searchIssues(
-      query: string,
-      options?: IssueListOptions
-    ): Promise<PaginatedResult<IssueData>> {
-      const first = options?.limit || 50
-      const after = options?.cursor
+    async searchIssues(query: string, options?: IssueListOptions): Promise<PaginatedResult<IssueData>> {
+      const first = options?.limit || 50;
+      const after = options?.cursor;
 
       const graphqlQuery = `
         query($first: Int!, $after: String, $filter: IssueFilter) {
@@ -542,29 +529,29 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             }
           }
         }
-      `
+      `;
 
       // Build filter
-      const filter: any = {}
+      const filter: any = {};
 
       if (options?.status?.length) {
-        filter.state = { name: { in: options.status } }
+        filter.state = { name: { in: options.status } };
       }
 
       if (options?.assignee) {
-        filter.assignee = { id: { eq: options.assignee } }
+        filter.assignee = { id: { eq: options.assignee } };
       }
 
       if (options?.labels?.length) {
-        filter.labels = { name: { in: options.labels } }
+        filter.labels = { name: { in: options.labels } };
       }
 
       const data = await graphqlRequest<{
         issueSearch: {
-          nodes: any[]
-          pageInfo: { hasNextPage: boolean; endCursor: string }
-        }
-      }>(apiKey, graphqlQuery, { first, after, query, filter })
+          nodes: any[];
+          pageInfo: { hasNextPage: boolean; endCursor: string };
+        };
+      }>(apiKey, graphqlQuery, { first, after, query, filter });
 
       return {
         items: data.issueSearch.nodes.map((issue: any) => ({
@@ -584,7 +571,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         })),
         hasMore: data.issueSearch.pageInfo.hasNextPage,
         nextCursor: data.issueSearch.pageInfo.endCursor,
-      }
+      };
     },
 
     async addComment(issueId: string, body: string): Promise<IssueCommentData> {
@@ -602,22 +589,22 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             }
           }
         }
-      `
+      `;
 
       const data = await graphqlRequest<{
-        commentCreate: { success: boolean; comment: any }
+        commentCreate: { success: boolean; comment: any };
       }>(apiKey, query, {
         input: {
           issueId,
           body,
         },
-      })
+      });
 
       if (!data.commentCreate.success) {
-        throw new Error('Failed to create comment')
+        throw new Error('Failed to create comment');
       }
 
-      const comment = data.commentCreate.comment
+      const comment = data.commentCreate.comment;
 
       return {
         id: comment.id,
@@ -625,7 +612,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         body: comment.body,
         authorId: comment.user.id,
         createdAt: new Date(comment.createdAt),
-      }
+      };
     },
 
     async transition(issueId: string, statusId: string): Promise<boolean> {
@@ -635,16 +622,16 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             success
           }
         }
-      `
+      `;
 
       try {
         const data = await graphqlRequest<{
-          issueUpdate: { success: boolean }
-        }>(apiKey, query, { id: issueId, stateId: statusId })
+          issueUpdate: { success: boolean };
+        }>(apiKey, query, { id: issueId, stateId: statusId });
 
-        return data.issueUpdate.success
+        return data.issueUpdate.success;
       } catch {
-        return false
+        return false;
       }
     },
 
@@ -655,19 +642,19 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
             success
           }
         }
-      `
+      `;
 
       try {
         const data = await graphqlRequest<{
-          issueUpdate: { success: boolean }
-        }>(apiKey, query, { id: issueId, assigneeId: userId })
+          issueUpdate: { success: boolean };
+        }>(apiKey, query, { id: issueId, assigneeId: userId });
 
-        return data.issueUpdate.success
+        return data.issueUpdate.success;
       } catch {
-        return false
+        return false;
       }
     },
-  }
+  };
 }
 
 /**
@@ -680,14 +667,12 @@ function parsePriority(priority: string): number {
     medium: 3,
     low: 4,
     none: 0,
-  }
+  };
 
-  return map[priority.toLowerCase()] ?? 0
+  return map[priority.toLowerCase()] ?? 0;
 }
 
 /**
  * Linear provider definition
  */
-export const linearProvider = defineProvider(linearInfo, async (config) =>
-  createLinearProvider(config)
-)
+export const linearProvider = defineProvider(linearInfo, async (config) => createLinearProvider(config));

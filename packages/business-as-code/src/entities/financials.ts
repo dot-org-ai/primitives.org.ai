@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // Budget
@@ -136,18 +136,7 @@ export const Budget: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'submit',
-    'approve',
-    'allocate',
-    'reallocate',
-    'freeze',
-    'unfreeze',
-    'close',
-    'archive',
-  ],
+  actions: ['create', 'update', 'submit', 'approve', 'allocate', 'reallocate', 'freeze', 'unfreeze', 'close', 'archive'],
 
   events: [
     'created',
@@ -163,7 +152,7 @@ export const Budget: Noun = {
     'closed',
     'archived',
   ],
-}
+};
 
 // =============================================================================
 // Revenue
@@ -287,22 +276,10 @@ export const Revenue: Noun = {
     },
   },
 
-  actions: [
-    'record',
-    'update',
-    'recognize',
-    'defer',
-    'void',
-  ],
+  actions: ['record', 'update', 'recognize', 'defer', 'void'],
 
-  events: [
-    'recorded',
-    'updated',
-    'recognized',
-    'deferred',
-    'voided',
-  ],
-}
+  events: ['recorded', 'updated', 'recognized', 'deferred', 'voided'],
+};
 
 // =============================================================================
 // Expense
@@ -437,26 +414,10 @@ export const Expense: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'submit',
-    'approve',
-    'reject',
-    'pay',
-    'void',
-  ],
+  actions: ['create', 'update', 'submit', 'approve', 'reject', 'pay', 'void'],
 
-  events: [
-    'created',
-    'updated',
-    'submitted',
-    'approved',
-    'rejected',
-    'paid',
-    'voided',
-  ],
-}
+  events: ['created', 'updated', 'submitted', 'approved', 'rejected', 'paid', 'voided'],
+};
 
 // =============================================================================
 // Investment
@@ -600,26 +561,10 @@ export const Investment: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'negotiate',
-    'signTermSheet',
-    'close',
-    'announce',
-    'cancel',
-  ],
+  actions: ['create', 'update', 'negotiate', 'signTermSheet', 'close', 'announce', 'cancel'],
 
-  events: [
-    'created',
-    'updated',
-    'negotiated',
-    'termSheetSigned',
-    'closed',
-    'announced',
-    'cancelled',
-  ],
-}
+  events: ['created', 'updated', 'negotiated', 'termSheetSigned', 'closed', 'announced', 'cancelled'],
+};
 
 // =============================================================================
 // FinancialPeriod
@@ -834,22 +779,10 @@ export const FinancialPeriod: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'close',
-    'reopen',
-    'audit',
-  ],
+  actions: ['create', 'update', 'close', 'reopen', 'audit'],
 
-  events: [
-    'created',
-    'updated',
-    'closed',
-    'reopened',
-    'audited',
-  ],
-}
+  events: ['created', 'updated', 'closed', 'reopened', 'audited'],
+};
 
 // =============================================================================
 // Forecast
@@ -971,24 +904,10 @@ export const Forecast: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'submit',
-    'approve',
-    'supersede',
-    'archive',
-  ],
+  actions: ['create', 'update', 'submit', 'approve', 'supersede', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'submitted',
-    'approved',
-    'superseded',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'submitted', 'approved', 'superseded', 'archived'],
+};
 
 // =============================================================================
 // Exports
@@ -1001,11 +920,11 @@ export const FinancialEntities = {
   Investment,
   FinancialPeriod,
   Forecast,
-}
+};
 
 export const FinancialCategories = {
   planning: ['Budget', 'Forecast'],
   transactions: ['Revenue', 'Expense'],
   funding: ['Investment'],
   reporting: ['FinancialPeriod'],
-} as const
+} as const;

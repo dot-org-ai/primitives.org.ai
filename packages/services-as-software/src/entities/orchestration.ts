@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { Noun } from 'ai-database'
+import type { Noun } from 'ai-database';
 
 // =============================================================================
 // ServiceWorkflow
@@ -156,28 +156,10 @@ export const ServiceWorkflow: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'publish',
-    'execute',
-    'pause',
-    'resume',
-    'deprecate',
-    'archive',
-  ],
+  actions: ['create', 'update', 'publish', 'execute', 'pause', 'resume', 'deprecate', 'archive'],
 
-  events: [
-    'created',
-    'updated',
-    'published',
-    'executed',
-    'paused',
-    'resumed',
-    'deprecated',
-    'archived',
-  ],
-}
+  events: ['created', 'updated', 'published', 'executed', 'paused', 'resumed', 'deprecated', 'archived'],
+};
 
 // =============================================================================
 // WorkflowStep
@@ -352,28 +334,10 @@ export const WorkflowStep: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'enable',
-    'disable',
-    'execute',
-    'skip',
-    'retry',
-  ],
+  actions: ['create', 'update', 'enable', 'disable', 'execute', 'skip', 'retry'],
 
-  events: [
-    'created',
-    'updated',
-    'enabled',
-    'disabled',
-    'started',
-    'completed',
-    'failed',
-    'skipped',
-    'retried',
-  ],
-}
+  events: ['created', 'updated', 'enabled', 'disabled', 'started', 'completed', 'failed', 'skipped', 'retried'],
+};
 
 // =============================================================================
 // ServiceTask
@@ -560,30 +524,10 @@ export const ServiceTask: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'queue',
-    'assign',
-    'start',
-    'complete',
-    'fail',
-    'retry',
-    'cancel',
-    'escalate',
-  ],
+  actions: ['create', 'queue', 'assign', 'start', 'complete', 'fail', 'retry', 'cancel', 'escalate'],
 
-  events: [
-    'created',
-    'queued',
-    'assigned',
-    'started',
-    'completed',
-    'failed',
-    'retried',
-    'cancelled',
-    'escalated',
-  ],
-}
+  events: ['created', 'queued', 'assigned', 'started', 'completed', 'failed', 'retried', 'cancelled', 'escalated'],
+};
 
 // =============================================================================
 // ServiceQueue
@@ -738,27 +682,10 @@ export const ServiceQueue: Noun = {
     },
   },
 
-  actions: [
-    'create',
-    'update',
-    'pause',
-    'resume',
-    'drain',
-    'clear',
-    'scale',
-  ],
+  actions: ['create', 'update', 'pause', 'resume', 'drain', 'clear', 'scale'],
 
-  events: [
-    'created',
-    'updated',
-    'paused',
-    'resumed',
-    'draining',
-    'drained',
-    'cleared',
-    'scaled',
-  ],
-}
+  events: ['created', 'updated', 'paused', 'resumed', 'draining', 'drained', 'cleared', 'scaled'],
+};
 
 // =============================================================================
 // ServiceWorker
@@ -911,30 +838,10 @@ export const ServiceWorker: Noun = {
     },
   },
 
-  actions: [
-    'start',
-    'stop',
-    'pause',
-    'resume',
-    'drain',
-    'assignTask',
-    'completeTask',
-    'failTask',
-  ],
+  actions: ['start', 'stop', 'pause', 'resume', 'drain', 'assignTask', 'completeTask', 'failTask'],
 
-  events: [
-    'started',
-    'stopped',
-    'paused',
-    'resumed',
-    'draining',
-    'drained',
-    'taskAssigned',
-    'taskCompleted',
-    'taskFailed',
-    'error',
-  ],
-}
+  events: ['started', 'stopped', 'paused', 'resumed', 'draining', 'drained', 'taskAssigned', 'taskCompleted', 'taskFailed', 'error'],
+};
 
 // =============================================================================
 // Exports
@@ -946,11 +853,11 @@ export const OrchestrationEntities = {
   ServiceTask,
   ServiceQueue,
   ServiceWorker,
-}
+};
 
 export const OrchestrationCategories = {
   workflows: ['ServiceWorkflow', 'WorkflowStep'],
   tasks: ['ServiceTask'],
   queues: ['ServiceQueue'],
   workers: ['ServiceWorker'],
-} as const
+} as const;

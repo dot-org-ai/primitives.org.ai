@@ -28,13 +28,13 @@ pnpm add human-in-the-loop
 ## Quick Start
 
 ```typescript
-import { Human, approve, ask, notify } from 'human-in-the-loop'
+import { Human, approve, ask, notify } from 'human-in-the-loop';
 
 // Create a Human-in-the-loop manager
 const human = Human({
   defaultTimeout: 3600000, // 1 hour
   autoEscalate: true,
-})
+});
 
 // Request approval
 const result = await approve({
@@ -44,16 +44,16 @@ const result = await approve({
   input: { version: '2.0.0' },
   assignee: 'tech-lead@example.com',
   priority: 'high',
-})
+});
 
 if (result.approved) {
-  await deploy()
+  await deploy();
   await notify({
     type: 'success',
     title: 'Deployment complete',
     message: 'v2.0.0 deployed to production',
     recipient: 'team@example.com',
-  })
+  });
 }
 ```
 
@@ -89,7 +89,7 @@ const result = await approve({
   priority: 'normal',
   timeout: 86400000, // 24 hours
   escalatesTo: 'director@example.com',
-})
+});
 
 // result: { approved: boolean, comments?: string, conditions?: string[] }
 ```
@@ -105,7 +105,7 @@ const answer = await ask({
   context: { feature: 'AI Assistant' },
   assignee: 'product-manager@example.com',
   suggestions: ['CodeMate', 'DevAssist', 'AIHelper'],
-})
+});
 
 // answer: string
 ```
@@ -137,7 +137,7 @@ const strategy = await decide({
   context: { risk: 'high', users: 100000 },
   criteria: ['Minimize risk', 'Fast rollback'],
   assignee: 'devops-lead@example.com',
-})
+});
 
 // strategy: 'blue-green' | 'canary' | 'rolling'
 ```
@@ -152,7 +152,7 @@ const content = await generate({
   instructions: 'Write about our new AI features',
   input: { topic: 'AI Assistant', targetAudience: 'developers' },
   assignee: 'content-writer@example.com',
-})
+});
 
 // content: string
 ```
@@ -167,7 +167,7 @@ const valid = await is({
   question: 'Is this user data valid and complete?',
   input: userData,
   assignee: 'data-specialist@example.com',
-})
+});
 
 // valid: boolean
 ```
@@ -184,7 +184,7 @@ await notify({
   recipient: 'team@example.com',
   channels: ['slack', 'email'], // Optional
   priority: 'normal',
-})
+});
 ```
 
 ### Role & Team Management
@@ -200,7 +200,7 @@ const techLead = Role({
   description: 'Technical leadership',
   capabilities: ['approve-prs', 'deploy-prod'],
   escalatesTo: 'engineering-manager',
-})
+});
 ```
 
 #### `Team(definition)`
@@ -213,7 +213,7 @@ const engineering = Team({
   name: 'Engineering Team',
   members: ['alice', 'bob', 'charlie'],
   lead: 'alice',
-})
+});
 ```
 
 #### `registerHuman(human)`
@@ -231,7 +231,7 @@ const alice = registerHuman({
     slack: '@alice',
     email: 'alice@example.com',
   },
-})
+});
 ```
 
 ### Goals & Performance Tracking
@@ -246,7 +246,7 @@ const q1Goals = Goals({
   objectives: ['Launch v2.0', 'Improve performance by 50%'],
   successCriteria: ['Release by March 31', 'Pass benchmarks'],
   targetDate: new Date('2024-03-31'),
-})
+});
 ```
 
 #### `kpis(kpi)`
@@ -261,7 +261,7 @@ kpis({
   target: 100,
   unit: 'ms',
   trend: 'down',
-})
+});
 ```
 
 #### `okrs(okr)`
@@ -282,7 +282,7 @@ okrs({
   ],
   period: 'Q1 2024',
   owner: 'ceo@example.com',
-})
+});
 ```
 
 ## Advanced Usage
@@ -292,7 +292,7 @@ okrs({
 Implement a custom storage backend:
 
 ```typescript
-import { HumanStore } from 'human-in-the-loop'
+import { HumanStore } from 'human-in-the-loop';
 
 class DatabaseHumanStore implements HumanStore {
   async create(request) {
@@ -330,7 +330,7 @@ class DatabaseHumanStore implements HumanStore {
 
 const human = Human({
   store: new DatabaseHumanStore(),
-})
+});
 ```
 
 ### Escalation Policies
@@ -362,7 +362,7 @@ const human = Human({
       ],
     },
   ],
-})
+});
 ```
 
 ### Approval Workflows
@@ -393,7 +393,7 @@ const workflow = human.createWorkflow({
       requireAll: true,
     },
   ],
-})
+});
 ```
 
 ### Review Queues
@@ -411,13 +411,13 @@ const queue = await human.getQueue({
   sortBy: 'priority',
   sortDirection: 'desc',
   limit: 10,
-})
+});
 
-console.log(`Queue: ${queue.name}`)
-console.log(`Items: ${queue.items.length}`)
+console.log(`Queue: ${queue.name}`);
+console.log(`Items: ${queue.items.length}`);
 
 for (const item of queue.items) {
-  console.log(`- ${item.title} (${item.priority})`)
+  console.log(`- ${item.title} (${item.priority})`);
 }
 ```
 
@@ -427,27 +427,28 @@ Manually manage requests:
 
 ```typescript
 // Get a request
-const request = await human.getRequest('req_123')
+const request = await human.getRequest('req_123');
 
 // Complete with response
 await human.completeRequest('req_123', {
   approved: true,
   comments: 'Looks good!',
-})
+});
 
 // Reject
-await human.rejectRequest('req_123', 'Not ready yet')
+await human.rejectRequest('req_123', 'Not ready yet');
 
 // Escalate
-await human.escalateRequest('req_123', 'manager@example.com')
+await human.escalateRequest('req_123', 'manager@example.com');
 
 // Cancel
-await human.cancelRequest('req_123')
+await human.cancelRequest('req_123');
 ```
 
 ## Integration with digital-workers
 
 Human-in-the-loop implements the `Worker` interface from `digital-workers`, enabling humans to:
+
 - Receive notifications, questions, and approval requests via Worker Actions
 - Be targeted by workflow actions
 - Communicate through configured contact channels
@@ -455,9 +456,9 @@ Human-in-the-loop implements the `Worker` interface from `digital-workers`, enab
 ### Using Worker Actions in Workflows
 
 ```typescript
-import { Workflow } from 'ai-workflows'
-import { registerWorkerActions, withWorkers } from 'digital-workers'
-import type { Worker } from 'digital-workers'
+import { Workflow } from 'ai-workflows';
+import { registerWorkerActions, withWorkers } from 'digital-workers';
+import type { Worker } from 'digital-workers';
 
 // Define a human worker with contacts
 const alice: Worker = {
@@ -470,49 +471,39 @@ const alice: Worker = {
     slack: { workspace: 'company', user: 'U123' },
     phone: '+1-555-1234',
   },
-}
+};
 
-const workflow = Workflow($ => {
-  registerWorkerActions($)
-  const worker$ = withWorkers($)
+const workflow = Workflow(($) => {
+  registerWorkerActions($);
+  const worker$ = withWorkers($);
 
   $.on.Expense.submitted(async (expense) => {
     // Request approval from manager using Worker Actions
-    const approval = await worker$.approve(
-      `Expense: $${expense.amount} for ${expense.description}`,
-      alice,
-      { via: 'slack', timeout: 86400000 }
-    )
+    const approval = await worker$.approve(`Expense: $${expense.amount} for ${expense.description}`, alice, { via: 'slack', timeout: 86400000 });
 
     if (approval.approved) {
-      await worker$.notify(
-        expense.submitter,
-        'Your expense has been approved!',
-        { via: 'email' }
-      )
+      await worker$.notify(expense.submitter, 'Your expense has been approved!', { via: 'email' });
     }
-  })
+  });
 
   $.on.Deployment.requested(async (deploy) => {
     // Ask human for confirmation
-    const confirmed = await worker$.ask(
-      alice,
-      `Proceed with deployment of ${deploy.version} to ${deploy.env}?`,
-      { schema: { proceed: 'boolean', notes: 'string' } }
-    )
+    const confirmed = await worker$.ask(alice, `Proceed with deployment of ${deploy.version} to ${deploy.env}?`, {
+      schema: { proceed: 'boolean', notes: 'string' },
+    });
 
     if (confirmed.answer.proceed) {
-      $.send('Deployment.approved', deploy)
+      $.send('Deployment.approved', deploy);
     }
-  })
-})
+  });
+});
 ```
 
 ### Human as Worker Target
 
 ```typescript
-import { registerHuman } from 'human-in-the-loop'
-import { notify, ask, approve } from 'digital-workers'
+import { registerHuman } from 'human-in-the-loop';
+import { notify, ask, approve } from 'digital-workers';
 
 // Register a human worker
 const manager = registerHuman({
@@ -525,20 +516,20 @@ const manager = registerHuman({
     slack: '@manager',
     email: 'manager@company.com',
   },
-})
+});
 
 // Use digital-workers actions directly
-await notify(manager, 'Weekly report ready', { via: 'email' })
+await notify(manager, 'Weekly report ready', { via: 'email' });
 
 const answer = await ask(manager, 'What is the Q2 budget?', {
   via: 'slack',
   schema: { amount: 'number', notes: 'string' },
-})
+});
 
 const approval = await approve('Hire contractor', manager, {
   via: 'slack',
   context: { role: 'Senior Developer', rate: '$150/hr' },
-})
+});
 ```
 
 ## Integration Examples
@@ -546,15 +537,15 @@ const approval = await approve('Hire contractor', manager, {
 ### With AI Workflows
 
 ```typescript
-import { Human } from 'human-in-the-loop'
-import { AI } from 'ai-functions'
+import { Human } from 'human-in-the-loop';
+import { AI } from 'ai-functions';
 
-const human = Human()
-const ai = AI()
+const human = Human();
+const ai = AI();
 
 async function processWithOversight(data: unknown) {
   // AI generates initial result
-  const result = await ai.analyze(data)
+  const result = await ai.analyze(data);
 
   // Human reviews before proceeding
   const review = await human.review({
@@ -563,10 +554,10 @@ async function processWithOversight(data: unknown) {
     reviewType: 'data',
     criteria: ['Accuracy', 'Completeness', 'Bias'],
     assignee: 'data-analyst@example.com',
-  })
+  });
 
   if (review.approved) {
-    return result
+    return result;
   } else {
     // Request human to fix
     return await human.do({
@@ -574,7 +565,7 @@ async function processWithOversight(data: unknown) {
       instructions: review.comments,
       input: { original: result, feedback: review.changes },
       assignee: 'data-analyst@example.com',
-    })
+    });
   }
 }
 ```
@@ -582,10 +573,10 @@ async function processWithOversight(data: unknown) {
 ### With MCP Tools
 
 ```typescript
-import { createMCPServer } from '@mdxe/mcp'
-import { Human } from 'human-in-the-loop'
+import { createMCPServer } from '@mdxe/mcp';
+import { Human } from 'human-in-the-loop';
 
-const human = Human()
+const human = Human();
 
 const mcpServer = createMCPServer({
   tools: {
@@ -607,12 +598,12 @@ const mcpServer = createMCPServer({
           subject: params.title,
           input: params,
           assignee: params.assignee,
-        })
-        return result
+        });
+        return result;
       },
     },
   },
-})
+});
 ```
 
 ## Architecture

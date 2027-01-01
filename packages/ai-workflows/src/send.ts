@@ -6,25 +6,25 @@
  *   send('Order.completed', order)
  */
 
-import type { ParsedEvent } from './types.js'
-import { getEventHandlers } from './on.js'
-import { createWorkflowContext } from './context.js'
+import type { ParsedEvent } from './types.js';
+import { getEventHandlers } from './on.js';
+import { createWorkflowContext } from './context.js';
 
 /**
  * Event bus for managing event delivery
  */
 class EventBus {
-  private pending: Array<{ event: string; data: unknown }> = []
-  private processing = false
+  private pending: Array<{ event: string; data: unknown }> = [];
+  private processing = false;
 
   /**
    * Emit an event
    */
   async emit(event: string, data: unknown): Promise<void> {
-    this.pending.push({ event, data })
+    this.pending.push({ event, data });
 
     if (!this.processing) {
-      await this.process()
+      await this.process();
     }
   }
 
@@ -32,49 +32,47 @@ class EventBus {
    * Process pending events
    */
   private async process(): Promise<void> {
-    this.processing = true
+    this.processing = true;
 
     while (this.pending.length > 0) {
-      const item = this.pending.shift()!
-      await this.deliver(item.event, item.data)
+      const item = this.pending.shift()!;
+      await this.deliver(item.event, item.data);
     }
 
-    this.processing = false
+    this.processing = false;
   }
 
   /**
    * Deliver an event to matching handlers
    */
   private async deliver(event: string, data: unknown): Promise<void> {
-    const parsed = parseEvent(event)
+    const parsed = parseEvent(event);
     if (!parsed) {
-      console.warn(`Invalid event format: ${event}. Expected Noun.event`)
-      return
+      console.warn(`Invalid event format: ${event}. Expected Noun.event`);
+      return;
     }
 
-    const handlers = getEventHandlers()
-    const matching = handlers.filter(
-      h => h.noun === parsed.noun && h.event === parsed.event
-    )
+    const handlers = getEventHandlers();
+    const matching = handlers.filter((h) => h.noun === parsed.noun && h.event === parsed.event);
 
     if (matching.length === 0) {
       // No handlers registered - that's okay, event is just not handled
-      return
+      return;
     }
 
     // Create workflow context for handlers
-    const ctx = createWorkflowContext(this)
+    const ctx = createWorkflowContext(this);
 
     // Execute all matching handlers
     await Promise.all(
       matching.map(async ({ handler }) => {
         try {
-          await handler(data, ctx)
+          await handler(data, ctx);
         } catch (error) {
-          console.error(`Error in handler for ${event}:`, error)
+          console.error(`Error in handler for ${event}:`, error);
         }
       })
-    )
+    );
   }
 }
 
@@ -82,21 +80,21 @@ class EventBus {
  * Parse event string into noun and event
  */
 export function parseEvent(event: string): ParsedEvent | null {
-  const parts = event.split('.')
+  const parts = event.split('.');
   if (parts.length !== 2) {
-    return null
+    return null;
   }
-  const [noun, eventName] = parts
+  const [noun, eventName] = parts;
   if (!noun || !eventName) {
-    return null
+    return null;
   }
-  return { noun, event: eventName }
+  return { noun, event: eventName };
 }
 
 /**
  * Global event bus instance
  */
-const globalEventBus = new EventBus()
+const globalEventBus = new EventBus();
 
 /**
  * Send an event
@@ -120,12 +118,12 @@ const globalEventBus = new EventBus()
  * ```
  */
 export async function send<T = unknown>(event: string, data: T): Promise<void> {
-  await globalEventBus.emit(event, data)
+  await globalEventBus.emit(event, data);
 }
 
 /**
  * Get the global event bus (for testing/internal use)
  */
 export function getEventBus(): EventBus {
-  return globalEventBus
+  return globalEventBus;
 }
