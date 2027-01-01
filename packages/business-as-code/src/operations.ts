@@ -1,3 +1,5 @@
+import { dependencyOrder } from './dependency-order.js'
+
 /** A portable operating model declares required evidence. The host supplies observations. */
 const kinds = [
   'system',
@@ -106,24 +108,17 @@ function prepare(model: OperatingModel) {
   }
   if (!parts.size) throw Error('Expected at least one operating part')
 
-  const visiting = new Set<string>()
-  const ordered = new Map<string, OperatingPart>()
-  function visit(id: string): void {
-    if (ordered.has(id)) return
-    if (visiting.has(id)) throw Error(`Operating dependency cycle at ${id}`)
-    const part = parts.get(id)
-    if (!part) throw Error(`Unknown prerequisite ${id}`)
-    visiting.add(id)
-    part.requires?.forEach(visit)
+  const ordered = dependencyOrder(parts, (part) => part.requires, {
+    unknown: (id) => `Unknown prerequisite ${id}`,
+    cycle: (id) => `Operating dependency cycle at ${id}`,
+  })
+  for (const [id, part] of ordered) {
     if (
       part.kind === 'offer' &&
       !part.requires?.some((ref) => parts.get(ref)?.kind === 'capability')
     )
       throw Error(`Offer ${id} requires a direct capability`)
-    visiting.delete(id)
-    ordered.set(id, part)
   }
-  for (const id of parts.keys()) visit(id)
   return { parts, checks, ordered }
 }
 

@@ -11,19 +11,20 @@ interface Draft {
   dependsOn?: string[]
 }
 
-// In these, `(?!\s)` lets a long run of blanks be read in one way only
-const heading = /^Objective ([A-Za-z][\w.-]*):\s+(?!\s)(.+)$/
-const owner = /^Owner:\s+(studio|portfolio|startup|team|role|agent|human|service)\s+(?!\s)(.+)$/
-const link = /^(Contributes to|Depends on):\s+(?!\s)(.+)$/
+export const levels = ['studio', 'portfolio', 'startup', 'team', 'role', 'service'] as const
+
+// A value starts at `\S`, so a long run of blanks can be read in one way only
+const heading = /^Objective ([A-Za-z][\w.-]*):\s+(\S.*)$/
+const owner = new RegExp(`^Owner:\\s+(${[...levels, 'agent', 'human'].join('|')})\\s+(\\S.*)$`)
+const link = /^(Contributes to|Depends on):\s+(\S.*)$/
 const result =
-  /^Key result ([A-Za-z][\w.-]*):\s+(?:(?!\s)|(?=\s at ))(.+?) at (least|most) (-?\d+(?:\.\d+)?)(%)?(?: over (\d+) observations?)?$/
+  /^Key result ([A-Za-z][\w.-]*):\s+(\S.*?) at (least|most) (-?\d+(?:\.\d+)?)(%)?(?: over (\d+) observations?)?$/
 
 /** Internal syntax pass. The public parser validates references and policy as well. */
 export function readObjectives(text: string): ObjectiveGraph {
   let period: string | undefined
   let current: Draft | undefined
   const objectives: Objective[] = []
-  const lines = text.split(/\r\n?|\n/)
   let line = 0
   function fail(message: string): never {
     throw new SyntaxError('OKR line ' + line + ': ' + message)
@@ -35,12 +36,12 @@ export function readObjectives(text: string): ObjectiveGraph {
     objectives.push({ ...fields, ...scope })
   }
 
-  for (const raw of lines) {
+  for (const raw of text.split(/\r\n?|\n/)) {
     line++
     const input = raw.trim()
     if (!input || input.startsWith('#')) continue
     if (!period) {
-      period = /^Period:\s+(?!\s)(.+)$/.exec(input)?.[1]
+      period = /^Period:\s+(\S.*)$/.exec(input)?.[1]
       if (!period) fail('expected Period')
       continue
     }

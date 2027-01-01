@@ -1,9 +1,10 @@
-export { parseDeclarations } from './declarations.js'
-
 /**
- * Bind expanded scenarios to named noun/verb operations. Parsing, vocabulary
+ * Bind expanded scenarios to named noun/verb operations. Gherkin parsing, vocabulary
  * implementations, and the authority to issue a verdict live with callers.
  */
+
+export { parseDeclarations } from './declarations.js'
+
 export type BehaviorPhase = 'given' | 'when' | 'then'
 export type BehaviorValue = null | boolean | number | string | BehaviorValue[] | { [key: string]: BehaviorValue }
 

@@ -1,4 +1,5 @@
-import { readObjectives } from './parse.js'
+import { dependencyOrder } from '../dependency-order.js'
+import { levels, readObjectives } from './parse.js'
 
 /** Parse a controlled English OKR block and check its graph before use. */
 export function parseObjectives(source: string): ObjectiveGraph {
@@ -13,8 +14,6 @@ export interface ObjectiveGraph {
   period: string
   objectives: readonly Objective[]
 }
-
-const levels = ['studio', 'portfolio', 'startup', 'team', 'role', 'service'] as const
 
 export interface Objective {
   id: string
@@ -65,18 +64,43 @@ function named(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+// Record<keyof T, true> makes a field missing from these lists a type error.
+const graphFields: Record<keyof ObjectiveGraph, true> = {
+  $type: true,
+  period: true,
+  objectives: true,
+}
+const objectiveFields: Record<keyof Objective, true> = {
+  id: true,
+  level: true,
+  owner: true,
+  actor: true,
+  objective: true,
+  keyResults: true,
+  contributesTo: true,
+  dependsOn: true,
+}
+const keyResultFields: Record<keyof ObjectiveKeyResult, true> = {
+  id: true,
+  metric: true,
+  unit: true,
+  atLeast: true,
+  atMost: true,
+  minObservations: true,
+}
+
 // A typo in an optional restriction must not silently weaken the contract.
-function checkFields(record: object, fields: readonly string[]): void {
+function checkFields(record: object, fields: object): void {
   for (const field of Object.keys(record)) {
-    if (!field.startsWith('$') && !fields.includes(field))
+    if (!field.startsWith('$') && !Object.hasOwn(fields, field))
       throw new Error(`Unknown objective field: ${field}`)
   }
 }
 
-function orderedObjectives(graph: ObjectiveGraph): Objective[] {
+function orderedObjectives(graph: ObjectiveGraph): Map<string, Objective> {
   if (graph?.$type !== 'ObjectiveGraph' || !named(graph.period))
     throw new Error('Expected an ObjectiveGraph with a period')
-  checkFields(graph, ['period', 'objectives'])
+  checkFields(graph, graphFields)
   if (!Array.isArray(graph.objectives) || !graph.objectives.length)
     throw new Error('Expected at least one objective')
 
@@ -86,16 +110,7 @@ function orderedObjectives(graph: ObjectiveGraph): Objective[] {
   for (const node of graph.objectives) {
     if (!named(node?.id) || !named(node.owner) || !named(node.objective))
       throw new Error('Each objective needs an id, owner and objective')
-    checkFields(node, [
-      'id',
-      'level',
-      'owner',
-      'actor',
-      'objective',
-      'keyResults',
-      'contributesTo',
-      'dependsOn',
-    ])
+    checkFields(node, objectiveFields)
     if (nodes.has(node.id)) throw new Error(`Duplicate objective: ${node.id}`)
     nodes.set(node.id, node)
     if (!levels.includes(node.level)) throw new Error(`Invalid level for ${node.id}`)
@@ -105,9 +120,11 @@ function orderedObjectives(graph: ObjectiveGraph): Objective[] {
     )
       throw new Error(`Invalid role actor for ${node.id}`)
     // Evidence is keyed by owner name, so one reading would satisfy both actors.
-    if (node.actor && (actors.get(node.owner) ?? node.actor) !== node.actor)
-      throw new Error(`Owner ${node.owner} is both human and agent`)
-    if (node.actor) actors.set(node.owner, node.actor)
+    if (node.actor) {
+      if ((actors.get(node.owner) ?? node.actor) !== node.actor)
+        throw new Error(`Owner ${node.owner} is both human and agent`)
+      actors.set(node.owner, node.actor)
+    }
     for (const refs of [node.contributesTo, node.dependsOn]) {
       if (refs === undefined) continue
       if (!Array.isArray(refs) || !refs.every(named) || new Set(refs).size !== refs.length)
@@ -118,7 +135,7 @@ function orderedObjectives(graph: ObjectiveGraph): Objective[] {
     for (const kr of node.keyResults) {
       if (!named(kr?.id) || !named(kr.metric))
         throw new Error('Each key result needs an id and metric')
-      checkFields(kr, ['id', 'metric', 'unit', 'atLeast', 'atMost', 'minObservations'])
+      checkFields(kr, keyResultFields)
       if (kr.unit !== undefined && kr.unit !== 'percent')
         throw new Error(`Unknown unit for ${kr.id}`)
       if (results.has(kr.id)) throw new Error(`Duplicate key result: ${kr.id}`)
@@ -137,30 +154,13 @@ function orderedObjectives(graph: ObjectiveGraph): Objective[] {
   }
 
   // Alignment may run in the opposite direction to a hard dependency.
-  orderBy(nodes, 'contributesTo')
-  return orderBy(nodes, 'dependsOn')
-}
-
-function orderBy(
-  nodes: Map<string, Objective>,
-  relation: 'contributesTo' | 'dependsOn'
-): Objective[] {
-  const ordered: Objective[] = []
-  const visiting = new Set<string>()
-  const done = new Set<string>()
-  function visit(id: string): void {
-    if (done.has(id)) return
-    const node = nodes.get(id)
-    if (!node) throw new Error(`Unknown objective: ${id}`)
-    if (visiting.has(id)) throw new Error(`Objective cycle at ${id} via ${relation}`)
-    visiting.add(id)
-    node[relation]?.forEach(visit)
-    visiting.delete(id)
-    done.add(id)
-    ordered.push(node)
-  }
-  for (const id of nodes.keys()) visit(id)
-  return ordered
+  const order = (relation: 'contributesTo' | 'dependsOn') =>
+    dependencyOrder(nodes, (node) => node[relation], {
+      unknown: (id) => `Unknown objective: ${id}`,
+      cycle: (id) => `Objective cycle at ${id} via ${relation}`,
+    })
+  order('contributesTo')
+  return order('dependsOn')
 }
 
 /** Validate a graph read from a structured document before using it as policy. */
@@ -207,7 +207,7 @@ export function evaluateObjectives(
 
   const rows = new Map<string, ObjectiveResult[]>()
   const { period } = graph
-  for (const node of ordered) {
+  for (const node of ordered.values()) {
     const blockedBy = (node.dependsOn ?? []).filter(
       (id) => !rows.get(id)?.every((row) => row.status === 'met')
     )

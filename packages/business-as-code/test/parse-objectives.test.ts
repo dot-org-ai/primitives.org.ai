@@ -67,6 +67,7 @@ describe('parseObjectives', () => {
     ['80%', '80% at most 90%', /line 6/],
     ['at least 80%', 'at least eighty percent', /line 6/],
     ['at most 4', 'at most 4 or so', /unrecognized/],
+    ['Hours to review at most', '   at most', /line 16: unrecognized/],
   ])('rejects changing %s to %s', (before, after, error) => {
     expect(() => parseObjectives(text.replace(before, after))).toThrow(error)
   })
