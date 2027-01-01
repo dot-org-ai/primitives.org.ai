@@ -406,7 +406,20 @@ function undeclared(field: ParsedField, graph: ParsedGraph): string | undefined 
   )
 }
 
-/** Whether a JSON value can stand in this field. Texts such as dates are not read. */
+/** Whether a text is a day that exists, such as `2026-01-31`. */
+function isDay(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false
+  const day = new Date(`${text}T00:00:00Z`)
+  // Some days that do not exist, such as February 30, are read as a later one
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(text)
+}
+
+const TIME = /^T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?Z$/
+
+/**
+ * Whether a JSON value can stand in this field. A `date` is a day such as `2026-01-31`, and a
+ * `datetime` is in UTC, such as `2026-01-31T09:30:00Z`. Other texts, such as `url`, are not read.
+ */
 export function fitsField(field: ParsedField, value: unknown): boolean {
   if (!field.isArray) return fitsType(field, value)
   return Array.isArray(value) && value.every((item) => fitsType(field, item))
@@ -419,6 +432,10 @@ function fitsType({ type, isRelation }: ParsedField, value: unknown): boolean {
       return true
     case 'boolean':
       return typeof value === 'boolean'
+    case 'date':
+      return typeof value === 'string' && isDay(value)
+    case 'datetime':
+      return typeof value === 'string' && isDay(value.slice(0, 10)) && TIME.test(value.slice(10))
     case 'int':
     case 'long':
     case 'bigint':

@@ -132,6 +132,36 @@ it('compares durations by their length', () => {
   ])
 })
 
+it('takes only real days and times in UTC', () => {
+  const { graph } = parseTypes({ A: { day: 'date', time: 'datetime?', days: 'date[]' } })
+  const fits = (name: string) => (value: unknown) =>
+    fitsField(graph.entities.get('A')!.fields.get(name)!, value)
+  for (const day of ['2026-01-31', '2024-02-29', '1999-12-31']) {
+    expect(fits('day')(day), day).toBe(true)
+    for (const time of ['T00:00:00Z', 'T23:59:59Z', 'T09:30:00.123456Z']) {
+      expect(fits('time')(day + time), day + time).toBe(true)
+    }
+    expect(fits('time')(day)).toBe(false)
+  }
+  const days = ['2026-02-30', '2025-02-29', '2026-13-01', '2026-00-10', '2026-01-00', '2026-1-31']
+  const others = [
+    'yesterday',
+    '',
+    '20260131',
+    '31-01-2026',
+    '2026-01-31 ',
+    '2026-01-31T00:00:00Z',
+    5,
+  ]
+  for (const day of [...days, ...others]) expect(fits('day')(day), String(day)).toBe(false)
+  const times = ['24:00:00Z', '09:60:00Z', '23:59:60Z', '09:30Z', '09:30:00', '09:30:00+01:00']
+  for (const time of [...times, '09:30:00.Z', '09:30:00z']) {
+    expect(fits('time')('2026-01-31T' + time), time).toBe(false)
+  }
+  for (const day of days) expect(fits('time')(day + 'T09:30:00Z'), day).toBe(false)
+  expect([fits('days')(['2026-01-31']), fits('days')(['2026-02-30'])]).toEqual([true, false])
+})
+
 describe('readData', () => {
   it('copies data and reports each value that is none', () => {
     const value = {
