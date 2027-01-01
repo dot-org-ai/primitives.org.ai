@@ -54,6 +54,8 @@ import {
 } from './worker-template/index.js'
 import { CAPNWEB_SOURCE } from './capnweb-bundle.js'
 import { transformOptions } from './transform.js'
+import { hostBindings } from './host-env.js'
+import { declaredNames, splitStatements } from './statements.js'
 import { buildSandboxEnv, isRpcStubLike, validateOptions, TEST_BINDING_KEY } from './validation.js'
 import { readOptions } from './read-options.js'
 import { assertEvaluateResult } from './type-guards.js'
@@ -109,7 +111,7 @@ export const DEFAULT_TIMEOUT = 5000
  * The user module runs at module scope of the generated worker, so a reused
  * isolate carries every module-scope binding (let/const, exported arrays and
  * objects, the `exports` record) into the next evaluation of the same spec.
- * `'fresh'` keeps identical calls independent (the 2.x behaviour); `'cached'`
+ * `'fresh'` keeps identical calls independent (the 2.4 behaviour); `'cached'`
  * is the opt-in per-unique-worker/day cost control.
  */
 export const DEFAULT_ISOLATION: Isolation = 'fresh'
@@ -153,6 +155,43 @@ async function executeWithTimeout(
   return result
 }
 
+/** The start of a statement that is not an expression */
+const STATEMENT =
+  /^(?:(?:const|let|var|using|await\s+using|function|async\s+function|class|if|else|for|while|do|switch|try|throw|import|export|break|continue|debugger|with)\b|[{@/]|[\w$]+\s*:)/
+
+/** A statement whose body can be the next line */
+const HEAD = /^(?:if|else|for|while|do|with)\b|^[\w$]+\s*:/
+
+/**
+ * The script with `return` before its last line, if that is one expression, such as `1 + 1`. Its
+ * value is then the result, as in Node with 2.4. `splitStatements` is no parser, so this leaves all
+ * scripts alone where `return` could skip or change a statement.
+ */
+function returnLastLine(script: string): string | null {
+  if (/\breturn\b/.test(script)) return null
+  const statements = splitStatements(script)
+  const last = statements.pop()
+  const text = last?.text.trim()
+  if (!last || !text || /[;\n\r\u2028\u2029]/.test(text) || STATEMENT.test(text)) return null
+  const start = last.end - last.text.trimStart().length
+  const before = script.slice(0, start)
+  if (before.trim() !== '') {
+    if (!/[\n\r]\s*$/.test(before)) return null
+    // Without a semicolon, such a line goes on with the one before
+    if (/^[([`]/.test(text) && !/[;}]\s*$/.test(before)) return null
+    const previous = statements.map((one) => one.text.trim()).filter((one) => !one.startsWith('/'))
+    if (HEAD.test(previous.at(-1) ?? '')) return null
+  }
+  return `${before}return ${script.slice(start)}`
+}
+
+/**
+ * Names that the script keeps for itself, and words that `declaredNames`, which is no parser, could
+ * take for a name: as one, they would be a syntax error
+ */
+const NOT_A_LOCAL =
+  /^(?:env|exports|arguments|await|break|case|catch|class|const|continue|debugger|default|delete|do|else|enum|eval|export|extends|false|finally|for|function|if|implements|import|in|instanceof|interface|let|new|null|package|private|protected|public|return|static|super|switch|this|throw|true|try|typeof|var|void|while|with|yield)$/
+
 /**
  * Generate a minimal worker for simple script execution
  * This doesn't require capnweb or TEST binding
@@ -176,10 +215,28 @@ function generateSimpleWorkerCode(options: {
 
   const importStatements = imports.join('\n')
 
+  // The script also sees what the module declares without `export`, as in 2.4 on Workers. It gets
+  // the names in a scope around its own, so that it can declare them again.
+  const exported = exportNames.split(',').map((name) => name.trim())
+  const localNames = declaredNames(rawModule).filter(
+    (name) => !NOT_A_LOCAL.test(name) && !exported.includes(name)
+  )
+  const locals = localNames.join(', ')
+
   // Wrap script to capture return value (code is embedded at build time, no eval)
-  const wrappedScript = script
-    ? `const __executeScript__ = async () => { ${script} }; const __result__ = await __executeScript__();`
-    : 'const __result__ = undefined;'
+  const returning = returnLastLine(script)
+  const inScope = (body: string) =>
+    locals ? `let { ${locals} } = __locals__; return (async () => { ${body}\n})()` : body
+  const wrappedScript =
+    returning !== null
+      ? `const __executeScript__ = async () => { ${inScope(returning)}
+}; let __result__ = await __executeScript__();
+    // The script did not ask for its value, so one that JSON cannot hold is no error
+    try { JSON.stringify(__result__) } catch { __result__ = undefined }`
+      : script
+      ? `const __executeScript__ = async () => { ${inScope(script)}
+}; const __result__ = await __executeScript__();`
+      : 'const __result__ = undefined;'
 
   return `
 // Simple Sandbox Worker
@@ -192,11 +249,13 @@ ${preamble}
 
 // User module code (if any)
 const exports = {};
+let __locals__ = {};
 ${
   module
     ? `
 try {
 ${module}
+${locals && `try { __locals__ = { ${locals} }; } catch {}`}
 } catch (e) {
   console.error('Module error:', e.message);
 }
@@ -365,8 +424,7 @@ export async function evaluateWithin(
     // `ValidationError` is reported as an error result below.
     validateOptions(given)
 
-    // Require the worker_loaders binding as `env.loader` (3.0: no uppercase alias)
-    const loader = env?.loader
+    const { loader, test } = hostBindings(env)
     if (!loader) {
       return {
         success: false,
@@ -382,7 +440,7 @@ export async function evaluateWithin(
     // source that actually runs, and local and production see the same bytes.
     const options = transformOptions(given)
 
-    return await runWorker(options, loader, env?.test, start, warnings, before)
+    return await runWorker(options, loader, test, start, warnings, before)
   } catch (thrown) {
     const error = before.reason ?? thrown
     return {
@@ -561,7 +619,7 @@ let importsGlobalsWarned = false
  *   user's own (hoisted out of `module` and `script`, where they would be
  *   syntax errors inside the generated blocks) and one namespace import per
  *   `imports` entry.
- * - `preamble`: the `imports` globals aliasing (`lodash` -> `_`, 2.x
+ * - `preamble`: the `imports` globals aliasing (`lodash` -> `_`, 2.4
  *   behaviour, deprecated).
  * - `dependencies`: what the bundler installs - `dependencies` plus bare
  *   `imports`, plus any package the hoisted imports name that was not
@@ -1064,7 +1122,12 @@ export function loadWorker(
   code: WorkerCode,
   isolation: Isolation = DEFAULT_ISOLATION
 ): WorkerStub {
-  if (isolation === 'fresh') return loader.load(code)
+  if (isolation === 'fresh') {
+    // Older runtimes have no `load()`. With an id that no other call has, `get()` does the same.
+    return typeof loader.load === 'function'
+      ? loader.load(code)
+      : loader.get(`fresh-${crypto.randomUUID()}`, () => code)
+  }
   return loader.get(workerCodeId(code), () => code)
 }
 

@@ -258,7 +258,7 @@ export interface BuildWorkerOptions {
   /**
    * Use the embedded test runner (no `test` / ai-tests binding required)
    * instead of the ai-tests RPC runner: `generateWorkerCode({ testRunner:
-   * 'embedded' })`. There is no separate dev template in 3.0.
+   * 'embedded' })`. There is no separate dev template in 2.7.0.
    */
   dev?: boolean
 }
@@ -279,6 +279,14 @@ export interface BuildWorkerOptions {
  * ```
  */
 export function buildWorkerTemplate(options: BuildWorkerOptions = {}): string {
+  // An option of 2.4. TypeScript refuses it, and this tells everyone else what to use.
+  const { fetch } = options as { fetch?: unknown }
+  if (fetch !== undefined && fetch !== true) {
+    throw new Error(
+      'A template cannot limit the network, so it has no `fetch` option. Use the `fetch` option of ' +
+        'evaluate(), or load the worker with a `globalOutbound`: null blocks all requests.'
+    )
+  }
   return generateWorkerCode({
     testRunner: options.dev ? 'embedded' : 'rpc',
     ...(options.module !== undefined && { module: options.module }),

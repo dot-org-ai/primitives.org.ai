@@ -29,6 +29,7 @@ import { CONFIRM_MS, START_LIMIT_MS } from './limits.js'
 import { COMPATIBILITY_DATE, EVALUATE_PATH, START_LIMIT_HEADER } from './shared.js'
 import { HOST_WORKER_NAME, loadHostWorker, type HostWorkerModules } from './host-modules.js'
 import { SANDBOX_HOST_EXPORT } from './facets.js'
+import { hostBindings } from './host-env.js'
 import { readOptions } from './read-options.js'
 import { validateOptions } from './validation.js'
 
@@ -561,7 +562,7 @@ export async function evaluate(
 ): Promise<EvaluateResult> {
   const start = Date.now()
   try {
-    if (env?.loader) {
+    if (hostBindings(env).loader) {
       return await evaluateInWorker(options, env)
     }
     return await getSharedRuntime().evaluate(options)

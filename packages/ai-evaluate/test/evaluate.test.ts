@@ -11,7 +11,13 @@ import {
 import { COMPATIBILITY_DATE, workerCodeId } from '../src/shared.js'
 import { OUTBOUND_GATEWAY_UNAVAILABLE_ERROR } from '../src/outbound.js'
 import { ValidationError } from '../src/validation.js'
-import type { WorkerCode, WorkerEntrypointOptions, WorkerLoader, WorkerStub } from '../src/types.js'
+import type {
+  SandboxEnv,
+  WorkerCode,
+  WorkerEntrypointOptions,
+  WorkerLoader,
+  WorkerStub,
+} from '../src/types.js'
 
 /**
  * A fake `worker_loaders` binding that records how it was driven. `get()`
@@ -398,14 +404,43 @@ describe('evaluate', () => {
       expect(fake.ids[0]).toBe(workerCodeId(fake.loaded[0]!))
     })
 
-    it('no longer honours the uppercase LOADER alias (3.0: `loader` only)', async () => {
+    it('takes the LOADER binding of 2.4 when there is no `loader`', async () => {
+      const legacy = createFakeLoader()
       const fake = createFakeLoader()
-      const result = await evaluateWithEnv({ script: 'return 1', isolation: 'fresh' }, {
-        LOADER: fake.loader,
-      } as unknown as Parameters<typeof evaluateWithEnv>[1])
-      expect(result.success).toBe(false)
-      expect(result.error).toContain('worker_loaders')
-      expect(fake.calls.load).toBe(0)
+      await evaluateWithEnv({ script: 'return 1' }, { LOADER: legacy.loader })
+      expect(legacy.calls.load).toBe(1)
+      await evaluateWithEnv({ script: 'return 1' }, { LOADER: legacy.loader, loader: fake.loader })
+      expect(legacy.calls.load).toBe(1)
+      expect(fake.calls.load).toBe(1)
+    })
+
+    it('takes the TEST service of 2.4, and no text of that name', async () => {
+      const tests = 'it("t", () => {})'
+      const code = async (env: SandboxEnv) => {
+        const fake = createFakeLoader()
+        await evaluateWithEnv({ tests }, { loader: fake.loader, ...env })
+        return fake.loaded[0]?.env
+      }
+      const service = { connect: () => {} } as unknown as NonNullable<SandboxEnv['test']>
+      const other = { connect: () => {} } as unknown as NonNullable<SandboxEnv['test']>
+      expect(await code({ TEST: service })).toEqual({ TEST: service })
+      expect((await code({ TEST: service, test: other }))?.['TEST']).toBe(other)
+      expect(await code({ TEST: '1' } as unknown as SandboxEnv)).not.toHaveProperty('TEST')
+    })
+
+    it('loads a fresh isolate from a loader that only has get()', async () => {
+      const ids: string[] = []
+      const fake = createFakeLoader()
+      const loader = {
+        get: (id: string, factory: () => WorkerCode) => {
+          ids.push(id)
+          return fake.loader.get(id, factory)
+        },
+      } as unknown as WorkerLoader
+      for (let i = 0; i < 2; i++) {
+        expect((await evaluateWithEnv({ script: 'return 1' }, { loader })).success).toBe(true)
+      }
+      expect(new Set(ids).size).toBe(2)
     })
 
     it('reports a loader failure as an error result', async () => {

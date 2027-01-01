@@ -25,6 +25,7 @@
  */
 
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers'
+import { hostBindings } from './host-env.js'
 import { gatewayFromProps, type OutboundGatewayProps } from './outbound.js'
 import {
   createFacetHost,
@@ -68,7 +69,7 @@ export class OutboundGateway extends WorkerEntrypoint<unknown, OutboundGatewayPr
 export class SandboxHost extends DurableObject<SandboxEnv> {
   readonly #host: SandboxHostStub = sandboxHostFor(
     this.ctx.id.name,
-    () => createFacetHost(this.ctx, this.env.loader),
+    () => createFacetHost(this.ctx, hostBindings(this.env).loader),
     async (sandboxId) => {
       const hosts = await loopbackSandboxHost()
       if (!hosts) throw new Error(SANDBOX_HOST_UNAVAILABLE_ERROR)

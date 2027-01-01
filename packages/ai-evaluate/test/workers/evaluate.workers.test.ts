@@ -46,11 +46,13 @@ describe('evaluate (workerd, real worker_loaders binding)', () => {
       expect(env.test).toBeUndefined()
     })
 
-    it('the uppercase LOADER alias is gone: a host env with only LOADER has no loader', async () => {
-      const legacy = { LOADER: env.loader } as unknown as SandboxEnv
-      const result = await evaluate({ script: 'return 1' }, legacy)
+    it('takes the LOADER binding of 2.4 when there is no `loader`, with the same sandbox', async () => {
+      const legacy: SandboxEnv = { LOADER: env.loader! }
+      expect((await evaluate({ script: 'return 1' }, legacy)).value).toBe(1)
+      const blocked = { script: "return fetch('https://example.com/')", fetch: false }
+      const result = await evaluate(blocked, legacy)
       expect(result.success).toBe(false)
-      expect(result.error).toContain('worker_loaders')
+      expect(result.error).toBe((await evaluate(blocked, env)).error)
     })
 
     it('reports a missing loader instead of throwing', async () => {
@@ -61,6 +63,88 @@ describe('evaluate (workerd, real worker_loaders binding)', () => {
   })
 
   describe('script evaluation', () => {
+    it.each([
+      ['1 + 1', 2],
+      ['1 + 1;', 2],
+      ['await Promise.resolve("a")', 'a'],
+      ['({ a: 1 })', { a: 1 }],
+      ['[1, 2].map((n) => n * 2)', [2, 4]],
+      ['return 3 // three', 3],
+      ['const a = 1\na + 1', 2],
+      ['const a = [1];\n[...a, 2].length;\n', 2],
+      ['// one\n1 + 1', 2],
+      ['const f = () => "a;b"\n\nf()', 'a;b'],
+    ])('gives the value of an expression on the last line: %s', async (script, value) => {
+      const result = await evaluate({ script }, env)
+      expect(result.error).toBeUndefined()
+      expect(result.value).toEqual(value)
+    })
+
+    it.each([
+      'const a = 1',
+      'const a = 1; a',
+      'const f = () => 1\nf()\n// done',
+      'const f = (x) => x\nconst g = f\n(1)',
+      'if (true) { 1 }',
+      '{ 1 }',
+      'label: for (;;) break label',
+      'const o = {}; o.o = o; o',
+      '(() => { const o = {}\no.o = o\nreturn o })()',
+      '10n',
+      'void 0',
+      '',
+    ])('gives no value, and no error, for: %s', async (script) => {
+      const result = await evaluate({ script }, env)
+      expect(result.error).toBeUndefined()
+      expect(result.success).toBe(true)
+      expect(result.value).toBeUndefined()
+    })
+
+    it('gives no value, and no error, for one expression that JSON cannot hold', async () => {
+      const module = 'export const loop = () => { const o = {}; o.o = o; return o }'
+      const result = await evaluate({ module, script: 'loop()' }, env)
+      expect(result).toMatchObject({ success: true })
+      expect(result.value).toBeUndefined()
+    })
+
+    it.each([
+      ['function add(a, b) { return a + b }', 'return add(2, 3)', 5],
+      ['const { a, b: [c] } = { a: 1, b: [2] }; class K { n = c }', 'return a + new K().n', 3],
+      ['const hidden = 2\nexport const shown = 1', 'return hidden + shown', 3],
+      // The script may use the same name again, and so may the worker around it
+      [
+        'const k = 1; const logs = 2; const request = 3',
+        'const k = 4; return k + logs + request',
+        9,
+      ],
+      ['const re = /[const default = "]/; const x = 1', 'return 2', 2],
+    ])(
+      'a script sees what its module declares without export: %s',
+      async (module, script, value) => {
+        const result = await evaluate({ module, script }, env)
+        expect(result.error).toBeUndefined()
+        expect(result.value).toBe(value)
+      }
+    )
+
+    it.each([
+      'for (const c of "abc")\nconsole.log(c)',
+      'for (const c of "abc")\n// each\nconsole.log(c)',
+      'let i = 0\nwhile (i++ < 3)\nconsole.log(i)',
+      '"(".replace(/\\(/, ""); console.log(1); console.log(2); console.log(3)',
+      '"(".replace(/\\(/, "")\nconsole.log(1)\nconsole.log(2)\nconsole.log(3)',
+    ])('still runs all of: %s', async (script) => {
+      const { logs, error } = await evaluate({ script }, env)
+      expect(error).toBeUndefined()
+      expect(logs).toHaveLength(3)
+    })
+
+    it('runs every statement of one line', async () => {
+      const script = 'console.log("a"); console.log("b")'
+      const { logs } = await evaluate({ script }, env)
+      expect(logs.map(({ message }) => message)).toEqual(['a', 'b'])
+    })
+
     it('evaluates a script and returns its value', async () => {
       const result = await evaluate({ script: 'return 1 + 1' }, env)
       expect(result.success).toBe(true)

@@ -1,8 +1,7 @@
 /**
- * The sandbox boundary against ai-evaluate 3.0 (`src/sandbox.ts`).
+ * The sandbox boundary against ai-evaluate (`src/sandbox.ts`).
  *
- * `runInSandbox(options, env)` switches on `env.loader` only - the uppercase
- * `LOADER` / `TEST` aliases ai-evaluate 2.x accepted are gone - and routes
+ * `runInSandbox(options, env)` switches on `env.loader`, or `LOADER`, its name in 2.4, and routes
  * every call without a loader to a `createLocalRuntime()` handle from
  * `ai-evaluate/node` that this module owns (not the process-wide host).
  *
@@ -68,24 +67,15 @@ describe('runInSandbox: env.loader routes to the Workers entry', () => {
     expect(processWideEvaluate).not.toHaveBeenCalled()
   })
 
-  it('does not honour the 2.x LOADER alias: an env with only LOADER takes the Node path', async () => {
+  it('takes the LOADER binding of 2.4 to the Workers entry too', async () => {
     const { runInSandbox } = await loadSandbox()
-    const legacy = { LOADER: { get: vi.fn(), load: vi.fn() } } as unknown as SandboxEnv
+    const legacy: SandboxEnv = { LOADER: { get: vi.fn(), load: vi.fn() } }
 
     const result = await runInSandbox({ script: 'return 2' }, legacy)
 
-    expect(result.value).toBe('local:return 2')
-    expect(workersEvaluate).not.toHaveBeenCalled()
-    expect(createLocalRuntime).toHaveBeenCalledTimes(1)
-  })
-
-  it('SandboxEnv has no LOADER / TEST keys (3.0 type)', () => {
-    // A compile-time witness: `loader` is the only way in.
-    const env: SandboxEnv = { loader: undefined, test: undefined }
-    expect(Object.keys(env)).toEqual(['loader', 'test'])
-    // @ts-expect-error - the uppercase alias is not part of SandboxEnv in 3.0
-    const legacy: SandboxEnv = { LOADER: undefined }
-    expect(legacy).toBeDefined()
+    expect(result.value).toBe('workers:return 2')
+    expect(workersEvaluate).toHaveBeenCalledWith({ script: 'return 2' }, legacy)
+    expect(createLocalRuntime).not.toHaveBeenCalled()
   })
 })
 

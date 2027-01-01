@@ -2,7 +2,7 @@
  * `ai-evaluate/static` and the package version.
  *
  * `VERSION` (src/version.ts, re-exported by `ai-evaluate` and
- * `ai-evaluate/static`) must equal `package.json`'s `version`: 2.x shipped
+ * `ai-evaluate/static`) must equal `package.json`'s `version`: 2.4 shipped
  * `2.1.8` from a 2.4.0 package. `changeset version` does not touch source,
  * so the root `version-packages` script runs `scripts/sync-static-version.ts`
  * after it; this suite is what fails when the two drift.
@@ -17,7 +17,9 @@ import {
   VERSION,
   SCAFFOLD_TEMPLATE,
   WORKER_TEMPLATE,
+  buildWorkerBundle,
   buildWorkerTemplate,
+  type BuildWorkerOptions,
 } from '../src/static/index.js'
 import { syncVersionSource, declaredVersion } from '../scripts/sync-static-version.js'
 
@@ -72,11 +74,29 @@ describe('scripts/sync-static-version', () => {
 })
 
 describe('buildWorkerTemplate', () => {
-  it('dev: true is the embedded test runner (no separate dev template in 3.0)', () => {
+  it('dev: true is the embedded test runner (no separate dev template in 2.7.0)', () => {
     const rpc = buildWorkerTemplate({ tests: 'it("t", () => {})' })
     const embedded = buildWorkerTemplate({ tests: 'it("t", () => {})', dev: true })
     expect(rpc).toContain('__env__.TEST')
     expect(embedded).not.toContain('__env__.TEST')
+  })
+})
+
+describe('buildWorkerTemplate with a `fetch` of 2.4', () => {
+  const limits = [false, null, ['example.com'], []].map((fetch) => ({ fetch }))
+  it.each(limits)('refuses $fetch, which only a loader can enforce', ({ fetch }) => {
+    const options = { script: 'return 1', fetch } as BuildWorkerOptions
+    for (const dev of [false, true]) {
+      expect(() => buildWorkerTemplate({ ...options, dev })).toThrow(/globalOutbound/)
+      expect(() => buildWorkerBundle({ ...options, dev })).toThrow(/globalOutbound/)
+    }
+  })
+
+  it('takes true, which is the default', () => {
+    const options = { script: 'return 1' }
+    expect(buildWorkerTemplate({ ...options, fetch: true } as BuildWorkerOptions)).toBe(
+      buildWorkerTemplate(options)
+    )
   })
 })
 

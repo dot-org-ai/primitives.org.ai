@@ -591,7 +591,7 @@ describe('ai-evaluate/node', () => {
     it('the host worker builds sandbox code with generateWorkerCode; the dev alias is gone', async () => {
       // A Node-side spy cannot see code running inside workerd, so this is
       // asserted on the module text the Miniflare host actually loads: no
-      // module mentions `generateDevWorkerCode` (3.0 removed the alias).
+      // module mentions `generateDevWorkerCode` (2.7.0 removed the alias).
       // `evaluate.js` - which builds every WorkerCode - calls the production
       // generator and picks the test runner from the TEST binding.
       const { loadHostWorker } = await import('../src/host-modules.js')

@@ -17,9 +17,9 @@
  *
  * The clean boundary is therefore an **explicit, optional `env`**:
  * - When a host Workers `env` carrying `env.loader` is supplied, run on the
- *   real Dynamic Workers loader via `ai-evaluate`. ai-evaluate 3.0 reads
- *   exactly `env.loader` / `env.test`; the uppercase `LOADER` / `TEST` aliases
- *   2.x accepted are gone, so an env with only `LOADER` takes the Node path.
+ *   real Dynamic Workers loader via `ai-evaluate`. It reads
+ *   `env.loader` / `env.test`, and without them `LOADER` / `TEST`, their names
+ *   in 2.4.
  * - When absent (Node / dev / tests), import from `ai-evaluate/node` and run on
  *   a local runtime (`createLocalRuntime()`: a Miniflare 5 host worker with a
  *   real loader binding, Node >= 22) owned by this module.
@@ -76,14 +76,14 @@ async function getLocalRuntime(): Promise<LocalRuntime> {
  *
  * @param options - What to evaluate (`script`, or `module` + `tests`, etc.)
  * @param env - Optional host Workers env carrying `loader` (+ `test` for the
- *   test path). When omitted - or when it has no `loader` - falls back to the
+ *   test path), or `LOADER` and `TEST`. When omitted - or when it has no loader - falls back to the
  *   local runtime from `ai-evaluate/node`.
  */
 export async function runInSandbox(
   options: EvaluateOptions,
   env?: SandboxEnv
 ): Promise<EvaluateResult> {
-  if (env?.loader) {
+  if (env?.loader || env?.LOADER) {
     // Host Workers env present — use the Dynamic Workers loader entry.
     const { evaluate } = await import('ai-evaluate')
     return evaluate(options, env)
