@@ -108,6 +108,13 @@ interface Known {
   readonly steps: unknown
 }
 
+/** Names of inputs that a host adds itself. */
+const RESERVED_INPUTS = ['cursor', 'scope', 'spend']
+
+/** `json` also passes. It stands for a field that is reported with the types. */
+const isOneOf = ({ type, isArray, isRelation }: Field, types: readonly string[]): boolean =>
+  !isRelation && !isArray && ['json', ...types].includes(type)
+
 const fieldsOf = (graph: Graph, type: string | undefined) =>
   type === undefined ? undefined : graph.entities.get(type)?.fields
 
@@ -151,7 +158,7 @@ const has = (source: unknown, field: string): boolean =>
   source !== null && typeof source === 'object' && Object.hasOwn(source, field)
 
 /** Each part starts with a letter or digit, so none is empty, hidden or `..`. */
-const CODE = /^\.(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)+$/
+const CODE = /^\.(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)+\.m?js$/
 
 function checkCode(
   checker: Checker,
@@ -159,7 +166,8 @@ function checkCode(
   path: string
 ): void {
   if (typeof code !== 'string' || code.length > 200 || !CODE.test(code)) {
-    const message = 'Write a file in the folder of the definition or below, such as "./check.mjs".'
+    const message =
+      'Write a .mjs or .js file in the folder of the definition or below, such as "./check.mjs".'
     checker.add('wrong-value', `${path}.code`, message)
   }
   if (digest === undefined) return
@@ -200,6 +208,11 @@ function checkSources(checker: Checker, value: unknown, path: string, graph: Gra
     checker.text(row.limits, `${where}.limits`)
     const fields = fieldsOf(graph, type)
     if (!fields) checker.add('undeclared-type', where, `Declare the type ${type}.`)
+    for (const [name, field] of byCode || !fields ? [] : fields) {
+      if (isOneOf(field, ['string', 'date', 'datetime', 'url'])) continue
+      const message = `Make ${type}.${name} a string, date, datetime or url. A dataset holds text.`
+      checker.add('not-text', where, message)
+    }
     const names = (value: unknown, where: string, least: number) => {
       const found = checker.names(value, where, least)
       for (const name of fields ? found : []) {
@@ -270,14 +283,17 @@ function checkOperations(
     })
     const fields = fieldsOf(graph, type)
     if (!fields) checker.add('undeclared-type', where, `Declare the type ${type}.`)
-    for (const { name } of fields ? inputs : []) {
-      if (fields?.has(name)) continue
-      const message = `${type} has no field "${name}". An input is a field of the type it is on.`
-      checker.add('undeclared-field', where, message)
-    }
-    if (pages && inputs.some(({ name }) => name === 'cursor')) {
-      const message = 'Use another name than "cursor". Paging adds that one.'
-      checker.add('reserved-input', where, message)
+    for (const { name } of inputs) {
+      const field = fields?.get(name)
+      if (RESERVED_INPUTS.includes(name)) {
+        const message = `Use another name than "${name}". The host adds inputs of its own.`
+        checker.add('reserved-input', where, message)
+      } else if (fields && !field) {
+        const message = `${type} has no field "${name}". An input is a field of the type it is on.`
+        checker.add('undeclared-field', where, message)
+      } else if (field && !isOneOf(field, ['string', 'date'])) {
+        checker.add('not-text', where, `Make ${type}.${name} a string or date. Inputs are text.`)
+      }
     }
     if (verb === 'find' && !inputs.length) {
       checker.add('empty', where, 'Take at least one input.')
@@ -325,7 +341,7 @@ function checkGet(checker: Checker, path: string, inputs: Inputs, { key }: Known
 
 function checkFind(checker: Checker, path: string, inputs: Inputs, { indexes }: KnownSource): void {
   for (const { name } of inputs) {
-    if (name !== 'cursor' && !indexes.includes(name)) {
+    if (!RESERVED_INPUTS.includes(name) && !indexes.includes(name)) {
       const message = `Add "${name}" to the indexes of the source, or leave this input out.`
       checker.add('unindexed-field', path, message)
     }
@@ -544,7 +560,9 @@ function checkInput(
   const fields = fieldsOf(graph, signature.type)
   for (const [name, item, where] of given) {
     if (signature.inputs.some((input) => input.name === name)) {
-      checkValue(checker, fields?.get(name), item, where)
+      if (typeof item === 'string' && !item.trim()) {
+        checker.add('empty', where, 'Write some text. An input is never empty.')
+      } else checkValue(checker, fields?.get(name), item, where)
     } else {
       checker.add('undeclared-input', where, `${signature.id} takes no "${name}". Remove it.`)
     }

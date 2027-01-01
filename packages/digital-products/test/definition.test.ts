@@ -3,7 +3,7 @@ import { checkProduct, type Product } from '../src/definition.js'
 
 const types = {
   Author: { id: 'string', name: 'string', city: 'string?' },
-  Post: { slug: 'string', author: 'string', title: 'string', words: 'int', tag: 'string?' },
+  Post: { slug: 'string', author: 'string', title: 'string', day: 'date', tag: 'string?' },
 }
 
 const source = {
@@ -47,7 +47,7 @@ const product = () => ({
       miss: { with: { id: '-' } },
     },
     'Post.get': {
-      hit: { with: { slug: 'p' }, expect: { words: 5 } },
+      hit: { with: { slug: 'p' }, expect: { day: '2026-01-02' } },
       miss: { with: { slug: '-' } },
     },
     'Post.find': {
@@ -98,7 +98,7 @@ const coded = (draft: Draft) => {
   }
   return code as Record<string, unknown>
 }
-const RANK = 'Post.rank(title, words?)'
+const RANK = 'Post.rank(title, day?)'
 
 it('accepts a source with code, any verb on it, and fields that are no index', () => {
   const draft = product()
@@ -130,7 +130,7 @@ const refused: [string, (draft: Draft) => void, ...string[]][] = [
     (d) => {
       rename(d, GET, 'Post.get(title)')
       d.cases['Post.get'] = {
-        hit: { with: { title: 'p' }, expect: { words: 5 } },
+        hit: { with: { title: 'p' }, expect: { day: '2026-01-02' } },
         miss: { with: { title: '-' } },
       }
       d.operations[WRITER]!['steps'][0].with = { title: 'input.slug' }
@@ -228,7 +228,7 @@ const refused: [string, (draft: Draft) => void, ...string[]][] = [
   ],
   [
     'a step with an input of another type',
-    (d) => (d.operations[WRITER]!['steps'][1].with.id = 'post.words'),
+    (d) => (d.operations[WRITER]!['steps'][1].with.id = 'post.day'),
     `wrong-type ${op(WRITER, '.steps[1].with.id')}`,
   ],
   [
@@ -313,14 +313,19 @@ const refused: [string, (draft: Draft) => void, ...string[]][] = [
     `wrong-type ${scene('Post.get', 'hit.with.slug')}`,
   ],
   [
+    'a case input without text',
+    (d) => (d.cases['Post.get'].miss.with.slug = ' '),
+    `empty ${scene('Post.get', 'miss.with.slug')}`,
+  ],
+  [
     'an expected field that is undeclared',
     (d) => (d.cases['Post.get'].hit.expect = { color: 'red' }),
     `undeclared-field ${scene('Post.get', 'hit.expect.color')}`,
   ],
   [
     'an expected value of the wrong type',
-    (d) => (d.cases['Post.find'].hit.expect = [{ words: 'five' }]),
-    `wrong-type ${scene('Post.find', 'hit.expect[0].words')}`,
+    (d) => (d.cases['Post.find'].hit.expect = [{ day: 5 }]),
+    `wrong-type ${scene('Post.find', 'hit.expect[0].day')}`,
   ],
   [
     'an expected record for a page',
@@ -406,7 +411,38 @@ it.each(refused)('refuses %s', (_name, change, ...problems) => {
   expect(found(draft)).toEqual(problems)
 })
 
+it.each(['int', 'number', 'boolean', '->Author', 'string[]'])(
+  'refuses %s as a field of a dataset or an input, but not as a result of code',
+  (type) => {
+    const check = (draft: Draft) =>
+      checkProduct(draft, { ...types, Post: { ...types.Post, tag: type } }).map(({ code }) => code)
+    expect(check(product())).toEqual(['not-text', 'not-text'])
+    const draft = product()
+    coded(draft)
+    rename(draft, FIND, 'Post.find(author)')
+    expect(check(draft)).toEqual([])
+  }
+)
+
+it('accepts two operations with the same inputs', () => {
+  const draft = product()
+  draft.operations['Post.author(slug)'] = draft.operations[WRITER]!
+  draft.cases['Post.author'] = draft.cases['Post.writer']
+  expect(found(draft)).toEqual([])
+})
+
+it.each(['cursor', 'scope', 'spend'])('refuses an input named %s', (name) => {
+  const draft = product()
+  coded(draft)
+  rename(draft, RANK, `Post.rank(title, ${name}?)`)
+  const problems = checkProduct(draft, { ...types, Post: { ...types.Post, [name]: 'string' } })
+  expect(problems.map(({ code }) => code)).toEqual(['reserved-input'])
+})
+
 it.each([
+  './posts.ts',
+  './posts',
+  './posts.json',
   '../posts.mjs',
   './../posts.mjs',
   './a/../../posts.mjs',
@@ -425,18 +461,6 @@ it.each([
   const draft = product()
   coded(draft)['code'] = path
   expect(found(draft)).toEqual(['wrong-value product.sources.Post.code'])
-})
-
-it('refuses a find input named cursor, which paging adds', () => {
-  const draft = product()
-  draft.sources['Author'] = { ...source, key: ['id'], indexes: ['cursor'] }
-  draft.operations['Author.find(cursor)'] = { ...draft.operations[FIND], returns: 'Author[]' }
-  draft.cases['Author.find'] = {
-    hit: { with: { cursor: 'a' }, expect: [{ id: 'a' }] },
-    miss: { with: { cursor: '-' } },
-  }
-  const problems = checkProduct(draft, { ...types, Author: { ...types.Author, cursor: 'string' } })
-  expect(problems.map(({ code }) => code)).toEqual(['reserved-input'])
 })
 
 it('never throws', () => {
