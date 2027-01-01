@@ -1,20 +1,24 @@
 #!/usr/bin/env node
 /**
  * Smart publish script that:
+ * 0. Refuses unless this is the main checkout, on `main`, equal to `origin/main`, with no change that
+ *    could reach npm, and with no CI and no npm token in the environment (see publish-guard.ts)
  * 1. Deletes every dist and builds again, so that an old one cannot be published. Then it deletes
  *    the logs of the build, which npm would publish
  * 2. Replaces workspace:* with actual versions
  * 3. Auto-logs in to npm if the existing token is missing or expired
  * 4. Uses npm publish with web auth (TouchID / WebAuthn), each package after the ones it needs
- * 5. Works both interactively AND from a non-TTY caller (an agent, a CI runner) —
+ * 5. Works both interactively AND from a non-TTY caller (an agent) —
  *    when stdin isn't a TTY, npm refuses to prompt; we wrap the call in `expect`
  *    so npm sees a PTY and we auto-press Enter on its "Press ENTER to open in
  *    the browser…" prompt. The browser opens, you authorize once per OTP, and
  *    the publish proceeds.
- * 6. Restores original package.json files
+ * 6. Restores original package.json files, also when it fails or is interrupted
+ *
+ * After a failure, run it again: it skips the versions that npm has.
  */
 
-import { execSync, spawnSync } from 'node:child_process'
+import { execSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
@@ -28,6 +32,7 @@ import {
   toPublishedManifest,
   type PackageJson,
 } from './packages.js'
+import { refuseUnlessReady } from './publish-guard.js'
 
 function writePackageJson(pkgDir: string, pkg: PackageJson): void {
   writeFileSync(join(pkgDir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
@@ -45,7 +50,7 @@ function isPublished(name: string, version: string): boolean {
 /**
  * `true` if both stdin and stdout are real TTYs — meaning the user is running
  * the script in a terminal and can respond to prompts directly. `false` means
- * we're being invoked by an agent / CI / pipe; npm will refuse to prompt and
+ * we're being invoked by an agent / pipe; npm will refuse to prompt and
  * we need to wrap with `expect` to provide a PTY.
  */
 function isInteractive(): boolean {
@@ -81,6 +86,21 @@ function expectScript(spawnLine: string): string {
   ].join('\n')
 }
 
+/** The npm command that runs now, to stop it with this script */
+let running: ChildProcess | undefined
+
+/** Runs a command and returns its exit code. It does not block, so signals are handled meanwhile. */
+function run(command: string, args: string[], cwd: string): Promise<number> {
+  return new Promise((resolve) => {
+    running = spawn(command, args, { cwd, stdio: 'inherit' })
+    running.on('error', (error) => {
+      console.error(error.message)
+      resolve(1)
+    })
+    running.on('close', (code) => resolve(code ?? 1))
+  })
+}
+
 /**
  * Run `npm <args>` in `cwd`, auto-handling the WebAuthn prompt.
  *
@@ -96,25 +116,19 @@ function expectScript(spawnLine: string): string {
  *
  * Returns the process exit code.
  */
-function runNpmWithAutoAuth(args: string[], cwd: string): number {
+async function runNpmWithAutoAuth(args: string[], cwd: string): Promise<number> {
   if (isInteractive()) {
-    const result = spawnSync('npm', args, { cwd, stdio: 'inherit' })
-    return result.status ?? 1
+    return run('npm', args, cwd)
   }
   if (!hasExpect()) {
     console.warn(
       '[publish] non-TTY caller and `expect` not on PATH — npm prompts will fail. ' +
-        'Install expect (macOS ships it; on Linux: `apt install expect`).',
+        'Install expect (macOS ships it; on Linux: `apt install expect`).'
     )
-    const result = spawnSync('npm', args, { cwd, stdio: 'inherit' })
-    return result.status ?? 1
+    return run('npm', args, cwd)
   }
   const spawnLine = ['spawn', 'npm', ...args].map(quoteForTcl).join(' ')
-  const result = spawnSync('expect', ['-c', expectScript(spawnLine)], {
-    cwd,
-    stdio: 'inherit',
-  })
-  return result.status ?? 1
+  return run('expect', ['-c', expectScript(spawnLine)], cwd)
 }
 
 /** Minimal Tcl quoting: leave alphanum/safe punctuation alone, brace-wrap the rest. */
@@ -132,16 +146,16 @@ function quoteForTcl(s: string): string {
  * authorizes there, the token is saved to ~/.npmrc and the publish loop reuses
  * it.
  */
-function ensureLoggedIn(): void {
+async function ensureLoggedIn(): Promise<void> {
   const whoami = spawnSync('npm', ['whoami'], { stdio: 'pipe' })
   if (whoami.status === 0) {
     console.log(`✅ npm logged in as ${whoami.stdout.toString().trim()}`)
     return
   }
   console.log('🔑 npm not logged in — opening browser for web auth...')
-  const code = runNpmWithAutoAuth(
+  const code = await runNpmWithAutoAuth(
     ['login', '--auth-type=web', '--registry=https://registry.npmjs.org/'],
-    process.cwd(),
+    process.cwd()
   )
   if (code !== 0) {
     console.error('❌ npm login failed')
@@ -170,6 +184,8 @@ function buildFromNothing(dirs: string[]): void {
 }
 
 async function main() {
+  refuseUnlessReady(rootDir)
+
   const dirs = inDependencyOrder(getPackageDirs())
   const versionMap = new Map<string, string>()
   const originalContents = new Map<string, string>()
@@ -209,36 +225,48 @@ async function main() {
 
   // Verify login BEFORE replacing any package.json files — if auth is broken
   // we want to bail before mutating the workspace.
-  ensureLoggedIn()
+  await ensureLoggedIn()
 
-  // Save original package.json contents and replace workspace:*
-  console.log('\nPreparing packages for publish...')
-
-  for (const { dir } of toPublish) {
-    const pkgJsonPath = join(dir, 'package.json')
-    originalContents.set(pkgJsonPath, readFileSync(pkgJsonPath, 'utf-8'))
-
-    writePackageJson(dir, toPublishedManifest(readPackageJson(dir), versionMap))
+  const restore = (): void => {
+    console.log('\nRestoring package.json files...')
+    for (const [path, content] of originalContents) writeFileSync(path, content)
   }
-
-  console.log(`\nPublishing ${toPublish.length} package(s)...\n`)
+  for (const [signal, code] of [
+    ['SIGHUP', 129],
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const) {
+    process.once(signal, () => {
+      running?.kill(signal)
+      restore()
+      process.exit(code)
+    })
+  }
 
   let failed = false
-  for (const { dir, name, version } of toPublish) {
-    console.log(`\n📤 Publishing ${name}@${version}...`)
-    const status = runNpmWithAutoAuth(['publish', '--access', 'public'], dir)
-    if (status !== 0) {
-      console.error(`❌ Failed to publish ${name}@${version}`)
-      failed = true
-      break
-    }
-    console.log(`✅ Published ${name}@${version}`)
-  }
+  try {
+    // Save original package.json contents and replace workspace:*
+    console.log('\nPreparing packages for publish...')
+    for (const { dir } of toPublish) {
+      const pkgJsonPath = join(dir, 'package.json')
+      originalContents.set(pkgJsonPath, readFileSync(pkgJsonPath, 'utf-8'))
 
-  // Restore original package.json files
-  console.log('\nRestoring package.json files...')
-  for (const [path, content] of originalContents) {
-    writeFileSync(path, content)
+      writePackageJson(dir, toPublishedManifest(readPackageJson(dir), versionMap))
+    }
+
+    console.log(`\nPublishing ${toPublish.length} package(s)...\n`)
+    for (const { dir, name, version } of toPublish) {
+      console.log(`\n📤 Publishing ${name}@${version}...`)
+      const status = await runNpmWithAutoAuth(['publish', '--access', 'public'], dir)
+      if (status !== 0) {
+        console.error(`❌ Failed to publish ${name}@${version}. Run this again to continue.`)
+        failed = true
+        break
+      }
+      console.log(`✅ Published ${name}@${version}`)
+    }
+  } finally {
+    restore()
   }
 
   if (failed) {
