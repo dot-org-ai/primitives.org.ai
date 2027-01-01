@@ -4,6 +4,7 @@ import { env } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildWorkerCodeWithWarnings, evaluate } from '../../src/evaluate.js'
 import { FACET_DOOR_ERROR, facetChangedError } from '../../src/facets.js'
+import { FACET_INTERCEPTOR_UNAVAILABLE_ERROR } from '../../src/outbound.js'
 import { workerCodeId } from '../../src/shared.js'
 import type { EvaluateOptions } from '../../src/types.js'
 import {
@@ -69,19 +70,58 @@ it('a sandbox cannot put its code in the place of a cached worker without a face
   expect((await evaluate(victim, env)).value).toMatch(/^mine /)
 })
 
-it('a facet follows `fetch` alone, and outboundRpc is not asked for it', async () => {
+it('outboundRpc is asked for the requests of the facet too', async () => {
   const seen: string[] = []
   const outboundRpc = (url: string) => {
     seen.push(url)
-    return new Response('from the host')
+    return new Response('from the host', { status: 203 })
   }
-  const { value } = await run({
-    fetch: false,
-    outboundRpc,
-    script: "return [(await fetch('URL')).status, await env.STATE.go('URL')]",
-  })
-  expect(value).toEqual([200, 'refused'])
-  expect(seen).toEqual(['https://other.example/'])
+  const sandboxId = crypto.randomUUID()
+  const script =
+    "return [env.STATE.own('kept'), await env.STATE.go('URL'), await env.STATE.nested('URL')]".replace(
+      '[env',
+      '[await env'
+    )
+  for (const fetch of [undefined, false] as const) {
+    const { value, error } = await run({
+      sandboxId,
+      outboundRpc,
+      script,
+      ...(fetch !== undefined && { fetch }),
+    })
+    expect(error).toBeUndefined()
+    expect(value).toEqual(['kept', 'reached 203', 'reached 203'])
+  }
+  expect(seen).toEqual(Array(4).fill('https://other.example/'))
+
+  // With the same function the facet stays loaded, and with another one it starts again
+  await run({ sandboxId, outboundRpc, script: "return env.STATE.own('hot')" })
+  const look = "return [await env.STATE.own(), await env.STATE.go('URL')]"
+  expect((await run({ sandboxId, outboundRpc, script: look })).value).toEqual([
+    'hot',
+    'reached 203',
+  ])
+  const other = () => new Response(null, { status: 204 })
+  const next = await run({ sandboxId, outboundRpc: other, script: look })
+  expect(next.value).toEqual(['nothing', 'reached 204'])
+  expect(seen).toHaveLength(5)
+})
+
+it('a facet has no network with outboundRpc once the evaluation is over', async () => {
+  const module = `export class State {
+    constructor() { this.seen = [] }
+    later() {
+      setTimeout(() => fetch('https://other.example/').then(
+        (r) => this.seen.push(r.status), (error) => this.seen.push(error.message)), 300)
+    }
+    look() { return this.seen }
+  }`
+  const sandboxId = crypto.randomUUID()
+  const outboundRpc = () => new Response('')
+  await run({ sandboxId, module, outboundRpc, script: 'await env.STATE.later()' })
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  const { value } = await run({ sandboxId, module, outboundRpc, script: 'return env.STATE.look()' })
+  expect(value).toEqual([FACET_INTERCEPTOR_UNAVAILABLE_ERROR])
 })
 
 describe('two evaluations of one sandbox', () => {
@@ -104,6 +144,21 @@ describe('two evaluations of one sandbox', () => {
     expect((await run({ sandboxId, ...allowed })).value).toBe('reached 200')
     expect((await strict).value).toEqual(['refused', changed])
     expect(network).toHaveBeenCalledTimes(1)
+  })
+
+  it('nor the outboundRpc of another one', async () => {
+    const sandboxId = crypto.randomUUID()
+    const refuses = vi.fn(() => {
+      throw new Error('no')
+    })
+    const allows = vi.fn(() => new Response('yes'))
+    const script = `${LOOP}\nreturn loop()`
+    const strict = run({ sandboxId, outboundRpc: refuses, script })
+    await later(300)
+    const open = await run({ sandboxId, outboundRpc: allows, script: allowed.script })
+    expect(open.value).toBe('reached 200')
+    expect((await strict).value).toEqual(['refused', changed])
+    expect(allows).toHaveBeenCalledTimes(1)
   })
 
   it('nor can a loop that it left', async () => {

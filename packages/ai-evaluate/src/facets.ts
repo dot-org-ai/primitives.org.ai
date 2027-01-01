@@ -42,6 +42,7 @@
 import type { FacetOptions, WorkerCode, WorkerLoader } from './types.js'
 import { transformModuleCode } from './worker-template/code-transforms.js'
 import { loopbackExport } from './loopback.js'
+import { SDK_BINDING_KEY } from './shared.js'
 
 /**
  * Name of the Durable Object class the host worker's main module must export
@@ -114,7 +115,8 @@ export function facetDoorName(sandboxId: string, facet: string, codeId: string):
 export function facetChangedError(name: string): Error {
   return new Error(
     `another evaluation of this sandboxId changed the facet ${name}: evaluations that use one ` +
-      'facet at the same time need the same module, imports, env, bindings and fetch policy'
+      'facet at the same time need the same module, imports, env, bindings, limits, ' +
+      'compatibility settings, fetch policy and outboundRpc function'
   )
 }
 
@@ -416,16 +418,17 @@ export const SANDBOX_ENV_FUNCTION = '__sandboxEnv__'
  */
 export function facetEnvSource(facet?: { binding: string; name: string } | undefined): string {
   const key = JSON.stringify(SANDBOX_HOST_BINDING_KEY)
+  const sdk = JSON.stringify(SDK_BINDING_KEY)
   if (!facet) {
     return `const ${SANDBOX_ENV_FUNCTION} = (__env__) => {
-  const { [${key}]: __sandboxHost__, ...__bindings__ } = __env__;
+  const { [${key}]: __sandboxHost__, [${sdk}]: __sdkHost__, ...__bindings__ } = __env__;
   return Object.freeze({ ...__bindings__ });
 };`
   }
   const binding = JSON.stringify(facet.binding)
   const name = JSON.stringify(facet.name)
   return `const ${SANDBOX_ENV_FUNCTION} = (__env__) => {
-  const { [${key}]: __sandboxHost__, ...__bindings__ } = __env__;
+  const { [${key}]: __sandboxHost__, [${sdk}]: __sdkHost__, ...__bindings__ } = __env__;
   const __facet__ = new Proxy(Object.freeze({}), {
     get(_, method) {
       if (typeof method !== 'string' || method === 'then') return undefined;

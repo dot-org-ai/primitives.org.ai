@@ -7,9 +7,13 @@
  */
 
 import type { SDKConfig } from '../types.js'
+import { NOT_A_MODEL_NAME } from '../shared.js'
 
 /**
  * Generate SDK code for injection into sandbox
+ *
+ * A token in `config` becomes a part of the code, which the script can read. `evaluate()` passes
+ * none: its host adds them (see `../sdk-credential.ts`).
  */
 export function generateSDKCode(config: SDKConfig = {}): string {
   const code =
@@ -24,6 +28,41 @@ const __thrownObjects__ = new WeakSet();
 const __thrown__ = (value) => {
   try { __thrownObjects__.add(value); } catch {}
   return value;
+};
+`
+
+/**
+ * `fetch()` that refuses a redirect to another host, as `sameHostFetch()` of `ai-providers` does.
+ * `fetch()` itself would send the body there, and the token too: always in `cf-aig-authorization`,
+ * and with an old compatibility date also in `authorization`. The body must be a text.
+ */
+const SAME_HOST_FETCH = `
+// The binding that adds the token, when evaluate() has one. Set with each request.
+let __sdkHost__ = null;
+const __sdkFetch__ = (to, init) => __sdkHost__ ? __sdkHost__.fetch(to, init) : fetch(to, init);
+const __sameHostFetch__ = async (address, init, setting, send = fetch) => {
+  let url = new URL(address);
+  let request = { ...init, redirect: 'manual' };
+  for (let count = 0; ; count++) {
+    const response = await send(url.href, request);
+    const { status } = response;
+    const location = [301, 302, 303, 307, 308].includes(status) && response.headers.get('location');
+    if (!location) return response;
+
+    const next = new URL(location, url);
+    const toHttps = url.protocol === 'http:' && next.protocol === 'https:' &&
+      url.hostname === next.hostname && !url.port && !next.port;
+    if (url.origin !== next.origin && !toHttps) {
+      throw new Error(url.host + ' redirects to ' + next.origin + ', which must not get the token. Set the final address as sdk.' + setting + '.');
+    }
+    if (count === 5) throw new Error(url.host + ' redirects too many times');
+    // As fetch() does
+    if (status <= 303) {
+      const { 'Content-Type': _, ...headers } = request.headers;
+      request = { ...request, method: 'GET', body: undefined, headers };
+    }
+    url = next;
+  }
 };
 `
 
@@ -750,7 +789,7 @@ const db = new Proxy(__db_core__, {
 }
 
 function getAiGatewayTemplate(): string {
-  return `
+  return `${SAME_HOST_FETCH}
 // AI Gateway client - makes real API calls through Cloudflare AI Gateway
 const __aiGateway__ = {
   async fetch(provider, endpoint, body, extraHeaders = {}) {
@@ -766,13 +805,14 @@ const __aiGateway__ = {
     if (__SDK_CONFIG__.aiGatewayToken) {
       headers['cf-aig-authorization'] = 'Bearer ' + __SDK_CONFIG__.aiGatewayToken;
     }
-    const response = await fetch(url, {
+    const send = (to, init) => __sdkFetch__(to, init).catch((error) => {
+      throw new Error('AI Gateway: no answer from ' + new URL(to).origin + ': ' + error.message, { cause: error });
+    });
+    const response = await __sameHostFetch__(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(body)
-    }).catch((error) => {
-      throw new Error('AI Gateway: no answer from ' + new URL(url).origin + ': ' + error.message, { cause: error });
-    });
+    }, 'aiGatewayUrl', send);
     if (!response.ok) {
       const error = await response.text();
       throw new Error('AI Gateway error: ' + response.status + ' ' + error);
@@ -791,7 +831,7 @@ const __aiGateway__ = {
     // The ARN of an inference profile can be encoded already
     if (/^arn(:|%3A)/i.test(model)) model = model.replace(/%(2F|3A)/gi, decodeURIComponent);
     // The name must not change the address, which gets the token of the gateway
-    if (/(^|[/:])\\s*\\.{1,2}\\s*($|[/:])|[\\\\%]/.test(model)) {
+    if (${NOT_A_MODEL_NAME}.test(model)) {
       throw new Error(JSON.stringify(model) + ' is not the name of a model, so no request was sent.');
     }
     const name = encodeURIComponent(model).replace(/%3A/g, ':');
@@ -2383,6 +2423,7 @@ const __SDK_CONFIG__ = {
   ns: ${JSON.stringify(ns)}
 };
 
+${SAME_HOST_FETCH}
 // HTTP RPC client
 const __rpc__ = {
   async do(path, ...args) {
@@ -2398,11 +2439,11 @@ const __rpc__ = {
       return arg;
     });
 
-    const response = await fetch(__SDK_CONFIG__.rpcUrl + '/rpc', {
+    const response = await __sameHostFetch__(__SDK_CONFIG__.rpcUrl + '/rpc', {
       method: 'POST',
       headers,
       body: JSON.stringify({ method: 'do', path, args: serializedArgs })
-    });
+    }, 'rpcUrl', __sdkFetch__);
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));

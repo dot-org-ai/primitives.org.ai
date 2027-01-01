@@ -4,12 +4,13 @@
  * Validates options to prevent resource exhaustion and provide clear error messages.
  */
 
-import type { EvaluateOptions, FetchConfig } from './types.js'
+import type { EvaluateOptions, FetchConfig, SDKConfig } from './types.js'
 import {
   isPackageName,
   isPackageVersion,
   parseImportSpecifier,
   PACKAGE_JSON_MODULE,
+  SDK_BINDING_KEY,
 } from './shared.js'
 import { OUTBOUND_JSON_MODULE, OUTBOUND_RPC_CACHED_ERROR } from './outbound.js'
 import {
@@ -27,6 +28,13 @@ import {
  * neither `env` nor `bindings` may use it.
  */
 export const TEST_BINDING_KEY = 'TEST'
+
+/** The keys of the loaded worker's `env` that neither `env` nor `bindings` may use, and their use */
+const RESERVED_KEYS: ReadonlyMap<string, string> = new Map([
+  [TEST_BINDING_KEY, 'the ai-tests service binding'],
+  [SANDBOX_HOST_BINDING_KEY, 'the SandboxHost stub'],
+  [SDK_BINDING_KEY, 'the clients of sdk'],
+])
 
 /** Longest `sandboxId` accepted: it names a Durable Object, and appears in error messages */
 export const MAX_SANDBOX_ID_LENGTH = 256
@@ -185,6 +193,19 @@ export function validateOptions(options: EvaluateOptions): void {
       throw new ValidationError(
         'sdk.aiGatewayUrl must not have a login, which is not sent; use sdk.aiGatewayToken'
       )
+    }
+  }
+
+  const remote =
+    typeof options.sdk === 'object' && options.sdk !== null && options.sdk.context === 'remote'
+  const rpcUrl: unknown = remote ? (options.sdk as SDKConfig).rpcUrl : undefined
+  if (rpcUrl && (typeof rpcUrl !== 'string' || /\s/.test(rpcUrl) || !isValidUrl(rpcUrl))) {
+    throw new ValidationError('sdk.rpcUrl must be an http(s) URL')
+  }
+  for (const [name, address] of Object.entries({ aiGatewayUrl, rpcUrl })) {
+    // The path of a request comes after it, and would be a part of the fragment
+    if (typeof address === 'string' && address.includes('#')) {
+      throw new ValidationError(`sdk.${name} must not have a # part`)
     }
   }
 
@@ -396,7 +417,7 @@ export function validateOptions(options: EvaluateOptions): void {
       throw new ValidationError('facet.binding must be an identifier (the env key of the facet)')
     }
     const binding = facetBindingName(facet)
-    if (binding === TEST_BINDING_KEY || binding === SANDBOX_HOST_BINDING_KEY) {
+    if (RESERVED_KEYS.has(binding)) {
       throw new ValidationError(`facet binding ${binding} is reserved; set facet.binding`)
     }
     if (options.env && Object.hasOwn(options.env, binding)) {
@@ -459,7 +480,7 @@ export function isStructuredCloneable(value: unknown): boolean {
  *
  * @throws ValidationError for a non-string `env` value, a `bindings` value
  *   that is neither an RPC stub nor structured-cloneable, a key present in
- *   both, or a reserved key (`TEST`, the `SandboxHost` stub key).
+ *   both, or a reserved key (`RESERVED_KEYS`).
  */
 export function buildSandboxEnv(options: EvaluateOptions): Record<string, unknown> {
   const sandboxEnv: Record<string, unknown> = {}
@@ -470,15 +491,9 @@ export function buildSandboxEnv(options: EvaluateOptions): Record<string, unknow
       throw new ValidationError('env must be an object of string values')
     }
     for (const [key, value] of Object.entries(env)) {
-      if (key === TEST_BINDING_KEY) {
-        throw new ValidationError(
-          `env.${key} is reserved for the ai-tests service binding; choose another name`
-        )
-      }
-      if (key === SANDBOX_HOST_BINDING_KEY) {
-        throw new ValidationError(
-          `env.${key} is reserved for the SandboxHost stub; choose another name`
-        )
+      const reservedFor = RESERVED_KEYS.get(key)
+      if (reservedFor) {
+        throw new ValidationError(`env.${key} is reserved for ${reservedFor}; choose another name`)
       }
       if (typeof value !== 'string') {
         throw new ValidationError(
@@ -496,14 +511,10 @@ export function buildSandboxEnv(options: EvaluateOptions): Record<string, unknow
       throw new ValidationError('bindings must be an object')
     }
     for (const [key, value] of Object.entries(bindings)) {
-      if (key === TEST_BINDING_KEY) {
+      const reservedFor = RESERVED_KEYS.get(key)
+      if (reservedFor) {
         throw new ValidationError(
-          `bindings.${key} is reserved for the ai-tests service binding; choose another name`
-        )
-      }
-      if (key === SANDBOX_HOST_BINDING_KEY) {
-        throw new ValidationError(
-          `bindings.${key} is reserved for the SandboxHost stub; choose another name`
+          `bindings.${key} is reserved for ${reservedFor}; choose another name`
         )
       }
       if (key in sandboxEnv) {

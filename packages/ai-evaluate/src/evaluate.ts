@@ -63,14 +63,19 @@ import {
   loopbackOutboundGateway,
   registerInterceptor,
   releaseInterceptor,
+  lendInterceptor,
+  facetInterceptorId,
   OUTBOUND_JSON_MODULE,
   OUTBOUND_GATEWAY_UNAVAILABLE_ERROR,
   type OutboundGatewayProps,
 } from './outbound.js'
+import { sdkCredential, withoutTokens } from './sdk-credential.js'
 import {
   COMPATIBILITY_DATE,
   SANDBOX_URL,
   PACKAGE_JSON_MODULE,
+  SDK_BINDING_KEY,
+  noteToken,
   workerCodeId,
   sha256,
   stableStringify,
@@ -669,8 +674,8 @@ export interface BuiltWorkerCode {
   release(): void
   /**
    * The sandbox's facet, when `options.facet` is set: the `SandboxHost` stub
-   * for `sandboxId` (also in the script worker's `env` under the reserved
-   * key), the facet's name, and the facet worker spec to `attach` before the
+   * for `sandboxId` (never in the script worker, which has only a door to the
+   * facet), the facet's name, and the facet worker spec to `attach` before the
    * script runs (see `runWorker`).
    */
   facet?: { host: SandboxHostStub; name: string; spec: FacetSpec } | undefined
@@ -710,6 +715,9 @@ export interface BuiltWorkerCode {
  * of the content-addressed id. An `outboundRpc` function is registered on the
  * host under an id the gateway resolves; `release()` on the result forgets it.
  *
+ * The token of `sdk` never goes into the worker. Another stub of the same entrypoint has it in its
+ * `props`, and the SDK in the sandbox sends its requests through that (see `./sdk-credential.ts`).
+ *
  * `compatibilityDate` (default `COMPATIBILITY_DATE`), `compatibilityFlags`
  * (default none) and `limits` are passed through as given - they are part of
  * the content-addressed spec. `tails` is a runtime binding, passed through
@@ -722,12 +730,11 @@ export interface BuiltWorkerCode {
  * class, no script, no capnweb), content-addressed on the module plus the
  * sandbox identity (`sandbox.json`), so it changes only when the module does
  * and is never shared between sandboxes. It gets the sandbox env (no `TEST`,
- * no host stub) and the same outbound policy minus any `outboundRpc` interceptor,
- * which is registered per evaluation and cannot serve a facet that outlives
- * it. The script worker's env additionally carries the `SandboxHost` stub
- * for `sandboxId` under `SANDBOX_HOST_BINDING_KEY`, which the generated
- * worker strips from what the script sees, and its modules carry the sandbox
- * identity as `sandbox.json` (`SANDBOX_JSON_MODULE`, `{ sandboxId, facet }`)
+ * no host stub) and the same outbound policy. An `outboundRpc` interceptor
+ * serves it while an evaluation that has one runs (`lendInterceptor`). The
+ * script worker's env additionally carries a stub that leads only to this
+ * facet (`facetDoorName`) under `SANDBOX_HOST_BINDING_KEY`, and its modules carry the sandbox
+ * identity as `sandbox.json` (`SANDBOX_JSON_MODULE`, `{ sandboxId, facet, door }`)
  * so that its content-addressed id differs per `sandboxId`: the stub is a
  * binding, which `workerCodeId` never hashes, and a `'cached'` isolate bound
  * to one sandbox's stub must never serve another sandbox's script. A host
@@ -755,8 +762,9 @@ export async function buildWorkerCodeWithWarnings(
   const policy = outboundPolicy(options)
   // Resolve the gateway before any fetching: a host that cannot enforce the
   // policy fails here, closed, without having done any work.
-  const gateway = policy ? await loopbackOutboundGateway() : null
-  if (policy && !gateway) throw new Error(OUTBOUND_GATEWAY_UNAVAILABLE_ERROR)
+  const credential = sdkCredential(options.sdk)
+  const gateway = policy || credential ? await loopbackOutboundGateway() : null
+  if ((policy || credential) && !gateway) throw new Error(OUTBOUND_GATEWAY_UNAVAILABLE_ERROR)
   // Likewise the SandboxHost namespace, before any fetching or loading
   const facetOptions = options.facet
   const sandboxHosts = facetOptions ? await loopbackSandboxHost() : null
@@ -796,7 +804,7 @@ export async function buildWorkerCodeWithWarnings(
         preamble: plan.preamble,
         facet,
         ...(options.tests !== undefined && { tests: options.tests }),
-        ...(options.sdk !== undefined && { sdk: options.sdk }),
+        ...(options.sdk !== undefined && { sdk: withoutTokens(options.sdk) }),
       })
   // capnweb is a module so the worker can import it (full template only)
   const siblings: Record<string, string> = useSimpleWorker ? {} : { 'capnweb.js': CAPNWEB_SOURCE }
@@ -807,8 +815,8 @@ export async function buildWorkerCodeWithWarnings(
   // loaded worker reads `env.TEST` (see worker-template/core.ts) only in
   // 'rpc' mode, so the binding is passed through only when present - and
   // never to the simple worker, which has no tests to run on it.
-  const loaderEnv =
-    testService && !useSimpleWorker ? { ...env, [TEST_BINDING_KEY]: testService } : env
+  const loaderEnv: Record<string, unknown> =
+    testService && !useSimpleWorker ? { ...env, [TEST_BINDING_KEY]: testService } : { ...env }
 
   const assemble = (
     entryModule: string,
@@ -845,22 +853,49 @@ export async function buildWorkerCodeWithWarnings(
   let outboundModule: Record<string, WorkerModule> = {}
   let facetOutboundModule: Record<string, WorkerModule> = {}
   let release = (): void => {}
+  let interceptor: string | undefined
   if (policy && gateway) {
     const props: OutboundGatewayProps = { allowlist: policy.allowlist }
-    // The facet outlives the evaluation and its interceptor: allowlist only
-    const facetProps: OutboundGatewayProps = { allowlist: policy.allowlist }
+    // The facet outlives the evaluation, so it has an ID that stays the same with the same function
+    const { outboundRpc } = options
+    const facetId =
+      facetOptions && outboundRpc
+        ? facetInterceptorId(options.sandboxId ?? '', facetOptions.class, outboundRpc)
+        : undefined
+    const facetProps: OutboundGatewayProps = {
+      allowlist: policy.allowlist,
+      ...(facetId !== undefined && { facet: facetId }),
+    }
     facetOutbound = gateway({ props: facetProps })
     facetOutboundModule = { [OUTBOUND_JSON_MODULE]: { json: facetProps } }
-    if (options.outboundRpc) {
-      const id = registerInterceptor(options.outboundRpc)
-      props.interceptor = id
-      release = () => releaseInterceptor(id)
+    if (outboundRpc) {
+      const id = registerInterceptor(outboundRpc)
+      props.interceptor = interceptor = id
+      const giveBack = facetId === undefined ? undefined : lendInterceptor(facetId, outboundRpc)
+      release = () => {
+        giveBack?.()
+        releaseInterceptor(id)
+      }
     }
     globalOutbound = gateway({ props })
     outboundModule = { [OUTBOUND_JSON_MODULE]: { json: props } }
   } else if (options.fetch !== false && options.fetch !== null) {
     globalOutbound = undefined
     facetOutbound = undefined
+  }
+  if (credential && gateway) {
+    // A binding of its own, under the same policy: the global fetch() never adds the token
+    const blocked = options.fetch === false || options.fetch === null
+    const binding = gateway({
+      props: {
+        allowlist: policy ? policy.allowlist : null,
+        ...(blocked && { off: true }),
+        ...(interceptor !== undefined && { interceptor }),
+        credential,
+      },
+    }) as object
+    noteToken(binding, credential.token)
+    loaderEnv[SDK_BINDING_KEY] = binding
   }
 
   let built: BuiltWorkerCode['facet']

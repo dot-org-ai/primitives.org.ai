@@ -355,7 +355,7 @@ CHANGELOG entry.
 
 - [ ] Node >= 22.19; `miniflare@5.20261217.1` installed where `ai-evaluate/node` is used; `esbuild` removed
 - [ ] `worker_loaders` binding renamed to `loader` (and ai-tests to `test`); `Env` types updated
-- [ ] `export { OutboundGateway } from 'ai-evaluate/worker'` in every Worker using `fetch: string[]` or `outboundRpc`; compatibility date >= `2025-11-17`
+- [ ] `export { OutboundGateway } from 'ai-evaluate/worker'` in every Worker using `fetch: string[]`, `outboundRpc` or a token in `sdk`; compatibility date >= `2025-11-17`
 - [ ] `export { SandboxHost }` + Durable Object binding and migration where `facet` or the REPL is used
 - [ ] Pool calls (`configurePool` / `warmPool` / `disposePool` / ...) removed; `dispose()` in test teardown if you want the host gone early
 - [ ] Code that relied on a reused isolate (module-scope state across calls) passes `isolation: 'cached'`

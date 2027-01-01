@@ -56,7 +56,10 @@ const variablesIn = (code) =>
   ].map(([, name]) => name)
 
 /** Variables that the search below finds, but that lead to no service, such as `SITE_URL` */
-const notForServices = []
+const notForServices = [
+  // A constant of ai-evaluate with the name of a binding
+  'SDK_BINDING_KEY',
+]
 
 const packages = [
   ...readdirSync(join(root, 'packages')).map((name) => `packages/${name}`),

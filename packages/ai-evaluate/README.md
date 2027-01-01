@@ -316,7 +316,9 @@ With `sdk: true`, the script has its own `db`, `on`, `send`, `queue`, `actions`,
 - `ai` and `db.search({ semantic: true })` need `sdk: { aiGatewayUrl }`, the address of a Cloudflare
   AI Gateway, and throw without it. They also throw when the gateway fails or gives no usable answer.
   A login in the address (`https://user:password@…`) is refused, because it would not be sent: use
-  `aiGatewayToken`.
+  `aiGatewayToken`. A redirect to another host is refused too, so set the final address.
+- With `aiGatewayToken` or `token`, your Worker must export `OutboundGateway`, which adds it: see
+  [What the code can read](#what-the-code-can-read). Without the export, the evaluation fails.
 - `ai.classify()` throws when the model names none of the labels, or more than one.
 - `ai.extract()` throws when the answer is not JSON. It does not check the JSON against the schema.
 - `db.generate()` and `actor().send()` throw, because the local SDK does not have them.
@@ -466,8 +468,8 @@ sandbox. Only `evaluate()` on the host attaches a facet, with the outbound
 policy of the evaluation. Each call of a facet is therefore two Durable Object
 requests. The facet keeps running across evaluations
 (in-memory state included) as long as they have the same `module`, imports
-(also those of `script`), `env`, `bindings`, limits, compatibility settings and
-`fetch` policy. With other ones it restarts, and only its SQLite storage is kept.
+(also those of `script`), `env`, `bindings`, limits, compatibility settings,
+`fetch` policy and `outboundRpc` function. With other ones it restarts, and only its SQLite storage is kept.
 An RPC stub in `bindings` is not compared: the facet keeps the stub that it
 started with.
 
@@ -477,12 +479,13 @@ too.** When one of them changes the facet, the calls of the others fail with
 with `fetch: false` could use the network of another evaluation. Run them one
 after the other, or give each its own `sandboxId`.
 
-Outbound policy applies to facet code too (`fetch: false`, an allowlist).
-**`outboundRpc` is not asked for the
-requests of a facet**, because it belongs to one evaluation and the facet
-outlives that. They follow `fetch` alone: with `fetch: true`, or without
-`fetch`, they go to the network without a word to `outboundRpc`. If it is there
-to refuse or watch requests, set `fetch: false` or an allowlist too. Both workers
+Outbound policy applies to facet code too (`fetch: false`, an allowlist,
+`outboundRpc`). `outboundRpc` answers a facet only while an evaluation that has
+it runs: between evaluations, the requests of the facet fail. They also fail if
+the facet runs in another isolate than `evaluate()`, because the function cannot
+go there. Pass the same function each time, in the same isolate, if the facet
+should keep running: a new function restarts it, and so does the same code in
+another isolate, because it is another function there. Both workers
 carry the sandbox identity in their content-addressed spec (the
 `sandbox.json` module: `sandboxId` and the facet class). For the script
 worker that keeps a `'cached'` isolate - whose env holds one sandbox's
@@ -510,8 +513,8 @@ spec into an isolate:
 | `'cached'`          | `loader.get(workerCodeId(spec), factory)` | Identical specs share one isolate, and its module-scope state. Dynamic Workers are billed per unique worker per day, so this is the opt-in cost control for code that is safe to re-enter. The isolate keeps the `env`, `bindings` and `tails` of the call that loaded it (none is part of the id): a later call with the same spec but other values is served by that isolate, and its own values are ignored. Do not pass per-caller secrets or stubs with `'cached'`. |
 
 `workerCodeId(spec)` content-addresses the spec - `mainModule`, `modules`,
-`compatibilityDate`, `compatibilityFlags`, `allowExperimental`, `limits`, and
-whether outbound fetch is blocked - with SHA-256. Bindings (`env`, `tails`, a `globalOutbound`
+`compatibilityDate`, `compatibilityFlags`, `allowExperimental`, `limits`,
+whether outbound fetch is blocked, and the token of `sdk` - with SHA-256. Bindings (`env`, `tails`, a `globalOutbound`
 service) never change the id, so the same code with different bindings is still
 one unique worker. What must not be shared across callers goes into `modules`
 instead, where it is hashed: the fetch allowlist as `outbound.json`, and with a
@@ -998,8 +1001,7 @@ console.log(result.value) // 7
 The code in the sandbox runs next to the clients of `sdk`, in the same scope. **Whatever you pass to
 `evaluate()`, it can read, and send away if it has network access:**
 
-- **The tokens of `sdk`: `aiGatewayToken` and `token`**, and the addresses `aiGatewayUrl` and `rpcUrl`.
-  This also holds for `sdk` of a REPL session.
+- **The addresses in `sdk`: `aiGatewayUrl` and `rpcUrl`.** Not the tokens: see below.
 - **All values in `env` and `bindings`.** An RPC stub does not show its code, but the script can call
   each of its methods.
 - **The text of `module`, `tests`, `script` and `modules`**, and the hosts of a `fetch` allowlist.
@@ -1009,9 +1011,23 @@ The code in the sandbox runs next to the clients of `sdk`, in the same scope. **
 It does not get the environment variables of the Worker or the Node process that calls `evaluate()`,
 or the headers of a request there. `auth` of a REPL session is not passed on.
 
-For code that others wrote or that a model wrote, leave the tokens out. If the code needs `ai`, give a
-token of its own that can do nothing else, with a limit on what it can spend. For other secrets, pass
-an RPC stub in `bindings` that does only what the code may do.
+**The tokens of `sdk`, `aiGatewayToken` and `token`, stay on the host.** The `OutboundGateway` of the
+host adds them to the requests of the SDK:
+
+- It takes only what `ai` and the RPC client send: a POST to their own addresses under `aiGatewayUrl`,
+  or to `rpcUrl` + `/rpc`. Headers that the script adds are not sent.
+- It follows no redirect to another host, and leaves the token out of the answer, or of an error of
+  `outboundRpc`, if that repeats it.
+- Each request can have up to 64 MB, and each answer up to 32 MB. The host holds both in its memory,
+  and a Worker on Cloudflare has 128 MB for all that runs in it at the same time.
+- `fetch()` of the script to the same address gets no token.
+- The `fetch` option holds for these requests too, so with an allowlist, name the host of the gateway.
+  `outboundRpc` sees them with the token, because it is your code on the host.
+
+The code can still use the tokens: it can spend money with `ai`, and call all that `token` allows. For
+code that others wrote or that a model wrote, give a token of its own, with a limit. For other secrets,
+pass an RPC stub in `bindings` that does only what the code may do. The builders of
+`ai-evaluate/static` have no host: a token that you give them is in the code, where it can be read.
 
 ### Network Access Control
 
@@ -1058,7 +1074,7 @@ every subdomain and `example.com` itself. The gateway forwards with
 the sandbox's own `fetch()` - through the gateway again - never by the
 gateway: the allowlist applies to every hop.
 
-An allowlist (and `outboundRpc`) is served by the **`OutboundGateway`
+An allowlist (and `outboundRpc`, and a token in `sdk`) is served by the **`OutboundGateway`
 entrypoint of the host worker** - the Worker that calls `evaluate()`. Its main
 module must export it (`export { OutboundGateway } from 'ai-evaluate/worker'`)
 and run on a compatibility date of `2025-11-17` or later, so `evaluate()` can
@@ -1076,8 +1092,7 @@ an entrypoint of the host itself.
 The function runs on the host and is registered for the duration of the
 evaluation; it cannot cross the `ai-evaluate/node` JSON boundary, so the local
 Node host without an env rejects it. A gateway whose interceptor is not held
-by the isolate serving it fails closed rather than forwarding. The requests of a
-`facet` do not go through it: see [Persistent state](#persistent-state-facet-and-sandboxid).
+by the isolate serving it fails closed rather than forwarding.
 
 The allowlist is part of the content-addressed spec (as the `outbound.json`
 module), so a `'cached'` isolate is never reused under another policy. The

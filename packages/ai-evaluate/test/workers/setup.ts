@@ -36,6 +36,8 @@ const EXPECTED = [
   /^Network connection lost\.?$/,
   new RegExp(`^${FACET_DOOR_ERROR}$`),
   new RegExp(facetChangedError('State').message),
+  // An outboundRpc of a test that refuses
+  /^no$/,
 ]
 
 const unexpected: unknown[] = []

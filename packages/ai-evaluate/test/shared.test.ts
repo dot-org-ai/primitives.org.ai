@@ -19,10 +19,12 @@ import {
   gatewayFromProps,
   registerInterceptor,
   releaseInterceptor,
+  lendInterceptor,
   registeredInterceptorCount,
   loopbackOutboundGateway,
   blockedHostError,
   INTERCEPTOR_UNAVAILABLE_ERROR,
+  FACET_INTERCEPTOR_UNAVAILABLE_ERROR,
 } from '../src/outbound.js'
 import { buildWorkerCode } from '../src/evaluate.js'
 import type { WorkerCode } from '../src/types.js'
@@ -280,6 +282,18 @@ describe('outbound gateway (src/outbound.ts)', () => {
       expect(() => gatewayFromProps({ allowlist: null, interceptor: 'not-registered' })).toThrow(
         INTERCEPTOR_UNAVAILABLE_ERROR
       )
+    })
+
+    it('gives the interceptor of a facet back once for each evaluation', () => {
+      const interceptor = () => new Response('hit')
+      const props = { allowlist: [], facet: 'facet-of-this-test' }
+      const first = lendInterceptor(props.facet, interceptor)
+      const second = lendInterceptor(props.facet, interceptor)
+      first()
+      first()
+      expect(() => gatewayFromProps(props)).not.toThrow()
+      second()
+      expect(() => gatewayFromProps(props)).toThrow(FACET_INTERCEPTOR_UNAVAILABLE_ERROR)
     })
 
     it('props without an interceptor build a plain allowlist gateway', async () => {

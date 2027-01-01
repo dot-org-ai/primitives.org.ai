@@ -251,7 +251,7 @@ export interface BuildWorkerOptions {
   tests?: string
   /** Script code to run immediately */
   script?: string
-  /** Enable SDK globals ($, db, ai, etc.) */
+  /** Enable SDK globals ($, db, ai, etc.). A token in it is in the code, where the script can read it. */
   sdk?: SDKConfig | boolean
   /** Top-level imports to hoist */
   imports?: string[]
@@ -328,6 +328,7 @@ export function getTestRunnerCode(): string {
 /**
  * Get the SDK code for embedding
  * This provides the $, db, ai, api globals
+ * A token in `config` is a part of the code, where the script can read it.
  */
 export function getSDKCode(config?: SDKConfig): string {
   return generateSDKCode(config)

@@ -14,7 +14,10 @@ export interface SDKConfig {
   dbUrl?: string
   /** AI RPC URL (default: https://ai.do/rpc) */
   aiUrl?: string
-  /** Authentication token. The code in the sandbox can read it: leave it out for code of others. */
+  /**
+   * Authentication token of `rpcUrl`. The host adds it, so the code in the sandbox cannot read it, but
+   * it can do what the token allows. The host Worker must export `OutboundGateway`.
+   */
   token?: string
   /** Default namespace for database operations */
   ns?: string
@@ -24,8 +27,9 @@ export interface SDKConfig {
    */
   aiGatewayUrl?: string
   /**
-   * Cloudflare AI Gateway authentication token. The code in the sandbox can read it: for code of
-   * others, leave it out, or give one that can do nothing else and has a limit.
+   * Cloudflare AI Gateway authentication token. The host adds it to the requests of `ai`, so the code
+   * in the sandbox cannot read it, but it can spend money with `ai`: set a limit for code of others.
+   * The host Worker must export `OutboundGateway`.
    */
   aiGatewayToken?: string
 }
@@ -206,8 +210,6 @@ export interface EvaluateOptions {
    * A function: it cannot cross the `ai-evaluate/node` JSON boundary, so the
    * local Node host without an env rejects it. Registered per evaluation, so
    * it cannot be combined with `isolation: 'cached'` (see `isolation`).
-   *
-   * It is not asked for the requests of a `facet`: those follow `fetch` alone.
    */
   outboundRpc?:
     | ((url: string, request: Request) => Promise<Response | null> | Response | null)
