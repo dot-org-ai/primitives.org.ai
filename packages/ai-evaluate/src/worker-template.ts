@@ -2973,7 +2973,7 @@ export function generateWorkerCode(options: {
 
   return `
 // Sandbox Worker Entry Point
-import { RpcTarget, newWorkersRpcResponse } from 'capnweb';
+// Note: capnweb RPC removed for worker_loaders compatibility
 ${hoistedImports}
 const logs = [];
 
@@ -3019,31 +3019,6 @@ const { ${exportNames} } = exports;
 `.trim() : ''}
 
 // ============================================================
-// RPC SERVER - Expose exports via capnweb
-// ============================================================
-class ExportsRpcTarget extends RpcTarget {
-  // Dynamically expose all exports as RPC methods
-  constructor() {
-    super();
-    for (const [key, value] of Object.entries(exports)) {
-      if (typeof value === 'function') {
-        this[key] = value;
-      }
-    }
-  }
-
-  // List available exports
-  list() {
-    return Object.keys(exports);
-  }
-
-  // Get an export by name
-  get(name) {
-    return exports[name];
-  }
-}
-
-// ============================================================
 // WORKER ENTRY POINT
 // ============================================================
 export default {
@@ -3054,14 +3029,8 @@ export default {
     if (request.method === 'GET' && url.pathname === '/') {
       return Response.json({
         exports: Object.keys(exports),
-        rpc: '/rpc',
         execute: '/execute'
       });
-    }
-
-    // Route: /rpc - capnweb RPC to module exports
-    if (url.pathname === '/rpc') {
-      return newWorkersRpcResponse(request, new ExportsRpcTarget());
     }
 
     // Route: GET /:name - Simple JSON endpoint to access exports
@@ -3117,34 +3086,38 @@ export default {
     }
 
     // Route: /execute - Run tests and scripts
-    // Check for TEST service binding
-    if (!env.TEST) {
-      return Response.json({
-        success: false,
-        error: 'TEST service binding not available. Ensure ai-tests worker is bound.',
-        logs,
-        duration: 0
-      });
+    const hasTests = ${tests ? 'true' : 'false'};
+
+    // Only require TEST service binding if we have tests
+    let testService = null;
+    if (hasTests) {
+      if (!env.TEST) {
+        return Response.json({
+          success: false,
+          error: 'TEST service binding not available. Ensure ai-tests worker is bound.',
+          logs,
+          duration: 0
+        });
+      }
+      // Connect to get the TestServiceCore via RPC
+      testService = await env.TEST.connect();
     }
 
-    // Connect to get the TestServiceCore via RPC
-    const testService = await env.TEST.connect();
-
-    // Create global test functions that proxy to the RPC service
-    const describe = (name, fn) => testService.describe(name, fn);
-    const it = (name, fn) => testService.it(name, fn);
-    const test = (name, fn) => testService.test(name, fn);
-    const expect = (value, message) => testService.expect(value, message);
-    const should = (value) => testService.should(value);
-    const assert = testService.assert;
-    const beforeEach = (fn) => testService.beforeEach(fn);
-    const afterEach = (fn) => testService.afterEach(fn);
-    const beforeAll = (fn) => testService.beforeAll(fn);
-    const afterAll = (fn) => testService.afterAll(fn);
+    // Create global test functions that proxy to the RPC service (only if tests enabled)
+    const describe = hasTests ? (name, fn) => testService.describe(name, fn) : () => {};
+    const it = hasTests ? (name, fn) => testService.it(name, fn) : () => {};
+    const test = hasTests ? (name, fn) => testService.test(name, fn) : () => {};
+    const expect = hasTests ? (value, message) => testService.expect(value, message) : () => {};
+    const should = hasTests ? (value) => testService.should(value) : () => {};
+    const assert = hasTests ? testService.assert : {};
+    const beforeEach = hasTests ? (fn) => testService.beforeEach(fn) : () => {};
+    const afterEach = hasTests ? (fn) => testService.afterEach(fn) : () => {};
+    const beforeAll = hasTests ? (fn) => testService.beforeAll(fn) : () => {};
+    const afterAll = hasTests ? (fn) => testService.afterAll(fn) : () => {};
 
     // Add skip/only modifiers
-    it.skip = (name, fn) => testService.skip(name, fn);
-    it.only = (name, fn) => testService.only(name, fn);
+    it.skip = hasTests ? (name, fn) => testService.skip(name, fn) : () => {};
+    it.only = hasTests ? (name, fn) => testService.only(name, fn) : () => {};
     test.skip = it.skip;
     test.only = it.only;
 
@@ -3187,7 +3160,6 @@ ${script}
     }
     ` : ''}
 
-    const hasTests = ${tests ? 'true' : 'false'};
     const success = scriptError === null && (!hasTests || (testResults && testResults.failed === 0));
 
     return Response.json({
