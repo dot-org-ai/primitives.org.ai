@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  Checker,
+  minutesOf,
   checkData,
   fitsField,
   parseOperation,
@@ -111,6 +113,23 @@ it('knows which JSON values fit a field', () => {
   expect([fits('yes', true), fits('yes', 'true')]).toEqual([true, false])
   expect([fits('many', ['a']), fits('many', 'a'), fits('many', [1])]).toEqual([true, false, false])
   expect([fits('a', 'id'), fits('a', { text: 'a' }), fits('a', 1)]).toEqual([true, true, false])
+})
+
+it('refuses hidden characters in text, and text that is too short', () => {
+  const codes = (text: string, least?: number) => {
+    const checker = new Checker()
+    checker.text(text, 'name', least)
+    return checker.problems.map(({ code }) => code)
+  }
+  expect([codes('Zoë’s – 名前'), codes('a', 1), codes('a', 2)]).toEqual([[], [], ['too-short']])
+  const hidden = ['a\nb', 'a\u0000', 'a\u007f', 'a\u009b', 'a\u202eb', 'a\u2066b']
+  for (const text of hidden) expect(codes(text), text).toEqual(['hidden-character'])
+})
+
+it('compares durations by their length', () => {
+  expect(['7 days', '168 hours', '1 hour', '60 minutes'].map(minutesOf)).toEqual([
+    10080, 10080, 60, 60,
+  ])
 })
 
 describe('readData', () => {

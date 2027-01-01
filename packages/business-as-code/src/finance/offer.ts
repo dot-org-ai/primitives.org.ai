@@ -1,4 +1,4 @@
-import { canonicalize, checkData, type Problem } from '@graphdl/core/definition'
+import { canonicalize, checkData, minutesOf, type Problem } from '@graphdl/core/definition'
 import type { Money } from './types.js'
 import { check } from './wire.js'
 
@@ -20,7 +20,7 @@ export interface Offer {
   readonly expires?: string
   /** The most that one purchase can cost its buyer, for each period. The price, without `over`. */
   readonly ceiling: Amount
-  /** This many minor units for each further `for` uses, up to the ceiling. */
+  /** This many minor units for each further bundle of `for` uses that is started, up to the ceiling. */
   readonly over?: { readonly amount: number; readonly for: number }
 }
 
@@ -79,21 +79,33 @@ export function checkOffer(offer: unknown, path = 'offer'): Problem[] {
 
     if (row.over !== undefined) {
       const over = checker.fields(row.over, `${path}.over`, ['amount', 'for'])
-      checker.whole(over?.amount, `${path}.over.amount`)
       checker.whole(over?.for, `${path}.over.for`)
+      const bundle = over?.amount
+      if (
+        checker.whole(bundle, `${path}.over.amount`) &&
+        price.amount !== undefined &&
+        ceiling.amount !== undefined &&
+        ceiling.amount >= price.amount &&
+        ceiling.amount < price.amount + bundle
+      ) {
+        const least = price.amount + bundle
+        const message = `Write at least ${least}, the price and one bundle of \`over\`, or remove \`over\`.`
+        checker.add('ceiling-below-over', `${path}.ceiling.amount`, message)
+      }
     }
   })
 }
 
 /** What an offer promises: everything but its revision. The order of `covers` says nothing. */
-const promise = ({ revision: _, covers, ...rest }: Offer): Record<string, unknown> => ({
+const promise = ({ revision: _, covers, expires, ...rest }: Offer): Record<string, unknown> => ({
   ...rest,
+  ...(expires && { expires: minutesOf(expires) }),
   covers: [...covers].sort(),
 })
 
 /**
  * Returns what is wrong with replacing one published offer by another. `changed` names covered
- * operations that now promise something else, although the offer itself may say the same.
+ * operations, or other parts, that now promise something else, although the offer may say the same.
  */
 export function compareOffers(
   previous: Offer,

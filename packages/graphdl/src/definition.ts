@@ -40,7 +40,15 @@ function show(value: unknown): string {
 
 const TYPE_NAME = /^[A-Z][A-Za-z0-9]*$/
 const FIELD_NAME = /^[a-z][A-Za-z0-9]*$/
+/** Control characters, and the marks that change the direction of text. */
+const HIDDEN = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
 const DURATION = /^(?:1 (?:minute|hour|day)|(?:[2-9]|[1-9]\d{1,4}) (?:minutes|hours|days))$/
+
+/** The length of a valid duration, so that `7 days` equals `168 hours`. */
+export function minutesOf(duration: string): number {
+  const [count, unit = ''] = duration.split(' ')
+  return Number(count) * (unit.startsWith('day') ? 1440 : unit.startsWith('hour') ? 60 : 1)
+}
 
 /** A name such as `legalName`. Names that every object has, such as `constructor`, are refused. */
 export const isFieldName = (name: string): boolean =>
@@ -90,9 +98,17 @@ export class Checker {
     return []
   }
 
-  text(value: unknown, path: string): void {
-    if (value === undefined || (typeof value === 'string' && value.trim())) return
-    this.add('wrong-type', path, `Write some text, not ${show(value)}.`)
+  /** One line of text of at least this many characters. */
+  text(value: unknown, path: string, least = 1): void {
+    if (value === undefined) return
+    if (typeof value !== 'string' || !value.trim()) {
+      this.add('wrong-type', path, `Write some text, not ${show(value)}.`)
+    } else if (HIDDEN.test(value)) {
+      const message = 'Write one line, without control characters or marks that turn its direction.'
+      this.add('hidden-character', path, message)
+    } else if (value.trim().length < least) {
+      this.add('too-short', path, `Write at least ${least} characters.`)
+    }
   }
 
   /** A whole number that JavaScript holds exactly. Says whether it is one. */

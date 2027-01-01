@@ -49,6 +49,11 @@ describe('checkOffer', () => {
       { ...monthly, price: { currency: 'USD', amount: 0 } },
       'wrong-type offer.price.amount',
     ],
+    [
+      'a ceiling below one further bundle',
+      { ...monthly, ceiling: { currency: 'USD', amount: 500 } },
+      'ceiling-below-over offer.ceiling.amount',
+    ],
     ['once without expires', rest, 'missing-field offer.expires'],
     ['month with expires', { ...monthly, expires: '30 days' }, 'wrong-value offer.expires'],
     ['an unknown field', { ...offer, discount: 1 }, 'unknown-field offer.discount'],
@@ -93,6 +98,11 @@ describe('compareOffers', () => {
   it('refuses a revision that goes down or skips one', () => {
     expect(codes({ ...dearer, revision: 3 })).toEqual(['revision-skipped'])
     expect(codes(dearer, [], { ...offer, revision: 2 })).toEqual(['revision-down'])
+  })
+
+  it('compares durations by their length', () => {
+    expect(codes({ ...offer, expires: '8760 hours' })).toEqual([])
+    expect(codes({ ...offer, expires: '8761 hours' })).toEqual(['revision-needed'])
   })
 
   it('does not count the order of the operations', () => {
