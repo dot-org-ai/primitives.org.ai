@@ -26,6 +26,7 @@
 import type { ProofPredicate } from 'business-as-code/finance'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
+import { copyOutput } from '../invoke/copy-output.js'
 import type { PanelVerdict } from '../evaluator-panel.js'
 import { getVerifier, type VerifierSet } from './external-verifiers.js'
 
@@ -270,7 +271,8 @@ function evalHumanSign(
 
 async function evalExternal(
   predicate: Extract<ProofPredicate, { kind: 'external' }>,
-  ctx: EvaluationContext
+  ctx: EvaluationContext,
+  delivery: boolean
 ): Promise<PredicateEvalResult> {
   const name = predicate.verifier
   const fail = (reason: string): PredicateEvalResult => ({
@@ -290,7 +292,15 @@ async function evalExternal(
   const verifier = ctx.verifiers ? ctx.verifiers.get(name) : getVerifier(name)
   if (!verifier) return fail(`no verifier registered for "${name}"`)
   try {
-    return verdict(await verifier.verify(predicate.spec, ctx), 'verifier reported failure')
+    // A delivery verifier gets its own input data. It cannot grant a signature,
+    // edit a rubric or replace another verifier for a later leaf.
+    const result = delivery
+      ? await verifier.verify(
+          copyOutput(predicate.spec),
+          copyOutput({ ...ctx, verifiers: undefined })
+        )
+      : await verifier.verify(predicate.spec, ctx)
+    return verdict(result, 'verifier reported failure')
   } catch (error) {
     return fail(`verifier threw — ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -355,8 +365,23 @@ function evalRubric(
 
 function evalUnmetRequirementsPass(
   predicate: Extract<ProofPredicate, { kind: 'unmet-requirements-pass' }>,
-  ctx: EvaluationContext
+  ctx: EvaluationContext,
+  delivery: boolean
 ): PredicateEvalResult {
+  if (
+    delivery &&
+    (!Array.isArray(ctx.unmetRequirements) ||
+      !ctx.unmetRequirements.every(
+        (item) =>
+          typeof item?.category === 'string' &&
+          item.category.trim() &&
+          typeof item.description === 'string' &&
+          item.description.trim() &&
+          (item.severity === 'blocking' || item.severity === 'warning')
+      ))
+  ) {
+    return { passed: false, failures: ['unmet-requirements-pass: missing or invalid list'] }
+  }
   const all = ctx.unmetRequirements ?? []
   const filtered =
     predicate.categories === undefined
@@ -390,23 +415,39 @@ export async function evaluatePredicate(
   predicate: ProofPredicate,
   ctx: EvaluationContext
 ): Promise<PredicateEvalResult> {
+  return evaluate(predicate, ctx, false)
+}
+
+/** Internal delivery path. Fixture verification keeps its historical evidence defaults. */
+export function evaluateDeliveryPredicate(
+  predicate: ProofPredicate,
+  ctx: EvaluationContext
+): Promise<PredicateEvalResult> {
+  return evaluate(predicate, ctx, true)
+}
+
+async function evaluate(
+  predicate: ProofPredicate,
+  ctx: EvaluationContext,
+  delivery: boolean
+): Promise<PredicateEvalResult> {
   switch (predicate.kind) {
     case 'schema-match':
-      return evalSchemaMatch(predicate, ctx)
+      return evalSchemaMatch(predicate, delivery ? { output: copyOutput(ctx.output) } : ctx)
     case 'evaluator-pass':
       return evalEvaluatorPass(predicate, ctx)
     case 'human-sign':
       return evalHumanSign(predicate, ctx)
     case 'external':
-      return evalExternal(predicate, ctx)
+      return evalExternal(predicate, ctx, delivery)
     case 'load-bearing-pass':
     case 'overall-floor':
       return evalRubric(predicate, ctx)
     case 'unmet-requirements-pass':
-      return evalUnmetRequirementsPass(predicate, ctx)
+      return evalUnmetRequirementsPass(predicate, ctx, delivery)
     case 'and': {
       for (const child of predicate.predicates) {
-        const r = await evaluatePredicate(child, ctx)
+        const r = await evaluate(child, ctx, delivery)
         if (!r.passed) return r
       }
       return { passed: true, failures: [] }
@@ -414,7 +455,7 @@ export async function evaluatePredicate(
     case 'or': {
       const aggregated: string[] = []
       for (const child of predicate.predicates) {
-        const r = await evaluatePredicate(child, ctx)
+        const r = await evaluate(child, ctx, delivery)
         if (r.passed) return { passed: true, failures: [] }
         aggregated.push(...r.failures)
       }

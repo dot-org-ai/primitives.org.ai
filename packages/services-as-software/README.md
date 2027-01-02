@@ -241,8 +241,11 @@ const result = await verifyDelivery(handle, {
 A decision carries the original `subject`, `resolvedBy`, `signerRole` and `verb`.
 Only `approve` counts. The optional `evidence` carries its own `subject` alongside
 rubric scores, unmet requirements or a panel verdict. Each check uses a private
-copy of the plain-data output. Both the service outcome and buyer predicate must
-pass. For a configured panel, supply its actual verdict with `panelRef` set to the
+copy of the plain-data output. The service output schema, outcome and buyer
+predicate must all pass. Each external verifier receives separate copies of
+its plain-data specification, output and evidence. A check for unmet
+requirements needs a list, including an explicit empty list when none remain.
+For a configured panel, supply its actual verdict with `panelRef` set to the
 panel ID. A skipped agent sign-off blocks verification.
 
 Keep the original handle in this process. A pass returns a copy of the checked

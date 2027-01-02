@@ -28,7 +28,10 @@ node check.mjs
 The replay can run offline after installation. Editing the agent's delivered
 14-day answer fails. The editor's approval cannot rescue an incorrect draft or
 carry over to revision 2. Missing evidence, reassignment and self-approval keep
-the workflow in `submitted`. Only the current, independently approved correction
+the workflow in `submitted`. A verifier cannot edit the answer or invent a
+signature for a subsequent check. Passing scores cannot replace a missing
+answer. A check for unresolved requirements needs an explicit list, even
+when it is empty. Only the current, independently approved correction
 reaches `accepted`. The invocation itself stays `DELIVERED`.
 
 This check trusts the host to authenticate the decision and evidence, issue

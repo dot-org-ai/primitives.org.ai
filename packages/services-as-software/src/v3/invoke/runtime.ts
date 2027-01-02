@@ -179,7 +179,7 @@ async function driveInvocation<TIn, TOut>(
   inbox: ClarificationInbox,
   signal: AbortSignal,
   opts?: InvokeOpts,
-  capture?: (output: TOut) => void
+  capture?: (output: TOut) => TOut
 ): Promise<void> {
   if (signal.aborted) return
   try {
@@ -213,7 +213,8 @@ async function driveInvocation<TIn, TOut>(
 
     // QUALITY_REVIEW → DELIVERED.
     transition(handle, 'QUALITY_REVIEW')
-    capture?.(payload)
+    // Use the captured value for every reader, even if the producer used getters.
+    const delivered = capture ? capture(payload) : payload
     transition(handle, 'DELIVERED')
 
     // A person has approved what needed one. Neither `svc.evaluators` nor another agent is asked
@@ -222,10 +223,10 @@ async function driveInvocation<TIn, TOut>(
       svc.evaluators !== undefined || svc.binding.cascade.some(hasSkippedReview)
     const deliveredEvent: InvocationEvent<TOut> = {
       kind: 'delivered',
-      payload,
+      payload: delivered,
       ...(reviewExpected && { notReviewed: true }),
     }
-    handle.copyPayload = svc.binding.cascade.some((fn) => asksApproval(fn, svc))
+    handle.copyPayload = !!capture || svc.binding.cascade.some((fn) => asksApproval(fn, svc))
     handle.emit(deliveredEvent)
   } catch (err) {
     if (signal.aborted) return

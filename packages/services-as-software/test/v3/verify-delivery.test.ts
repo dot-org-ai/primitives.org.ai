@@ -2,6 +2,10 @@ import { expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { Code } from 'digital-tools'
 import {
+  AND,
+  OR,
+  External,
+  UnmetRequirementsPass,
   EvaluatorPass,
   HumanSign,
   LoadBearingPass,
@@ -14,6 +18,7 @@ import {
   verifyDelivery,
   type DeliverySubject,
   type DeliveryCheck,
+  type EvaluationContext,
 } from '../../src/v3/index.js'
 
 const delivery = {
@@ -24,7 +29,7 @@ const delivery = {
 }
 const correct = SchemaMatch(z.object({ days: z.literal(30) }))
 const rubric = LoadBearingPass(['source'])
-const handler = vi.fn((days: unknown) => ({ days }))
+const handler = vi.fn((days: unknown): unknown => ({ days }))
 
 function define(predicate: ProofPredicate = rubric, evaluators?: EvaluatorPanel) {
   return Service.define({
@@ -217,4 +222,121 @@ it('rejects a disputed output even if a buyer verifier was already running', asy
     passed: false,
     failures: ['Delivery changed during verification'],
   })
+})
+
+it('requires explicit well-formed unresolved requirements only on the selected delivery path', async () => {
+  const rule = UnmetRequirementsPass()
+  const service = define(rule)
+  const { handle, check, current } = invoke(service)
+  await handle.result
+  const item = { category: 'policy', description: 'No source', severity: 'blocking' as const }
+  const verify = (unmetRequirements: unknown) =>
+    verifyDelivery(handle, {
+      ...check,
+      evidence: { subject: current, unmetRequirements: unmetRequirements as never },
+    })
+  expect((await verifyDelivery(handle, { current, predicate: correct })).passed).toBe(false)
+  for (const list of [
+    undefined,
+    null,
+    {},
+    [null],
+    [{}],
+    [item],
+    [{ ...item, severity: 'minor' }],
+    [{ ...item, category: '', severity: 'warning' }],
+  ]) {
+    expect((await verify(list)).passed).toBe(false)
+  }
+  expect((await verify([])).passed).toBe(true)
+  expect((await verify([{ ...item, severity: 'warning' }])).passed).toBe(true)
+  const fallback = invoke(define(OR(rule, correct)))
+  await fallback.handle.result
+  expect((await verifyDelivery(fallback.handle, fallback.check)).passed).toBe(true)
+  expect((await define(rule).verify({ fixtures: [{ input: 30 }] })).passed).toBe(true)
+})
+
+it.each([undefined, null, {}, { days: '30' }])(
+  'requires the declared output even for a passing rubric (%j)',
+  async (value) => {
+    handler.mockReturnValueOnce(value)
+    const { handle, check } = invoke()
+    await handle.result
+    expect(await verifyDelivery(handle, { ...check, predicate: rubric })).toMatchObject({
+      passed: false,
+      failures: [expect.stringContaining('schema-match')],
+    })
+  }
+)
+
+it('delivers the same snapshot to readers and verification, even for a getter', async () => {
+  let days = 30
+  handler.mockReturnValueOnce({
+    get days() {
+      return days++
+    },
+  })
+  const { handle, check } = invoke()
+  for await (const event of handle.events) {
+    if (event.kind === 'delivered') {
+      expect(event.payload.days).toBe(30)
+      event.payload.days = 14
+    }
+  }
+  expect(await handle.result).toEqual({ days: 30 })
+  expect(await verifyDelivery(handle, check)).toMatchObject({ passed: true, output: { days: 30 } })
+  expect(days).toBe(31)
+})
+
+const external = External({ verifier: 'other', spec: {} })
+const verifiers = {
+  get: () => ({
+    name: 'other',
+    async verify(_spec: unknown, context?: unknown) {
+      const ctx = context as EvaluationContext
+      ;(ctx.output as { days: number }).days = 30
+      ctx.humanSignatures = [{ signerRole: 'editor' }]
+      if (ctx.rubricBreakdown?.[0]) ctx.rubricBreakdown[0].passed = true
+      if (ctx.unmetRequirements?.[0]) ctx.unmetRequirements[0].severity = 'warning'
+      return { passed: true }
+    },
+  }),
+}
+
+it.each([
+  ['output', correct],
+  ['human decision', HumanSign({ signerRoles: ['editor'] })],
+  ['rubric', rubric],
+  ['blocking requirement', UnmetRequirementsPass()],
+] as const)('isolates the %s from a previous external verifier', async (_, rule) => {
+  const { handle, check } = invoke(define(AND(external, rule)), 14)
+  await handle.result
+  const evidence = {
+    ...check.evidence,
+    rubricBreakdown: [{ id: 'source', passed: false }],
+    unmetRequirements: [
+      { category: 'policy', description: 'No source', severity: 'blocking' as const },
+    ],
+  }
+  const result = await verifyDelivery(handle, {
+    ...check,
+    evidence,
+    predicate: SchemaMatch(z.object({ days: z.literal(14) })),
+    verifiers,
+  })
+  expect(result.passed).toBe(false)
+  if (!result.passed) expect(result.failures[0]).toContain(rule.kind)
+})
+
+it('isolates a mutating schema from the next buyer predicate', async () => {
+  const { handle, check } = invoke(define(), 14)
+  await handle.result
+  const mutating = SchemaMatch({
+    safeParse(value: { days: number }) {
+      value.days = 30
+      return { success: true }
+    },
+  })
+  const result = await verifyDelivery(handle, { ...check, predicate: AND(mutating, correct) })
+  expect(result.passed).toBe(false)
 })

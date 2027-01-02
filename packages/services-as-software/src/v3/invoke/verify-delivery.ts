@@ -1,7 +1,7 @@
-import type { ProofPredicate } from 'business-as-code/finance'
+import { SchemaMatch, type ProofPredicate } from 'business-as-code/finance'
 import { resolveVerdict, type EvaluatorPanel, type PanelVerdict } from '../evaluator-panel.js'
 import type { ServiceInstance } from '../service.js'
-import { evaluatePredicate, type EvaluationContext } from '../service/predicate-eval.js'
+import { evaluateDeliveryPredicate, type EvaluationContext } from '../service/predicate-eval.js'
 import { snapshot } from '../service/reverify-policy.js'
 import { copyOutput } from './copy-output.js'
 import type { InvocationHandle } from './handle.js'
@@ -43,6 +43,7 @@ export type DeliveryVerification<T> =
 
 interface Delivery {
   subject: DeliverySubject
+  schema: ProofPredicate
   predicate: ProofPredicate | undefined
   panel: Pick<EvaluatorPanel, '$id' | 'personas' | 'signOffPolicy'> | undefined
   skippedReview: boolean
@@ -72,6 +73,7 @@ export function prepareDelivery<TIn, TOut>(
   if (contract && (contract.$id !== termsRef || contract.serviceRef !== service.$id)) {
     throw new TypeError('Delivery terms do not match the service outcome contract')
   }
+  const schema = SchemaMatch(snapshot(service.schema.output))
   const predicate = snapshot(contract?.predicate)
   const panel =
     service.evaluators &&
@@ -82,13 +84,16 @@ export function prepareDelivery<TIn, TOut>(
     })
   const skippedReview = service.binding.cascade.some(hasSkippedReview)
   return (payload: TOut) => {
+    const output = copyOutput(payload)
     deliveries.set(handle, {
       subject,
+      schema,
       predicate,
       panel,
       skippedReview,
-      output: copyOutput(payload),
+      output,
     })
+    return copyOutput(output)
   }
 }
 
@@ -172,9 +177,9 @@ export async function verifyDelivery<T>(
   }
 
   if (!predicate) return fail('Missing buyer predicate')
-  for (const rule of [snapshot(delivery.predicate), predicate]) {
+  for (const rule of [delivery.schema, delivery.predicate, predicate]) {
     if (!rule) continue
-    const result = await evaluatePredicate(rule, { ...context, output: copyOutput(output) })
+    const result = await evaluateDeliveryPredicate(rule, { ...context, output })
     if (!result.passed) return { passed: false, failures: result.failures }
   }
   if (handle.state !== 'DELIVERED') return fail('Delivery changed during verification')

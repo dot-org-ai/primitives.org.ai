@@ -1,7 +1,14 @@
 // Copy this file to a clean npm consumer. Only public entry points are used.
 import assert from 'node:assert/strict'
 import { createInMemoryStateMachineStorage, createStateMachine, runMachine } from 'ai-workflows'
-import { AND, HumanSign, LoadBearingPass, SchemaMatch } from 'business-as-code/finance'
+import {
+  AND,
+  External,
+  HumanSign,
+  LoadBearingPass,
+  SchemaMatch,
+  UnmetRequirementsPass,
+} from 'business-as-code/finance'
 import { createTask, startTask } from 'digital-tasks'
 import { Code, Human } from 'digital-tools'
 import { Role, ask } from 'digital-workers'
@@ -69,7 +76,7 @@ async function submit(service, assignment, revision, response) {
   const current = { ...delivery, serviceRef: service.$id, invocationRef: handle.id }
   const evidence = {
     subject: current,
-    rubricBreakdown: [{ id: 'cites-policy', passed: output.source === policy.source }],
+    rubricBreakdown: [{ id: 'cites-policy', passed: output?.source === policy.source }],
   }
   return { handle, output, check: { current, evidence, predicate: correct } }
 }
@@ -96,6 +103,36 @@ wrong.output.days = 30
 const rejected = await verifyDelivery(wrong.handle, { ...wrong.check, output: policy })
 assert.equal(rejected.passed, false)
 assert.match(rejected.failures[0], /schema-match/)
+
+// A verifier cannot edit the result or supply the next check's signature.
+const external = External({ verifier: 'audit', spec: {} })
+const verifiers = {
+  get: () => ({
+    name: 'audit',
+    async verify(_, context) {
+      context.output.days = 30
+      context.humanSignatures = [{ signerRole: 'editor' }]
+      return { passed: true }
+    },
+  }),
+}
+for (const rule of [correct, HumanSign({ signerRoles: ['editor'] })]) {
+  const result = await verifyDelivery(wrong.handle, {
+    ...wrong.check,
+    predicate: AND(external, rule),
+    verifiers,
+  })
+  assert.equal(result.passed, false)
+  assert.ok(result.failures[0].includes(rule.kind))
+}
+
+// Even a passing rubric cannot stand in for a missing answer.
+const empty = method('empty', Code({ name: 'empty', handler: () => undefined }), supported)
+const missing = await submit(empty, await assign(support, empty.outcomeContract), '1')
+missing.check.evidence.rubricBreakdown[0].passed = true
+const noOutput = await verifyDelivery(missing.handle, { ...missing.check, predicate: supported })
+assert.equal(noOutput.passed, false)
+assert.match(noOutput.failures[0], /schema-match/)
 
 // Hand the correction to a specialist. The buyer retains its own signer policy.
 const specialist = {
@@ -181,7 +218,12 @@ await verify(
   /Independent reviewer/
 )
 await verify({ ...check, current: { ...check.current, assignee: support.id } }, /not current/)
-const verified = await verify(check)
+const complete = { ...check, predicate: AND(correct, UnmetRequirementsPass()) }
+await verify(complete, /missing or invalid list/)
+const verified = await verify({
+  ...complete,
+  evidence: { ...complete.evidence, unmetRequirements: [] },
+})
 assert.deepEqual(verified.output, policy)
 assert.deepEqual(verified.subject, check.current)
 assert.equal(latest.handle.state, 'DELIVERED')
