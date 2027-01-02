@@ -78,6 +78,8 @@ export interface EvaluationContext {
   output?: unknown
   /** Aggregate panel verdict, consumed by `evaluator-pass`. */
   panelVerdict?: PanelVerdict
+  /** When bound by verifyDelivery, a named evaluator-pass must refer to this panel. */
+  panelRef?: string
   /**
    * Roles whose HumanSign event was recorded during the fixture run.
    * `human-sign` requires every role in `signerRoles` to be present.
@@ -188,6 +190,9 @@ function evalEvaluatorPass(
       passed: false,
       failures: ['evaluator-pass: no PanelVerdict captured during verify run'],
     }
+  }
+  if (ctx.panelRef && predicate.panelRef !== 'self' && predicate.panelRef !== ctx.panelRef) {
+    return { passed: false, failures: ['evaluator-pass: wrong panel'] }
   }
   const total = verdict.approvals.length + verdict.rejections.length
   if (total === 0) {

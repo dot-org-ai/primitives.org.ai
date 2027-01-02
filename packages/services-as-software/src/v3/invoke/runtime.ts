@@ -40,6 +40,8 @@ import type { ClarificationResponse, InvocationEvent } from './invocation-event.
 import { InvocationHandleImpl, type InvocationHandle } from './handle.js'
 import { refuseUnsupported, type InvokeOpts } from './invoke-opts.js'
 import { asksApproval, hasSkippedReview } from './sign-off.js'
+import { copyOutput } from './copy-output.js'
+import { prepareDelivery } from './verify-delivery.js'
 import { canTransition, type InvocationState } from './invocation-state.js'
 
 // ============================================================================
@@ -80,6 +82,7 @@ export function createInvocationHandle<TIn, TOut>(
   checkDelay('clarificationTimeout', opts?.clarificationTimeout)
   const handle = new InvocationHandleImpl<TOut>(mintInvocationId())
   const terms = captureDisputeTerms(svc, opts)
+  const capture = opts?.delivery && prepareDelivery(svc, handle, opts.delivery)
 
   // Per-invocation rendezvous shared between the cascade walker (registers
   // pending clarification request ids) and `handle.clarify(...)` (delivers
@@ -92,7 +95,7 @@ export function createInvocationHandle<TIn, TOut>(
   // Kick off on next-tick so the caller has a chance to attach a `for await`
   // consumer before any events fire.
   queueMicrotask(() => {
-    void driveInvocation(svc, input, handle, inbox, cancellation.signal, opts)
+    void driveInvocation(svc, input, handle, inbox, cancellation.signal, opts, capture)
   })
 
   return handle
@@ -175,7 +178,8 @@ async function driveInvocation<TIn, TOut>(
   handle: InvocationHandleImpl<TOut>,
   inbox: ClarificationInbox,
   signal: AbortSignal,
-  opts?: InvokeOpts
+  opts?: InvokeOpts,
+  capture?: (output: TOut) => void
 ): Promise<void> {
   if (signal.aborted) return
   try {
@@ -191,7 +195,12 @@ async function driveInvocation<TIn, TOut>(
       service: svc,
       input,
       emit: (event) => {
-        if (!signal.aborted) handle.emit(event)
+        if (signal.aborted) return
+        if (capture && event.kind === 'preview-available') {
+          handle.emit({ ...event, payload: copyOutput(event.payload) })
+        } else {
+          handle.emit(event)
+        }
       },
       inbox,
       signal,
@@ -204,6 +213,7 @@ async function driveInvocation<TIn, TOut>(
 
     // QUALITY_REVIEW → DELIVERED.
     transition(handle, 'QUALITY_REVIEW')
+    capture?.(payload)
     transition(handle, 'DELIVERED')
 
     // A person has approved what needed one. Neither `svc.evaluators` nor another agent is asked

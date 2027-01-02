@@ -136,6 +136,13 @@ export type {
 // Service.verify + Service.publish + marketplace persistence (v3 §10 + §11)
 // ----------------------------------------------------------------------------
 
+export { verifyDelivery } from './invoke/verify-delivery.js'
+export type {
+  DeliveryAssignment,
+  DeliverySubject,
+  DeliveryCheck,
+  DeliveryVerification,
+} from './invoke/verify-delivery.js'
 export { verifyService } from './service/verify.js'
 export { publishService, recoverPublication } from './service/publish.js'
 export { requiresReverify, BEHAVIORAL_FIELDS } from './service/reverify-policy.js'

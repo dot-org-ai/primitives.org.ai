@@ -641,7 +641,7 @@ async function runAggregateCall(
  *     rejections still hard-block to `'rejected'` (a must-approve persona
  *     overriding majority is the whole point of the must-approve flag).
  */
-function resolveVerdict(
+export function resolveVerdict(
   personas: AgenticPersona[],
   approvals: PanelApproval[],
   rejections: PanelRejection[],

@@ -11,6 +11,8 @@
  * @packageDocumentation
  */
 
+import type { DeliveryAssignment } from './verify-delivery.js'
+
 // ============================================================================
 // WorkerRef — loose for now
 // ============================================================================
@@ -36,6 +38,8 @@ export type WorkerRef = string
  * (`AsyncLocalStorage` per `ai-functions` `withContext`) when omitted.
  */
 export interface InvokeOpts {
+  /** Bind the actual output to this assignment for a later verifyDelivery() check in this process. */
+  delivery?: DeliveryAssignment
   /**
    * Buyer Worker the invocation runs on behalf of. Used by the FSM to
    * attribute cost, route HITL clarifications back to the originating buyer,

@@ -209,6 +209,48 @@ for await (const event of handle.events) {
 - The wait does not survive a restart, and this package does not check who answers.
 - `verify()` needs `onClarification` to answer for such a service.
 
+## Check one delivered result
+
+Use `verifyDelivery` from `services-as-software/v3` when a buyer needs to check
+the actual output of a run. The separate `service.verify()` fixture API lets a
+test supply its own output.
+
+```typescript
+import { SchemaMatch } from 'business-as-code/finance'
+import { verifyDelivery } from 'services-as-software/v3'
+
+const delivery = {
+  assignmentRef: task.id,
+  assignee: task.assignment.worker.id,
+  termsRef: service.outcomeContract.$id,
+  revision: '2',
+}
+const handle = service.invoke(input, { delivery })
+const output = await handle.result
+const subject = { ...delivery, serviceRef: service.$id, invocationRef: handle.id }
+// The host stores the subject with the request. It authenticates the returned decision.
+const decision = await askEditor(subject, output)
+const result = await verifyDelivery(handle, {
+  current: await readCurrentAssignment(task.id),
+  predicate: SchemaMatch(buyerSchema),
+  review: { reviewer: 'person:editor', signerRole: 'editor', independent: true },
+  decision,
+})
+```
+
+A decision carries the original `subject`, `resolvedBy`, `signerRole` and `verb`.
+Only `approve` counts. The optional `evidence` carries its own `subject` alongside
+rubric scores, unmet requirements or a panel verdict. Each check uses a private
+copy of the plain-data output. Both the service outcome and buyer predicate must
+pass. For a configured panel, supply its actual verdict with `panelRef` set to the
+panel ID. A skipped agent sign-off blocks verification.
+
+Keep the original handle in this process. A pass returns a copy of the checked
+output and its subject. The invocation stays `DELIVERED`. The host must authenticate
+principals and evidence, authorize reviewers, and compare the returned subject
+to current work atomically before accepting it. Verification grants no payment
+authority. See the [standalone buyer example](../../verification/method/README.md).
+
 ## Service disputes
 
 In the `./v3` API, `handle.dispute(reason)` moves a delivered invocation to
