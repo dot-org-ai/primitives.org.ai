@@ -7,11 +7,17 @@ Give developers open building blocks to define any business in code.
 ## Next checks
 
 - [ ] [Installation](packages/business-as-code/README.md) Install published packages in a clean project outside the workspace. Record the exact versions and confirm imports resolve without local links.
-- [ ] [Business definition](verification/business/README.md) Define a support desk and its offer with the installed packages. Disconnect from the network and verify the definition, then remove a required dependency and check that validation identifies the missing part.
+- [x] [Business definition](verification/installable/business-as-code.mjs) Validate a support desk and its offer offline with the released package. Remove a required dependency and require the error to name it.
 - [ ] [Contracts](verification/README.md) Follow the workspace setup and run `pnpm verify:primitives` and `pnpm verify:business`. Keep these results separate from the test of the published packages.
 - [ ] [Package maintainers](verification/installable/check.mjs) Use `pnpm verify:installable` to test packed candidates before a release. Record any difference between the candidate and the versions available to consumers.
 
 Use `bd ready` for open work. Review the [release policy](.github/workflows/release.yml) before publication. New npm packages require explicit approval.
+
+### Published consumer check
+
+On January 2, 2027, npm 11.19.1 installed `business-as-code@2.7.0` outside the workspace with lifecycle scripts disabled. The root resolved inside the new project and the lockfile contained no linked packages. The direct dependencies were `@graphdl/core@0.6.0` and version 2.7.0 of `@org.ai/types`, `ai-database`, `ai-functions`, `ai-workflows` and `digital-workers`.
+
+Copy the [consumer check](verification/installable/business-as-code.mjs) into a fresh project and run `npm install --ignore-scripts --save-exact business-as-code@2.7.0`. With Node 26.9.0, `node --permission --allow-fs-read="$PWD" business-as-code.mjs` had no network permission. The offer passed and removing `desk` produced `Unknown prerequisite desk`. Installation of the wider package set and the packed workspace candidates remains open.
 
 ## Current status
 
