@@ -1,5 +1,9 @@
 # Verifying primitive contracts
 
+To describe a reference lookup, a workflow or an entire business in the
+same format, try the [capability language pilot](language/README.md).
+Start with the overview and expand one operation to inspect its checks.
+
 [primitives.feature](./primitives.feature) names the required properties for
 every direct `packages/*/package.json` in this workspace, including the private
 verifier. The root, examples and site are outside that inventory. Each

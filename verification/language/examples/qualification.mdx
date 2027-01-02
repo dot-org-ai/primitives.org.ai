@@ -1,0 +1,18 @@
+---
+$context: https://schema.org.ai
+$id: https://example.org/qualification/v1
+$type: Workflow
+description: Qualify an incoming sales lead and record the decision.
+provides:
+  Lead.score(contact): Score
+  Lead.assign(score): Assignment
+  Lead.qualify(id):
+    returns: Assignment
+    steps: [Contact.enrich, Lead.score, Lead.assign]
+    ensures: { duplicateAssignments: 0 }
+---
+
+# Lead qualification
+
+Record the basis for the assignment. On retry, recover the assignment already
+made for that request. A new request may reach a different decision.

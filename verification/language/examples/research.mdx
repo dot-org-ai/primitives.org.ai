@@ -1,0 +1,24 @@
+---
+$context: https://schema.org.ai
+$id: https://example.org/research/v1
+$type: Service
+description: An AI analyst prepares a cited market brief.
+provides:
+  Brief.write(company): Draft
+  Market.research(domain):
+    returns: Brief
+    by: Analyst
+    steps: [Company.enrich, Brief.write]
+    ensures: { unsupportedClaims: 0, sourcesReviewed: true }
+roles:
+  Analyst:
+    may: [Company.enrich, Brief.write]
+    budget: { currency: USD, amount: 200 }
+    escalate: Editor
+---
+
+# Research
+
+The analyst selects relevant hiring signals and explains uncertainty.
+Escalate conflicting sources to the editor. A reviewer checks each factual
+claim against the cited source. Generating a draft alone cannot satisfy the order.

@@ -1,0 +1,25 @@
+---
+$context: https://schema.org.ai
+$id: https://example.org/contacts/v1
+$type: System
+description: Maintain a private address book for each customer.
+types:
+  Contact:
+    name: string
+    domain: string
+ensures: { tenantIsolated: true }
+provides:
+  Contact.create(details): Contact
+  Contact.get(id): Contact
+  Contact.update(id, changes): Contact
+  Contact.delete(id): boolean
+  Contact.enrich(id):
+    returns: Contact
+    steps: [Contact.get, Company.enrich, Contact.update]
+    ensures: { privateNotesPreserved: true }
+---
+
+# Contacts
+
+Customer records stay private. Only enrichment depends on the company service.
+An outage there must leave the four basic operations available.

@@ -1,0 +1,34 @@
+---
+$context: https://schema.org.ai
+$id: https://example.org/companies/v1
+$type: Dataset
+description: Monitor public hiring activity and enrich company profiles.
+types:
+  Company:
+    domain: string
+    countryCode: string
+  Vacancy:
+    employer: ->Company
+    title: string
+provides:
+  Careers.scrape(url):
+    returns: Vacancy[]
+    ensures: { sourcesRetained: true }
+  Hiring.publish(vacancies):
+    returns: Edition
+    ensures: { complete: true, previousEditionReadable: true }
+  Hiring.refresh(url):
+    returns: Edition
+    steps: [Careers.scrape, Hiring.publish]
+    ensures: { missingPages: 0 }
+  Company.enrich(domain):
+    returns: Company
+    requires: [Country.lookup]
+    ensures: { editionIdentified: true }
+---
+
+# Hiring activity
+
+Follow permitted listing and detail pages. A missing page blocks promotion.
+It does not establish that a job has closed. A lookup reads the selected edition
+without triggering a refresh.

@@ -1,0 +1,38 @@
+---
+$context: https://schema.org.ai
+$id: https://example.org/poster-pickup/v1
+$type: Product
+types:
+  Poster: { orderId: string, fileRevision: string, collectorId: string }
+  PrintJob: { orderId: string, fileRevision: string, ready: boolean }
+  PickupReceipt: { orderId: string, fileRevision: string, collectorId: string, handoffId: string }
+provides:
+  PrintJob.prepare(orderId, fileRevision):
+    returns: PrintJob
+    ensures: { readyForPickup: true }
+  Poster.handOver(printJob, collectorId):
+    returns: PickupReceipt
+    ensures: { collectorAuthorized: true }
+  Poster.fulfill(orderId, fileRevision, collectorId):
+    returns: PickupReceipt
+    steps: [PrintJob.prepare, Poster.handOver]
+    ensures:
+      receiptMatchesOrder: true
+      receiptMatchesApprovedRevision: true
+      receiptMatchesAuthorizedCollector: true
+      receiptMatchesHandoff: true
+      replayEffectCount: 0
+---
+
+# Poster pickup
+
+The buyer pays once per poster, supplies a print-ready file and names a collector.
+Only the shop operates the printer. Printing is included in the purchase and is
+unavailable separately.
+
+The shop prints the approved revision once and holds the poster for pickup.
+The order stays open until the shop hands the poster to the named collector.
+Refuse collection if their identity or the file revision differs from the order.
+
+The pickup receipt closes the order, whichever printing method the shop uses.
+A retry returns that receipt without another print, handoff or charge.
