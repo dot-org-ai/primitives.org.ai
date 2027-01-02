@@ -2,7 +2,7 @@
 
 Give developers open building blocks to define any business in code.
 
-A support desk charges once on confirmation. What happens if the problem returns on day three but the team learns about it on day eight? The agent loses credit for the resolution. The customer’s accepted fee stays the same. Follow the [worked example](verification/business/README.md) to see how each rule is defined and checked.
+Use a capability on its own, then [check it in a composition](ROADMAP.md#make-an-open-capability-useful-alone-and-in-combination). For example, a support desk charges once on confirmation. What happens if the problem returns on day three but the team learns about it on day eight? The agent loses credit for the resolution. The customer’s accepted fee stays the same. Follow the [worked example](verification/business/README.md) to see how each rule is defined and checked.
 
 [Roadmap](ROADMAP.md) · [Orchestrator brief](DEV.md) · [Shared vocabulary](CONTEXT.md)
 

@@ -4,7 +4,21 @@ Give developers open building blocks to define any business in code.
 
 [Overview](README.md) · [Orchestrator brief](DEV.md) · [Contributing](CONTRIBUTING.md)
 
-## Next checks
+## Make an open capability useful alone and in combination
+
+- [ ] Have a clean external consumer execute one released capability directly, then use it inside a business definition. Pin public imports and inputs. Compare the result, required grants, price where applicable and evidence of failure.
+- [ ] Exercise independent uses of a versioned function, a source lookup, isolated record operations and a buyer-run method. Preserve caller inputs and decisions. Each capability should be usable without adopting unrelated packages.
+- [ ] Compare the same method through [code and state machines](packages/ai-workflows). Check required evidence and rejected transitions. State which guarantees depend on a host.
+
+### Carry work from assignment to acceptance
+
+Compare an internal support assignment with an external specialist revising a deliverable. Both need to identify who may act on which revision. A business supplies its own acceptance policy.
+
+- [ ] Compose [work](packages/digital-tasks), [roles](packages/digital-workers) and [human review](packages/human-in-the-loop). Preserve the assignment, terms and output revision through a handoff. Submission alone grants no approval or settlement rights.
+- [ ] Have an independent consumer check a [service result](packages/services-as-software) against its evidence. Reject an incorrect AI output and a human decision about a superseded revision. Check each path separately before combining them.
+- [ ] Identify the smallest missing public behavior, if any. Distinguish a missing contract from a host that has yet to enforce it. Keep credentials, persistence choices and customer policy outside the shared definition.
+
+## Distribution and validation checks
 
 - [ ] [Installation](packages/business-as-code/README.md) Install published packages in a clean project outside the workspace. Record the exact versions and confirm imports resolve without local links.
 - [ ] [Business definition](verification/business/README.md) Define a support desk and its offer with the installed packages. Disconnect from the network and verify the definition, then remove a required dependency and check that validation identifies the missing part.
