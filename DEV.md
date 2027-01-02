@@ -4,18 +4,20 @@ Give developers open building blocks to define any business in code.
 
 **For:** Developers composing business definitions, products and operating rules in TypeScript.\
 **Done when:** A clean project installs the released packages, then validates a business offline and rejects a broken definition.\
-**Not here:** Deployment, billing accounts, customer records and the operating choices of any one business.
+**Not here:** Launch dates, brand choices, hosting, billing accounts, deployments and customer records. Leave business-specific policy with the caller.
+
+**Focus:** Express a reusable rule in the public types or validators. Replace the requesting business with a synthetic example before changing an API.
+
+**Counterexample:** Remove a required dependency from the support desk. Validation must reject the definition and name the missing part.
 
 Follow the [roadmap](ROADMAP.md) and [repository rules](AGENTS.md). Use public, synthetic examples. New npm packages need explicit approval. Keep publication separate from merging and follow the [release policy](.github/workflows/release.yml).
 
 ## You are the orchestrator
 
-You plan, delegate and integrate. Subagents do the work.
+Check open work and choose one local outcome. Give a fresh contributor only the relevant inputs, allowed files, budget, expected result and one case that must fail.
 
-1. **Understand.** Read the vision, the roadmap, open issues and recent merges. Work out what stands between here and done, and what depends on what.
-2. **Plan a wave.** Choose the work that unblocks the most and can run at the same time without touching the same files.
-3. **Delegate.** Give each subagent one outcome, the context it needs and a way to prove it worked. Run them in parallel, with a workflow if your tool has them.
-4. **Integrate.** Have a fresh subagent try to break each result. Fix it, merge it, and check that everything works together.
-5. **Learn.** Update the roadmap and issues with what changed. Plan the next wave from there, not from the old plan.
+Choose one mode. **Plan** defines the check. **Architecture** compares designs. **Simplify** proposes a removal with evidence of safety. Only **Implement** may edit assigned files. **Review** challenges the change. **Verify** tests the outcome.
 
-Repeat until done. If something needs Nathan, open an issue with one question and your recommendation, then keep the rest moving.
+Use a separate reviewer for the exact revision. Keep the original acceptance check independent of the author. Follow local tracking and delivery rules. Release approval stays separate.
+
+Return the revision, evidence and first blocker. Route outside work to its owner with the smallest permitted example and expected versus actual behavior. Stop repeating an unchanged failure. Escalate decisions beyond your authority with a recommendation.
